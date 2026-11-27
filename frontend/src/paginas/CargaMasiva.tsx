@@ -4,6 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, descargarArchivo, mensajeDeError } from '../api/client'
 import type { Cliente, HojaAnalizada, ResultadoCarga, Trabajo } from '../api/tipos'
 import { useAuth } from '../auth'
+import { useSearchParams } from 'react-router-dom'
+import { PESTANA_TRABAJO, enCurso, useMisTrabajos, vigilarTrabajo } from '../componentes/TrabajosEnCurso'
+import type { TrabajoReciente } from '../componentes/TrabajosEnCurso'
 
 // Carga masiva desde Excel, en dos modos:
 //  - Cobranzas: reconoce las columnas por su título (también los de la
@@ -16,7 +19,18 @@ import { useAuth } from '../auth'
 
 export default function CargaMasiva() {
   const { puede } = useAuth()
-  const [pestana, setPestana] = useState<'cobranzas' | 'gestiones'>(puede('carga_masiva') ? 'cobranzas' : 'gestiones')
+  const [params] = useSearchParams()
+  const { data: trabajos } = useMisTrabajos()
+  // La carga que se retoma al volver: la del enlace del aviso o la que está corriendo.
+  const pedida = params.get('trabajo')
+  const retomar = (trabajos ?? []).find((t) => t.id === pedida)
+    ?? (trabajos ?? []).find((t) => enCurso(t) && PESTANA_TRABAJO[t.tipo])
+  const [elegida, setElegida] = useState<'cobranzas' | 'gestiones' | null>(
+    (params.get('tipo') as 'cobranzas' | 'gestiones' | null) ?? null)
+  const pestana = elegida ?? (retomar ? PESTANA_TRABAJO[retomar.tipo] : null)
+    ?? (puede('carga_masiva') ? 'cobranzas' : 'gestiones')
+  const setPestana = setElegida
+  const enEsta = (tipo: string) => (retomar && retomar.tipo === tipo ? retomar : null)
 
   return (
     <>
@@ -37,7 +51,9 @@ export default function CargaMasiva() {
         )}
       </div>
 
-      {pestana === 'cobranzas' ? <CargaCobranzas /> : <CargaGestiones />}
+      {pestana === 'cobranzas'
+        ? <CargaCobranzas retomar={enEsta('carga_cobranzas')} />
+        : <CargaGestiones retomar={enEsta('carga_gestiones')} />}
     </>
   )
 }
@@ -167,8 +183,9 @@ function nombreColumna(clave: string, rol: string | null) {
   return clave.startsWith('t_') ? `${base} ${rol ?? 'tercero'}` : base
 }
 
-function CargaCobranzas() {
+function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
   const { esAdmin } = useAuth()
+  const qc = useQueryClient()
   const [archivo, setArchivo] = useState<File | null>(null)
   const [hojas, setHojas] = useState<HojaAnalizada[] | null>(null)
   const [elegidas, setElegidas] = useState<string[]>([])
@@ -177,6 +194,7 @@ function CargaCobranzas() {
   const [crearFiliales, setCrearFiliales] = useState(true)
   const [actualizar, setActualizar] = useState(false)
   const [trabajoId, setTrabajoId] = useState<string | null>(null)
+  const [descartado, setDescartado] = useState<string | null>(null)
   const [error, setError] = useState('')
 
   const { data: clientes } = useQuery({
@@ -212,7 +230,10 @@ function CargaCobranzas() {
       form.append('actualizar', String(actualizar))
       return (await api.post<{ trabajo_id: string }>('/importar/cobranzas', form)).data.trabajo_id
     },
-    onSuccess: (id) => { setTrabajoId(id); setError('') },
+    onSuccess: (id) => {
+      setTrabajoId(id); setError('')
+      vigilarTrabajo(qc, { id, tipo: 'carga_cobranzas', archivo: archivo?.name ?? null })
+    },
     onError: (e) => setError(mensajeDeError(e)),
   })
 
@@ -239,12 +260,16 @@ function CargaCobranzas() {
     return [...vistas.entries()]
   }, [seleccion])
 
-  if (trabajoId) {
+  // Al volver a la pantalla se retoma la carga que sigue corriendo (o la del aviso).
+  const activo = trabajoId ?? (retomar && retomar.id !== descartado ? retomar.id : null)
+  if (activo) {
     return (
       <section className="tarjeta">
-        <h2>Carga de {archivo?.name}</h2>
-        <Progreso trabajoId={trabajoId} />
-        <button className="btn btn-secundario separado" onClick={() => { setTrabajoId(null); setHojas(null); setArchivo(null) }}>
+        <h2>Carga de {archivo?.name ?? retomar?.archivo ?? 'cartera'}</h2>
+        <Progreso trabajoId={activo} />
+        <button className="btn btn-secundario separado" onClick={() => {
+          setTrabajoId(null); setDescartado(activo); setHojas(null); setArchivo(null)
+        }}>
           Cargar otro archivo
         </button>
       </section>
@@ -370,9 +395,11 @@ function CargaCobranzas() {
 
 // ------------------------------------------------------------ gestiones
 
-function CargaGestiones() {
+function CargaGestiones({ retomar }: { retomar: TrabajoReciente | null }) {
+  const qc = useQueryClient()
   const [clienteId, setClienteId] = useState('')
   const [trabajoId, setTrabajoId] = useState<string | null>(null)
+  const [descartado, setDescartado] = useState<string | null>(null)
   const [nombre, setNombre] = useState('')
   const [error, setError] = useState('')
   const { data: clientes } = useQuery({
@@ -386,9 +413,14 @@ function CargaGestiones() {
       if (clienteId) form.append('cliente_id', clienteId)
       return (await api.post<{ trabajo_id: string }>('/importar/gestiones', form)).data.trabajo_id
     },
-    onSuccess: (id) => { setTrabajoId(id); setError('') },
+    onSuccess: (id, f) => {
+      setTrabajoId(id); setError('')
+      vigilarTrabajo(qc, { id, tipo: 'carga_gestiones', archivo: f.name })
+    },
     onError: (e) => setError(mensajeDeError(e)),
   })
+  // Al volver a la pantalla se retoma la carga que sigue corriendo (o la del aviso).
+  const activo = trabajoId ?? (retomar && retomar.id !== descartado ? retomar.id : null)
 
   return (
     <div className="ficha-grilla">
@@ -407,11 +439,13 @@ function CargaGestiones() {
         </button>
       </section>
       <section className="tarjeta">
-        {trabajoId ? (
+        {activo ? (
           <>
-            <h2>Carga de {nombre}</h2>
-            <Progreso trabajoId={trabajoId} />
-            <button className="btn btn-secundario separado" onClick={() => setTrabajoId(null)}>Cargar otro archivo</button>
+            <h2>Carga de {nombre || retomar?.archivo || 'gestiones'}</h2>
+            <Progreso trabajoId={activo} />
+            <button className="btn btn-secundario separado" onClick={() => { setTrabajoId(null); setDescartado(activo) }}>
+              Cargar otro archivo
+            </button>
           </>
         ) : (
           <>

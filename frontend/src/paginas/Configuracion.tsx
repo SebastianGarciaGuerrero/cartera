@@ -5,6 +5,7 @@ import { api, mensajeDeError } from '../api/client'
 import { useAuth } from '../auth'
 import type { CampoPersonalizado, Cliente, TipoCampo, TipoGestion } from '../api/tipos'
 import { useTrabajo } from './CargaMasiva'
+import { vigilarTrabajo } from '../componentes/TrabajosEnCurso'
 
 // Configuración (solo admin): lo que cada estudio adapta por su cuenta,
 // sin pedir cambios de código.
@@ -396,7 +397,10 @@ function Produccion() {
     mutationFn: async () => (await api.post<{ trabajo_id: string }>('/organizacion/produccion', {
       confirmacion: confirmacion.trim(), numero_inicial: Number(numero),
     })).data,
-    onSuccess: (d) => { setError(''); setInicio(Date.now()); setTrabajoId(d.trabajo_id) },
+    onSuccess: (d) => {
+      setError(''); setInicio(Date.now()); setTrabajoId(d.trabajo_id)
+      vigilarTrabajo(qc, { id: d.trabajo_id, tipo: 'produccion', archivo: 'Paso a producción' })
+    },
     onError: (e) => setError(mensajeDeError(e)),
   })
   const enCurso = pasar.isPending || (trabajo != null && ['en_cola', 'procesando'].includes(trabajo.estado))

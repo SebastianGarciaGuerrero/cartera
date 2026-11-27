@@ -468,3 +468,16 @@ def test_filtrar_por_etapa_del_cliente(cliente_http, org_a):
     r = cliente_http.get("/api/cobranzas/", headers=h, params={"cliente_id": cliente, "etapa_cliente": "Judicial"})
     assert r.headers["x-total-count"] == "2" and {c["id_externo"] for c in r.json()} == {"8001-1", "8002-2"}
     assert all(c["etapa_cobranza"] == "Judicial" for c in r.json())
+
+
+def test_mis_cargas_recientes(cliente_http, org_a):
+    """Se pueden retomar las cargas de la persona (y avisar al terminar); las de otra persona no aparecen."""
+    h = login(cliente_http, org_a["email"])
+    cliente = _cliente(cliente_http, h, 630)
+    cargar(cliente_http, h, "/api/importar/cobranzas", _libro({"Santiago": [_fila("SANTIAGO", "9101-1", 631)]}),
+           {"cliente_id": cliente})
+    mias = cliente_http.get("/api/importar/trabajos", headers=h).json()
+    assert mias[0]["tipo"] == "carga_cobranzas" and mias[0]["estado"] == "terminado"
+    assert mias[0]["resumen"]["cobranzas_creadas"] == 1 and "errores" not in mias[0]["resumen"]
+    otra = login(cliente_http, agregar_usuario(org_a["org_id"], "admin"))
+    assert cliente_http.get("/api/importar/trabajos", headers=otra).json() == []

@@ -9,6 +9,7 @@ Carga masiva desde Excel (el motor está en app/carga_masiva.py).
                                             id del trabajo
   GET  /api/importar/plantilla-gestiones  → plantilla de gestiones
   POST /api/importar/gestiones            → carga de gestiones en segundo plano
+  GET  /api/importar/trabajos             → mis cargas de las últimas 24 h (retomar y avisar al terminar)
   GET  /api/importar/trabajos/{id}        → avance y resultado de una carga
   GET  /api/importar/trabajos/{id}/errores → Excel con las filas que no entraron (para corregir)
 
@@ -18,7 +19,8 @@ administrador: cada cambio queda como gestión en el caso.
 
 import json
 from io import BytesIO
-from typing import Optional
+from datetime import datetime, timedelta, timezone
+from typing import List, Optional
 from uuid import UUID
 
 from fastapi import (APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request,
@@ -228,6 +230,44 @@ class EstadoTrabajo(BaseModel):
     total: int
     procesadas: int
     resultado: Optional[dict] = None
+
+
+class TrabajoReciente(BaseModel):
+    id: UUID
+    tipo: str
+    estado: str
+    archivo: Optional[str] = None
+    total: int
+    procesadas: int
+    creado_at: Optional[datetime] = None
+    terminado_at: Optional[datetime] = None
+    resumen: dict = {}
+
+
+# Lo que se muestra en el aviso de "terminó" (sin la lista de errores ni las filas para corregir).
+CLAVES_RESUMEN = ("cobranzas_creadas", "cobranzas_actualizadas", "ya_existian", "gestiones_creadas",
+                  "total_errores", "error")
+
+
+@router.get("/trabajos", response_model=List[TrabajoReciente])
+def mis_trabajos(db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_autorizado)):
+    """
+    Las cargas de la persona en las últimas 24 horas (la más nueva primero):
+    para retomar el avance al volver a la pantalla y avisar cuando terminan,
+    aunque esté en otra pantalla.
+    """
+    desde = datetime.now(timezone.utc) - timedelta(hours=24)
+    lista = (db.query(Trabajo).filter(Trabajo.creado_por == usuario.id, Trabajo.created_at >= desde)
+             .order_by(Trabajo.created_at.desc()).limit(10).all())
+    respuesta = []
+    for t in lista:
+        trabajos.revisar_cortado(db, t)
+        r = t.resultado or {}
+        respuesta.append(TrabajoReciente(
+            id=t.id, tipo=t.tipo, estado=t.estado, archivo=t.archivo, total=t.total, procesadas=t.procesadas,
+            creado_at=t.created_at, terminado_at=t.terminado_at,
+            resumen={k: r[k] for k in CLAVES_RESUMEN if k in r}))
+    return respuesta
 
 
 @router.get("/trabajos/{trabajo_id}", response_model=EstadoTrabajo)

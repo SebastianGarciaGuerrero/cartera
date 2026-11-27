@@ -1756,6 +1756,7 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
   }
 
   if (metodo === 'GET' && url === '/cobranzas/etapas-cliente') return ok(config, [])
+  if (metodo === 'GET' && url === '/importar/trabajos') return ok(config, [])
 
   // ---- Mi seguimiento (mismo cálculo que backend/app/routers/seguimiento.py) ----
   if (metodo === 'GET' && url === '/seguimiento') {

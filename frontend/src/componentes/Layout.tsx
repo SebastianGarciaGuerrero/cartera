@@ -7,6 +7,7 @@ import { useAvisos } from './Avisos'
 import BarraSuperior from './BarraSuperior'
 import MenuLateral from './MenuLateral'
 import RecordatorioDelDia from './RecordatorioDelDia'
+import TrabajosEnCurso from './TrabajosEnCurso'
 import { useAuth } from '../auth'
 import { MARCA } from '../marca'
 
@@ -72,6 +73,7 @@ export default function Layout() {
         </main>
       </div>
       <RecordatorioDelDia usuarioId={usuario.id} nombre={usuario.nombre} avisos={avisos} />
+      <TrabajosEnCurso />
     </div>
   )
 }
