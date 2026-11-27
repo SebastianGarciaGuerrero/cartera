@@ -130,6 +130,9 @@ def test_gestiones_masivas_con_tipo_rut_y_numero(cliente_http, org_a):
     historial = cliente_http.get("/api/gestiones/", params={"cobranza_id": cartera["cobranza_id"]}, headers=h).json()
     assert sorted(tipos[g["tipo_id"]] for g in historial if g["es_masivo"]) == ["no_contesta", "whatsapp"]
     assert any(g["fecha_proximo_contacto"] for g in historial)
+    # El historial cargado en bloque no cuenta como trabajo de quien lo subió.
+    seguimiento = cliente_http.get("/api/seguimiento", headers=h).json()
+    assert seguimiento["periodo"]["gestiones"] == 0 and seguimiento["ultimas"] == []
 
     # Las dos filas con error vuelven en el Excel para corregir, con la casilla mala en amarillo.
     trabajos = cliente_http.post("/api/importar/gestiones", headers=h,

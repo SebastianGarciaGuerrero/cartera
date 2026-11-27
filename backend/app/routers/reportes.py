@@ -52,9 +52,11 @@ def reporte_equipo(
     dt_hasta = datetime.combine(hasta, time.max, tzinfo=timezone.utc) if hasta else None
 
     # Gestiones por usuario y tipo.
+    # Las cargadas en bloque (historial de otro sistema) no son trabajo de quien las subió.
     q = (
         db.query(Gestion.usuario_id, TipoGestion.nombre, func.count(Gestion.id))
         .outerjoin(TipoGestion, Gestion.tipo_id == TipoGestion.id)
+        .filter(Gestion.es_masivo.is_(False))
     )
     if dt_desde is not None:
         q = q.filter(Gestion.fecha_gestion >= dt_desde)

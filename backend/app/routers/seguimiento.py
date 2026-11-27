@@ -11,7 +11,8 @@ gestiones. "Sus" acuerdos son los que registró y los de las cobranzas que
 tiene asignadas, igual que en la agenda.
 
 No cuenta como trabajo propio lo que hace el sistema solo (tipo
-'automatica', p. ej. el deudor abrió su enlace) ni el ingreso de la cobranza.
+'automatica', p. ej. el deudor abrió su enlace), el ingreso de la cobranza
+ni las gestiones cargadas en bloque (historial traído de otro sistema).
 
 Los días son de Chile: las gestiones se traen por rango de instantes y se
 agrupan en Python con la zona horaria (incluye el cambio de horario), sin
@@ -148,7 +149,7 @@ def ver_seguimiento(
         SELECT g.cobranza_id, g.fecha_gestion, g.fecha_proximo_contacto,
                t.codigo, t.categoria, coalesce(t.nombre, 'Sin tipo') AS tipo
         FROM gestiones g LEFT JOIN tipos_gestion t ON t.id = g.tipo_id
-        WHERE g.organizacion_id = :org AND g.usuario_id = :u
+        WHERE g.organizacion_id = :org AND g.usuario_id = :u AND NOT g.es_masivo
           AND g.fecha_gestion >= :ini AND g.fecha_gestion < :fin
     """), {**p, "ini": _instante(desde), "fin": _instante(hoy + timedelta(days=1))}).mappings().all()
     gestiones = [dict(r, dia=r["fecha_gestion"].astimezone(ZONA_CHILE).date())
@@ -248,7 +249,7 @@ def ver_seguimiento(
         JOIN cobranzas c ON c.id = g.cobranza_id
         JOIN deudores d ON d.id = c.deudor_id
         LEFT JOIN tipos_gestion t ON t.id = g.tipo_id
-        WHERE g.organizacion_id = :org AND g.usuario_id = :u
+        WHERE g.organizacion_id = :org AND g.usuario_id = :u AND NOT g.es_masivo
           AND (t.codigo IS NULL OR t.codigo NOT IN {NO_AUTOMATICAS})
         ORDER BY g.fecha_gestion DESC, g.created_at DESC
         LIMIT 10
