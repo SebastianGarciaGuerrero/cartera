@@ -148,6 +148,7 @@ export default function Abonos() {
                 {comprobante.honorarios > 0 && (<><dt>Honorarios</dt><dd><Plata valor={comprobante.honorarios} /></dd></>)}
                 {comprobante.intereses > 0 && (<><dt>Interés</dt><dd><Plata valor={comprobante.intereses} /></dd></>)}
                 {comprobante.gastos > 0 && (<><dt>Gastos</dt><dd><Plata valor={comprobante.gastos} /></dd></>)}
+                {comprobante.comision > 0 && (<><dt>Comisión Flow</dt><dd><Plata valor={comprobante.comision} /></dd></>)}
                 <dt>Nuevo saldo</dt><dd className="negrita"><Plata valor={cob.monto_actual} /></dd>
               </dl>
               <div className="acciones">

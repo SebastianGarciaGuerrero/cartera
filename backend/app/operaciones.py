@@ -234,6 +234,8 @@ def registrar_pago(db: Session, cobranza: Cobranza, datos: PagoCreate, usuario: 
         desglose.append(f"Interés: {clp(datos.intereses)}")
     if datos.gastos_judiciales > 0:
         desglose.append(f"Gastos judiciales: {clp(datos.gastos_judiciales)}")
+    if datos.comision > 0:
+        desglose.append(f"Comisión pago en línea: {clp(datos.comision)}")
     encabezado = (
         f"Pago de {'pie' if cuota.numero_cuota == 0 else f'cuota {cuota.numero_cuota}'} por un total de {clp(monto)}"
         if cuota is not None

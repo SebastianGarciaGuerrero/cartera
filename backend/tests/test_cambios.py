@@ -52,10 +52,11 @@ def test_reincidente_y_cuentas_separadas(cliente_http, org_a):
     h = login(cliente_http, org_a["email"])
     cartera = crear_cartera(cliente_http, h, monto=1000, n=321)
     vieja = cartera["cobranza_id"]
-    # Paga todo ayer: la primera cobranza queda cerrada.
+    # Paga todo hace dos días (no ayer: la base de pruebas sin zonas horarias calcula "hoy" con UTC-4
+    # y entre las 00:00 y la 01:00 de Chile en verano daría el mismo día). La primera queda cerrada.
     r = cliente_http.post("/api/pagos/", headers=h, json={
         "cobranza_id": vieja, "monto": 1000, "capital": 1000,
-        "fecha_pago": (hoy_chile() - timedelta(days=1)).isoformat()})
+        "fecha_pago": (hoy_chile() - timedelta(days=2)).isoformat()})
     assert r.status_code == 201, r.text
     ficha = cliente_http.get(f"/api/deudores/{cartera['deudor_id']}", headers=h).json()
     assert ficha["reincidente"] is False and ficha["cobranzas_cerradas"] == 1

@@ -100,7 +100,7 @@ function BuscadorGlobal() {
               onMouseEnter={() => setActivo(i)} onClick={() => ir(c.id)}>
               <span className="buscador-linea">
                 <strong className="mono">N° <Resaltado texto={String(c.numero)} q={buscado} /></strong>
-                {c.id_externo && <span className="buscador-id mono"><Resaltado texto={c.id_externo} q={buscado} /></span>}
+                {c.id_externo && <span className="buscador-id mono"><span className="buscador-id-etiqueta">ID</span> <Resaltado texto={c.id_externo} q={buscado} /></span>}
                 <span><Resaltado texto={c.deudor_nombre ?? ''} q={buscado} /></span>
               </span>
               <span className="suave">

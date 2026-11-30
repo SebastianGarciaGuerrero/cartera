@@ -367,10 +367,13 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
             )}
           </>))}
 
-          <textarea
-            rows={3} value={descripcion} onChange={(e) => setDescripcion(e.target.value)} required={resultado === 'gestion'}
-            placeholder={resultado === 'gestion' ? '¿Qué pasó? Ej.: llamada a don Pedro, se compromete a pagar el día 5…'
-              : 'Comentario (opcional): queda en la misma gestión'} />
+          <label className="campo-gestion">
+            <span className="etiqueta-campo">{resultado === 'gestion' ? '¿Qué pasó? *' : 'Comentario (opcional)'}</span>
+            <textarea className="texto-gestion"
+              rows={4} value={descripcion} onChange={(e) => setDescripcion(e.target.value)} required={resultado === 'gestion'}
+              placeholder={resultado === 'gestion' ? 'Ej.: llamada a don Pedro, se compromete a pagar el día 5…'
+                : 'Queda en la misma gestión'} />
+          </label>
 
           {resultado === 'gestion' && (
             <div className="fila proximo">

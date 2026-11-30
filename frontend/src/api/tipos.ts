@@ -263,6 +263,8 @@ export interface Pago {
   honorarios: string
   intereses: string
   gastos_judiciales: string
+  /** Comisión del pago en línea (Flow). */
+  comision?: string
   forma_pago: FormaPago | null
   numero_comprobante: string | null
   estado_pago: 'pagado' | 'abono' | 'cuota' | 'bonificacion'

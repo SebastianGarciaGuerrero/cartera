@@ -42,6 +42,7 @@ class Pago(TenantMixin, Base):
     honorarios = Column(Numeric(15, 2), server_default=text("0"))
     intereses = Column(Numeric(15, 2), server_default=text("0"))
     gastos_judiciales = Column(Numeric(15, 2), server_default=text("0"))
+    comision = Column(Numeric(15, 2), server_default=text("0"))  # pago en línea (Flow), 0016
 
     forma_pago = Column(String(30))
     numero_comprobante = Column(String(100))

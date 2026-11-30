@@ -1327,6 +1327,7 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       honorarios: String(datos.honorarios ?? 0),
       intereses: String(datos.intereses ?? 0),
       gastos_judiciales: String(datos.gastos_judiciales ?? 0),
+      comision: String(datos.comision ?? 0),
       forma_pago: (datos.forma_pago as string) ?? null,
       numero_comprobante: (datos.numero_comprobante as string) ?? null,
       estado_pago: (datos.estado_pago as string) ?? 'abono', usuario_id: u.id,
@@ -1366,6 +1367,7 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
     if (Number(nuevo.honorarios) > 0) desglose.push(`Honorarios: ${clp(Number(nuevo.honorarios))}`)
     if (Number(nuevo.intereses) > 0) desglose.push(`Interés: ${clp(Number(nuevo.intereses))}`)
     if (Number(nuevo.gastos_judiciales) > 0) desglose.push(`Gastos judiciales: ${clp(Number(nuevo.gastos_judiciales))}`)
+    if (Number(nuevo.comision) > 0) desglose.push(`Comisión pago en línea: ${clp(Number(nuevo.comision))}`)
     const encabezado = numeroCuota != null
       ? `Pago de ${numeroCuota === 0 ? 'pie' : `cuota ${numeroCuota}`} por un total de ${clp(monto)}`
       : `Se realizó un abono por un total de ${clp(monto)}`

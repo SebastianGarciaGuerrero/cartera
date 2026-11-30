@@ -456,3 +456,20 @@
 .btn-cerrar:hover { color: var(--texto); }
 @keyframes aparecer { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
+/* ---------- Buscador: el ID de la cuenta, grande y a la vista ---------- */
+.buscador-resultados .buscador-id {
+  font-size: 15px; font-weight: 700; color: var(--texto); padding: 2px 9px;
+  background: #fef3c7; border-color: #fcd34d;
+}
+.buscador-id-etiqueta { font-size: 11px; font-weight: 600; color: var(--texto-suave); letter-spacing: 0.4px; }
+
+/* ---------- Registrar gestión: el texto es lo principal ---------- */
+.campo-gestion { display: flex; flex-direction: column; gap: 6px; }
+.campo-gestion .etiqueta-campo { margin-bottom: 0; font-size: 14px; }
+textarea.texto-gestion {
+  width: 100%; min-height: 104px; font: inherit; font-size: 15px; line-height: 1.45; padding: 10px 12px;
+  border: 2px solid var(--acento); border-radius: 10px; background: #fff; resize: vertical;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.04);
+}
+textarea.texto-gestion:focus { outline: none; box-shadow: 0 0 0 4px rgba(63, 63, 70, 0.16); }
+

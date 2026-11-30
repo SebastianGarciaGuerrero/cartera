@@ -37,6 +37,7 @@ class PagoBase(BaseModel):
     honorarios: Decimal = Field(Decimal("0"), ge=0, max_digits=15, decimal_places=2)
     intereses: Decimal = Field(Decimal("0"), ge=0, max_digits=15, decimal_places=2)
     gastos_judiciales: Decimal = Field(Decimal("0"), ge=0, max_digits=15, decimal_places=2)
+    comision: Decimal = Field(Decimal("0"), ge=0, max_digits=15, decimal_places=2)  # pago en línea (Flow)
 
     forma_pago: Optional[FormaPago] = None
     numero_comprobante: Optional[str] = Field(None, max_length=100)
@@ -52,10 +53,10 @@ class PagoCreate(PagoBase):
     def _validar_desglose(self):
         """Si se informó desglose, la suma debe igualar el monto total."""
         suma = (self.capital + self.honorarios
-                + self.intereses + self.gastos_judiciales)
+                + self.intereses + self.gastos_judiciales + self.comision)
         if suma > 0 and suma != self.monto:
             raise ValueError(
-                f"El desglose (capital + honorarios + interés + gastos = {suma}) "
+                f"El desglose (capital + honorarios + interés + gastos + comisión = {suma}) "
                 f"debe sumar exactamente el monto del pago ({self.monto})."
             )
         return self

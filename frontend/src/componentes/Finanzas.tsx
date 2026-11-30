@@ -271,6 +271,7 @@ export interface PagoRegistrado {
   honorarios: number
   intereses: number
   gastos: number
+  comision: number
   fecha: string
   cuota: number | null
 }
@@ -299,8 +300,8 @@ export function FormPago({ cobranzaId, cuota, saldo, modalidad = 'extrajudicial'
   const [capital, setCapital] = useState(desgloseGuardado ? entero(cuota!.capital) : '')
   const [honorarios, setHonorarios] = useState(desgloseGuardado ? entero(cuota!.honorarios) : '0')
   const [interes, setInteres] = useState(desgloseGuardado ? entero(cuota!.intereses) : '0')
-  const [gastos, setGastos] = useState(desgloseGuardado
-    ? String(Math.round(Number(cuota!.gastos_judiciales ?? 0) + Number(cuota!.comision ?? 0))) : '0')
+  const [gastos, setGastos] = useState(desgloseGuardado ? entero(cuota!.gastos_judiciales ?? '0') : '0')
+  const [comision, setComision] = useState(desgloseGuardado ? entero(cuota!.comision ?? '0') : '0')
   // % de honorarios judiciales: el del cliente (o el general) hasta que se elija otro.
   const [pct, setPct] = useState('')
   // Extrajudicial a mano: los honorarios siguen al capital (3-6-9) hasta que se escriban.
@@ -317,29 +318,58 @@ export function FormPago({ cobranzaId, cuota, saldo, modalidad = 'extrajudicial'
     const monto = Number(total)
     if (!(monto > 0)) return
     if (desgloseGuardado && monto === Math.round(saldoCuota)) return
-    if (!conCalculadora || (!judicial && !uf)) {
-      setCapital(String(monto)); setHonorarios('0'); setInteres('0'); setGastos('0')
-      setOrigen('Todo el monto va a capital. Usa "Editar desglose" si incluye honorarios o interés.')
-      return
-    }
-    const t = setTimeout(() => {
-      api.post<ResultadoHonorarios>('/calculadora/abono', {
-        abono: monto, modalidad, uf: judicial ? null : uf?.valor, cobranza_id: cobranzaId,
-        pct_judicial: judicial && pct !== '' ? pct : null,
-      }).then(({ data }) => {
-        setCapital(entero(data.capital)); setHonorarios(entero(data.total_honorarios))
-        setInteres('0'); setGastos('0')
-        if (judicial && pct === '' && data.pct_judicial != null) setPct(String(Number(data.pct_judicial)))
-        setOrigen(judicial
-          ? 'Separado con el porcentaje de honorarios judiciales.'
-          : `Separado con la tabla 3-6-9 (UF ${Number(uf!.valor).toLocaleString('es-CL')}).`)
-      }).catch(() => {
-        setCapital(String(monto)); setHonorarios('0')
-        setOrigen('No se pudieron calcular los honorarios: todo va a capital.')
-      })
-    }, 350)
+    const conHonorarios = conCalculadora && (judicial || Boolean(uf))
+    const tope = saldo == null ? null : Math.round(Number(saldo))
+    const t = setTimeout(async () => {
+      let cap = monto
+      let hon = 0
+      let pctUsado = pct !== '' ? Number(pct) : null
+      let nota = 'Todo el monto va a capital. Usa "Editar desglose" si incluye honorarios, interés o comisión.'
+      try {
+        if (conHonorarios) {
+          const { data } = await api.post<ResultadoHonorarios>('/calculadora/abono', {
+            abono: monto, modalidad, uf: judicial ? null : uf?.valor, cobranza_id: cobranzaId,
+            pct_judicial: judicial && pct !== '' ? pct : null,
+          })
+          cap = Math.round(Number(data.capital))
+          hon = Math.round(Number(data.total_honorarios))
+          if (judicial && pct === '' && data.pct_judicial != null) {
+            pctUsado = Number(data.pct_judicial)
+            setPct(String(pctUsado))
+          }
+          nota = judicial
+            ? 'Separado con el porcentaje de honorarios judiciales.'
+            : `Separado con la tabla 3-6-9 (UF ${Number(uf!.valor).toLocaleString('es-CL')}).`
+        }
+        let int = 0
+        // Paga toda la deuda y más (interés, gastos…): el capital llega justo al saldo, los
+        // honorarios son los de ese capital y lo que sobra queda como interés.
+        if (tope != null && cap > tope) {
+          cap = tope
+          if (conHonorarios && judicial) {
+            hon = Math.round(tope * (pctUsado ?? 0) / 100)
+          } else if (conHonorarios) {
+            const { data } = await api.post<ResultadoHonorarios>('/calculadora/honorarios',
+              { capital: tope, uf: uf!.valor, modalidad })
+            hon = Math.round(Number(data.total_honorarios))
+          } else {
+            hon = 0
+          }
+          hon = Math.min(hon, monto - cap)
+          int = monto - cap - hon
+          nota = `Paga toda la deuda: capital completo (${clp(cap)})${hon ? `, honorarios ${clp(hon)}` : ''}`
+            + `${int ? ` y ${clp(int)} como interés` : ''}. Si incluye comisión Flow u otro concepto, ajústalo en "Editar desglose".`
+        }
+        setCapital(String(cap)); setHonorarios(String(hon)); setInteres(String(int)); setGastos('0'); setComision('0')
+        setOrigen(nota)
+      } catch {
+        const capital = tope != null ? Math.min(monto, tope) : monto
+        setCapital(String(capital)); setHonorarios('0'); setInteres(String(monto - capital)); setGastos('0'); setComision('0')
+        setOrigen('No se pudieron calcular los honorarios: revisa el desglose con "Editar desglose".')
+      }
+    }, conHonorarios ? 350 : 0)
     return () => clearTimeout(t)
-  }, [total, editando, conCalculadora, judicial, modalidad, uf, desgloseGuardado, saldoCuota, pct, cobranzaId])
+  }, [total, editando, conCalculadora, judicial, modalidad, uf, desgloseGuardado, saldoCuota, pct, cobranzaId, saldo])
 
   // A mano, extrajudicial: al cambiar el capital, honorarios 3-6-9 de ese capital.
   useEffect(() => {
@@ -355,6 +385,7 @@ export function FormPago({ cobranzaId, cuota, saldo, modalidad = 'extrajudicial'
   }, [capital, editando, judicial, honorariosAMano, conCalculadora, uf, modalidad])
 
   const suma = (Number(capital) || 0) + (Number(honorarios) || 0) + (Number(interes) || 0) + (Number(gastos) || 0)
+    + (Number(comision) || 0)
   // A mano, lo recibido es la suma del desglose.
   const monto = editando ? suma : Number(total) || 0
   const cuadra = Math.round(suma) === Math.round(monto)
@@ -396,6 +427,7 @@ export function FormPago({ cobranzaId, cuota, saldo, modalidad = 'extrajudicial'
         honorarios: honorarios || '0',
         intereses: interes || '0',
         gastos_judiciales: gastos || '0',
+        comision: comision || '0',
         forma_pago: forma,
         numero_comprobante: comprobante || null,
         observaciones: comentario.trim() || null,
@@ -406,7 +438,7 @@ export function FormPago({ cobranzaId, cuota, saldo, modalidad = 'extrajudicial'
       setConfirmando(false)
       alTerminar({
         monto, capital: Number(capital) || 0, honorarios: Number(honorarios) || 0,
-        intereses: Number(interes) || 0, gastos: Number(gastos) || 0, fecha,
+        intereses: Number(interes) || 0, gastos: Number(gastos) || 0, comision: Number(comision) || 0, fecha,
         cuota: cuota?.numero_cuota ?? null,
       })
     },
@@ -427,6 +459,7 @@ export function FormPago({ cobranzaId, cuota, saldo, modalidad = 'extrajudicial'
     Number(honorarios) > 0 && `Honorarios: ${clp(Number(honorarios))}`,
     Number(interes) > 0 && `Interés: ${clp(Number(interes))}`,
     Number(gastos) > 0 && `Gastos judiciales: ${clp(Number(gastos))}`,
+    Number(comision) > 0 && `Comisión pago en línea: ${clp(Number(comision))}`,
   ].filter(Boolean)
   const restante = saldoCapital != null ? Math.max(0, saldoCapital - (Number(capital) || 0)) : null
   const textoGestion = [
@@ -464,7 +497,7 @@ export function FormPago({ cobranzaId, cuota, saldo, modalidad = 'extrajudicial'
         </label>
       </div>
 
-      {monto > 0 && (
+      {(monto > 0 || editando) && (
         <div className="desglose">
           {judicial && conCalculadora && (
             <div className="desglose-pct">
@@ -493,7 +526,14 @@ export function FormPago({ cobranzaId, cuota, saldo, modalidad = 'extrajudicial'
                 {Number(capital) > 0 && <span className="nota">= {formatoPct(pctEquivalente)} del capital</span>}
               </label>
               <label>Interés<input type="number" min="0" value={interes} onChange={(e) => setInteres(e.target.value)} /></label>
-              <label>Gastos<input type="number" min="0" value={gastos} onChange={(e) => setGastos(e.target.value)} /></label>
+              <label>
+                Comisión Flow
+                <input type="number" min="0" value={comision} onChange={(e) => setComision(e.target.value)} />
+                <span className="nota">pago en línea</span>
+              </label>
+              {(judicial || Number(gastos) > 0) && (
+                <label>Gastos judiciales<input type="number" min="0" value={gastos} onChange={(e) => setGastos(e.target.value)} /></label>
+              )}
             </div>
           ) : (
             <div className="desglose-resumen">
@@ -504,11 +544,12 @@ export function FormPago({ cobranzaId, cuota, saldo, modalidad = 'extrajudicial'
               )}
               {Number(interes) > 0 && <span>Interés <strong><Plata valor={interes} /></strong></span>}
               {Number(gastos) > 0 && <span>Gastos <strong><Plata valor={gastos} /></strong></span>}
+              {Number(comision) > 0 && <span>Comisión Flow <strong><Plata valor={comision} /></strong></span>}
             </div>
           )}
           <div className="desglose-pie">
             <span className="suave">
-              {editando ? 'A mano: el monto recibido es la suma de capital, honorarios, interés y gastos.' : origen}
+              {editando ? 'A mano: el monto recibido es la suma de capital, honorarios, interés, comisión y gastos.' : origen}
             </span>
             <button type="button" className="btn btn-chico btn-secundario" onClick={alternarModo}>
               {editando ? 'Volver al automático' : 'Editar desglose'}

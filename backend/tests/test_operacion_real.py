@@ -481,3 +481,22 @@ def test_mis_cargas_recientes(cliente_http, org_a):
     assert mias[0]["resumen"]["cobranzas_creadas"] == 1 and "errores" not in mias[0]["resumen"]
     otra = login(cliente_http, agregar_usuario(org_a["org_id"], "admin"))
     assert cliente_http.get("/api/importar/trabajos", headers=otra).json() == []
+
+
+def test_pago_total_con_interes_y_comision_flow(cliente_http, org_a):
+    """Paga toda la cuenta: capital completo + interés + comisión Flow; queda pagada y la gestión lo detalla."""
+    h = login(cliente_http, org_a["email"])
+    cartera = crear_cartera(cliente_http, h, monto=100_000, n=640)
+    r = cliente_http.post("/api/pagos/", headers=h, json={
+        "cobranza_id": cartera["cobranza_id"], "monto": 112_500, "capital": 100_000, "honorarios": 0,
+        "intereses": 10_000, "comision": 2_500, "forma_pago": "flow"})
+    assert r.status_code == 201, r.text
+    assert float(r.json()["comision"]) == 2500
+    cob = cliente_http.get(f"/api/cobranzas/{cartera['cobranza_id']}", headers=h).json()
+    assert cob["estado"] == "pagada" and float(cob["monto_actual"]) == 0
+    texto = cliente_http.get("/api/gestiones/", params={"cobranza_id": cartera["cobranza_id"]}, headers=h).json()[0]["descripcion"]
+    assert "Interés: $10.000" in texto and "Comisión pago en línea: $2.500" in texto
+    # El desglose debe cuadrar con el total (incluida la comisión).
+    r = cliente_http.post("/api/pagos/", headers=h, json={
+        "cobranza_id": cartera["cobranza_id"], "monto": 1000, "capital": 0, "intereses": 500, "comision": 400})
+    assert r.status_code == 422

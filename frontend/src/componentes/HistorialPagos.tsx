@@ -131,6 +131,7 @@ export function ListaPagos({ deudorId, cobranzaId, alNavegar }: {
                 {Number(p.honorarios) > 0 && <><dt>Honorarios</dt><dd><Plata valor={p.honorarios} /></dd></>}
                 {Number(p.intereses) > 0 && <><dt>Interés</dt><dd><Plata valor={p.intereses} /></dd></>}
                 {Number(p.gastos_judiciales) > 0 && <><dt>Gastos</dt><dd><Plata valor={p.gastos_judiciales} /></dd></>}
+                {Number(p.comision ?? 0) > 0 && <><dt>Comisión Flow</dt><dd><Plata valor={p.comision!} /></dd></>}
                 {p.numero_comprobante && <><dt>Comprobante</dt><dd className="mono">{p.numero_comprobante}</dd></>}
                 {p.usuario_nombre && <><dt>Registró</dt><dd>{p.usuario_nombre}{p.created_at && ` · ${fechaHoraLegible(p.created_at)}`}</dd></>}
                 {p.observaciones && <><dt>Comentario</dt><dd>{p.observaciones}</dd></>}
