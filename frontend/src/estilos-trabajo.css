@@ -473,3 +473,70 @@ textarea.texto-gestion {
 }
 textarea.texto-gestion:focus { outline: none; box-shadow: 0 0 0 4px rgba(63, 63, 70, 0.16); }
 
+
+/* ---------- Ficha compacta: cabecera en 2 líneas y menús desplegables ---------- */
+.ficha-tarjeta { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 12px; padding: 10px 16px; margin-top: 4px; }
+.ficha-l1 { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+.ficha-l1 h1 { margin: 0; font-size: 20px; line-height: 1.25; }
+.ficha-l1 .ficha-caso-meta { display: inline-flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; }
+.ficha-id { background: #fef3c7; border: 1px solid #fcd34d; border-radius: 6px; padding: 0 6px; font-weight: 700; color: var(--texto); }
+.ficha-der { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.ficha-l2 { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--borde); }
+.ficha-l2-fila { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; font-size: 13.5px; }
+.ficha-l2 .ciclo-texto { flex: 0 1 auto; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0 4px; }
+.ficha-l2 .ciclo-mini { margin-right: 6px; }
+.ficha-l2 .ciclo-motivo { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ficha-l2 .ciclo-alerta { margin-top: 8px; }
+.ficha-sep { width: 1px; height: 22px; background: var(--borde); }
+.ficha-deuda { display: inline-flex; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; }
+.ficha-deuda .cifra { display: inline-flex; align-items: baseline; gap: 5px; }
+.ficha-deuda .cifra .suave { font-size: 12px; }
+.ficha-deuda strong { font-size: 15px; font-variant-numeric: tabular-nums; }
+.ficha-deuda .medidor { width: 70px; align-self: center; }
+.menu-d { position: relative; }
+.menu-d-lista {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; min-width: 250px; padding: 6px;
+  background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
+  display: flex; flex-direction: column;
+}
+.menu-d-lista a, .menu-d-lista button {
+  font: inherit; font-size: 13.5px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+  padding: 8px 10px; border-radius: 7px; border: none; background: none; text-align: left; cursor: pointer;
+  color: var(--texto); text-decoration: none;
+}
+.menu-d-lista a:hover, .menu-d-lista button:hover:not(:disabled) { background: var(--fondo); }
+.menu-d-lista button:disabled { color: var(--texto-suave); cursor: default; }
+.menu-d-detalle { color: var(--texto-suave); font-size: 12px; white-space: nowrap; }
+.menu-d-lista hr { border: none; border-top: 1px solid var(--borde); margin: 4px 0; }
+
+/* Registrar gestión compacto: resultados en una fila y el botón junto al próximo contacto */
+.resultados.resultados-fila { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; border: 1px solid var(--borde); border-radius: 10px; overflow: hidden; margin-bottom: 12px; }
+.ficha-gestiones .resultados.resultados-fila { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.resultados-fila .resultado-opcion {
+  border: none; border-left: 1px solid var(--borde); border-radius: 0; box-shadow: none; padding: 8px 4px;
+  justify-content: center; text-align: center; font-weight: 600; font-size: 13px; color: var(--texto-suave); background: var(--tarjeta);
+}
+.resultados-fila .resultado-opcion:first-child { border-left: none; }
+.resultados-fila .resultado-opcion.elegida { background: var(--acento); color: #fff; box-shadow: none; }
+.pie-gestion { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.proximo-en-linea { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.proximo-en-linea input { padding: 4px 6px; }
+.boton-registrar { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.boton-registrar kbd { font: 11px Consolas, monospace; background: rgba(255, 255, 255, 0.18); border-radius: 4px; padding: 1px 5px; }
+@media (max-width: 760px) {
+  .resultados.resultados-fila, .ficha-gestiones .resultados.resultados-fila { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ficha-der { margin-left: 0; }
+  .boton-registrar { margin-left: 0; width: 100%; justify-content: center; }
+}
+.form-gestion .proximo-en-linea { flex-direction: row; align-items: center; }
+/* Pantallas más chicas (notebook): menos texto en la línea de la etapa (queda al pasar el mouse),
+   formulario más ancho, cuadro de texto más bajo y el aviso de "registrada" compacto. */
+#registrar-gestion .alerta-exito { padding: 6px 10px; font-size: 13px; margin: 0 0 8px; }
+@media (max-width: 1500px) {
+  .ficha-l2 .ciclo-texto .suave { display: none; }
+  .ficha-gestiones { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+}
+@media (max-height: 820px) {
+  textarea.texto-gestion { min-height: 76px; }
+  .ficha-caso .volver { display: none; }
+}

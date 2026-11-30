@@ -76,7 +76,7 @@ function finDeMes(): string {
 
 const ATAJOS_FECHA: [string, () => string][] = [
   ['Mañana', () => enDias(1)], ['En 3 días', () => enDias(3)],
-  ['Próximo viernes', proximoViernes], ['En una semana', () => enDias(7)], ['Fin de mes', finDeMes],
+  ['Viernes', proximoViernes], ['En una semana', () => enDias(7)], ['Fin de mes', finDeMes],
 ]
 
 export default function RegistrarGestion({ cobranza, resultado, setResultado, cuota, setCuota }: {
@@ -213,12 +213,12 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
   return (
     <div id="registrar-gestion">
       <h2>Registrar gestión</h2>
-      <div className="resultados">
+      {/* Los 4 resultados en una sola fila (la ayuda va al pasar el mouse) */}
+      <div className="resultados resultados-fila" role="group" aria-label="Resultado">
         {RESULTADOS.map((r) => (
           <button key={r.valor} type="button" className={`resultado-opcion ${resultado === r.valor ? 'elegida' : ''}`}
-            aria-pressed={resultado === r.valor} onClick={() => { setResultado(r.valor); setError('') }}>
-            <strong>{r.nombre}</strong>
-            <span>{r.ayuda}</span>
+            aria-pressed={resultado === r.valor} title={r.ayuda} onClick={() => { setResultado(r.valor); setError('') }}>
+            {r.nombre}
           </button>
         ))}
       </div>
@@ -371,31 +371,39 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
             <span className="etiqueta-campo">{resultado === 'gestion' ? '¿Qué pasó? *' : 'Comentario (opcional)'}</span>
             <textarea className="texto-gestion"
               rows={4} value={descripcion} onChange={(e) => setDescripcion(e.target.value)} required={resultado === 'gestion'}
+              onKeyDown={(e) => {
+                // Ctrl+Enter (o Cmd+Enter) guarda sin usar el mouse.
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit() }
+              }}
               placeholder={resultado === 'gestion' ? 'Ej.: llamada a don Pedro, se compromete a pagar el día 5…'
                 : 'Queda en la misma gestión'} />
           </label>
 
-          {resultado === 'gestion' && (
-            <div className="fila proximo">
-              <label>
-                Próximo contacto (opcional)
-                <input type="date" value={proximo} min={fechaLocal()} onChange={(e) => setProximo(e.target.value)} />
-              </label>
-              <div className="chips atajos">
-                {ATAJOS_FECHA.slice(0, 3).map(([nombre, fecha]) => (
-                  <button key={nombre} type="button" className="chip" onClick={() => setProximo(fecha())}>{nombre}</button>
-                ))}
-                {proximo && <button type="button" className="chip" onClick={() => setProximo('')}>Sin fecha</button>}
-              </div>
-            </div>
-          )}
-
           {error && <div className="alerta-error">{error}</div>}
-          <button className="btn btn-primario"
-            disabled={guardar.isPending || (resultado === 'acuerdo' && (Boolean(vigente)
-              || (modoAcuerdo === 'calculado' ? !cuerpoCalculado : !cuadra)))}>
-            {guardar.isPending ? 'Guardando…' : textoBoton}
-          </button>
+          {/* Próximo contacto y el botón en la misma fila: se registra sin hacer scroll */}
+          <div className="pie-gestion">
+            {resultado === 'gestion' && (
+              <>
+                <label className="proximo-en-linea">
+                  <span className="suave">Próximo contacto</span>
+                  <input type="date" value={proximo} min={fechaLocal()} onChange={(e) => setProximo(e.target.value)}
+                    aria-label="Próximo contacto (opcional)" />
+                </label>
+                <div className="chips">
+                  {ATAJOS_FECHA.slice(0, 3).map(([nombre, fecha]) => (
+                    <button key={nombre} type="button" className="chip" onClick={() => setProximo(fecha())}>{nombre}</button>
+                  ))}
+                  {proximo && <button type="button" className="chip" onClick={() => setProximo('')}>Sin fecha</button>}
+                </div>
+              </>
+            )}
+            <button className="btn btn-primario boton-registrar" title="También con Ctrl+Enter desde el texto"
+              disabled={guardar.isPending || (resultado === 'acuerdo' && (Boolean(vigente)
+                || (modoAcuerdo === 'calculado' ? !cuerpoCalculado : !cuadra)))}>
+              {guardar.isPending ? 'Guardando…' : textoBoton}
+              {!guardar.isPending && <kbd>Ctrl+Enter</kbd>}
+            </button>
+          </div>
           {confirmando && (
             <ConfirmarGestion
               titulo={modoAcuerdo === 'calculado' && planCalculado?.modalidad === 'judicial' ? 'Registrar avenimiento' : 'Registrar acuerdo de pago'}

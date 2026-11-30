@@ -16,7 +16,8 @@ import RegistrarGestion from '../componentes/RegistrarGestion'
 import type { ResultadoGestion } from '../componentes/RegistrarGestion'
 import { NuevoRecordatorio } from './Agenda'
 import CicloVida, { DetalleCiclo, useCiclo } from '../componentes/CicloVida'
-import { ResumenDeuda, usePagos } from '../componentes/HistorialPagos'
+import { usePagos } from '../componentes/HistorialPagos'
+import MenuDesplegable from '../componentes/MenuDesplegable'
 import Documentos from '../componentes/Documentos'
 import LineaTiempo from '../componentes/LineaTiempo'
 
@@ -93,7 +94,11 @@ export default function CobranzaDetalle() {
   const celular = contactos.find((c) => ['celular', 'whatsapp'].includes(c.tipo))
     ?? contactos.find((c) => c.tipo === 'telefono')
   const correo = contactos.find((c) => c.tipo === 'email')
-  const pagosVigentes = (pagos ?? []).filter((p) => !p.anulado_at).length
+  const vigentes = (pagos ?? []).filter((p) => !p.anulado_at)
+  const pagosVigentes = vigentes.length
+  const pagado = vigentes.reduce((s, p) => s + Number(p.monto), 0)
+  const original = Number(cob.monto_original)
+  const avance = original > 0 ? Math.min(100, Math.round(((original - Number(cob.monto_actual)) / original) * 100)) : 0
 
   const pestanas: [PestanaCobranza, string, number | null][] = [
     ['gestiones', 'Gestiones', gestiones?.length ?? null],
@@ -104,49 +109,61 @@ export default function CobranzaDetalle() {
   ]
 
   return (
-    <>
+    <div className="pagina-ancha">
       <header className="ficha-caso">
         <Link to="/cobranzas" className="volver">← Cartera</Link>
-        <div className="ficha-caso-fila">
-          <div className="ficha-caso-identidad">
-            <h1>
-              <span className="ficha-caso-numero">N° {cob.numero}</span>
-              {cob.deudor?.nombre ?? 'Sin deudor'}
-              <EtiquetaEstado estado={cob.estado} />
-              {cob.deudor?.en_boletin_comercial && <span className="etiqueta etiqueta-castigo">DICOM</span>}
-              {deudor?.reincidente && <EtiquetaReincidente cerradas={deudor.cobranzas_cerradas ?? 0} />}
-            </h1>
-            <div className="ficha-caso-meta">
+        {/* Cabecera en 2 líneas: quién y cómo contactarlo; etapa, deuda y acciones (agrupadas en menús) */}
+        <div className="ficha-tarjeta">
+          <div className="ficha-l1">
+            <span className="ficha-caso-numero">N° {cob.numero}</span>
+            <h1>{cob.deudor?.nombre ?? 'Sin deudor'}</h1>
+            <EtiquetaEstado estado={cob.estado} />
+            {cob.deudor?.en_boletin_comercial && <span className="etiqueta etiqueta-castigo">DICOM</span>}
+            {deudor?.reincidente && <EtiquetaReincidente cerradas={deudor.cobranzas_cerradas ?? 0} />}
+            <span className="ficha-caso-meta">
               {cob.deudor && (
                 <Link to={`/deudores?id=${cob.deudor.id}`} title="Ver todas sus cobranzas y contactos" className="mono">
                   {rutConPuntos(cob.deudor.rut)}
                 </Link>
               )}
               <span>{cob.cliente?.nombre_fantasia ?? cob.cliente?.razon_social ?? '—'}{cob.filial && ` · ${cob.filial.nombre}`}</span>
-              {cob.id_externo && <span>{etiqueta('id_externo', 'ID cliente')} <span className="mono">{cob.id_externo}</span></span>}
-              <span>Ejecutivo: {cob.ejecutivo_nombre ?? 'sin asignar'}</span>
+              {cob.id_externo && <span className="ficha-id mono" title={etiqueta('id_externo', 'ID cliente')}>ID {cob.id_externo}</span>}
+              <span>Ejecutivo: <strong>{cob.ejecutivo_nombre ?? 'sin asignar'}</strong></span>
+            </span>
+            <div className="ficha-der">
+              <MenuDesplegable etiqueta="Contactar" primario items={[
+                ...(celular ? [
+                  { texto: 'Llamar', detalle: celular.valor, href: `tel:${celular.valor.replace(/[^\d+]/g, '')}` },
+                  { texto: 'WhatsApp', detalle: celular.valor, href: `https://wa.me/${soloDigitos(celular.valor)}`, externo: true },
+                ] : []),
+                ...(correo ? [{ texto: 'Correo', detalle: correo.valor, href: `mailto:${correo.valor}` }] : []),
+                ...(!celular && !correo ? [{ texto: 'Sin teléfono ni correo', deshabilitado: true }] : []),
+                'separador' as const,
+                ...(tiene('mensaje_pago') ? [{ texto: 'Mensaje de pago', detalle: 'texto listo para enviar', al: () => setMensaje(true) }] : []),
+                ...(tiene('portal_deudor') && cob.deudor ? [{ texto: 'Enlace para el deudor', al: () => setEnlace(true) }] : []),
+              ]} />
             </div>
           </div>
-          <div className="ficha-caso-contacto">
-            {celular && <a className="btn btn-chico btn-secundario" href={`tel:${celular.valor.replace(/[^\d+]/g, '')}`}>Llamar</a>}
-            {celular && (
-              <a className="btn btn-chico btn-secundario" href={`https://wa.me/${soloDigitos(celular.valor)}`} target="_blank" rel="noreferrer">
-                WhatsApp
-              </a>
+          <CicloVida cobranza={cob}
+            deuda={(
+              <span className="ficha-deuda">
+                <span className="cifra"><span className="suave">Llegó con</span> <strong><Plata valor={cob.monto_original} /></strong></span>
+                <span className="cifra"><span className="suave">Pagó</span> <strong className="texto-verde"><Plata valor={pagado} /></strong></span>
+                <span className="cifra">
+                  <span className="suave">Debe</span>{' '}
+                  <strong className={Number(cob.monto_actual) > 0 ? 'texto-rojo-fuerte' : 'texto-verde'}><Plata valor={cob.monto_actual} /></strong>
+                  <span className="medidor" title={`${avance} % del capital recuperado`}><span style={{ width: `${avance}%` }} /></span>
+                </span>
+              </span>
             )}
-            {correo && <a className="btn btn-chico btn-secundario" href={`mailto:${correo.valor}`}>Correo</a>}
-            {tiene('mensaje_pago') && (
-              <button className="btn btn-chico btn-primario" onClick={() => setMensaje(true)}>Mensaje de pago</button>
-            )}
-            {!celular && !correo && deudor && <span className="nota">Sin teléfono ni correo registrados.</span>}
-          </div>
+            principal={<button className="btn btn-chico btn-primario" onClick={() => abrirFormulario('pago')}>Registrar pago</button>}
+            extras={[
+              { texto: 'Historial de pagos', al: () => irA('pagos') },
+              { texto: 'Informe de gestiones (Word)', al: () => descargarArchivo(`/documentos/informe-gestiones/${cob.id}`) },
+              { texto: 'Estado de cuenta (Word)', al: () => descargarArchivo(`/documentos/estado-cuenta/${cob.id}`) },
+            ]} />
         </div>
       </header>
-
-      <CicloVida cobranza={cob} />
-      <ResumenDeuda original={Number(cob.monto_original)} saldo={Number(cob.monto_actual)} pagos={pagos}
-        cobranzaId={cob.id} nombreAbonar="Registrar pago" alAbonar={() => abrirFormulario('pago')}
-        alVerHistorial={() => irA('pagos')} />
 
       <nav className="pestanas pestanas-ficha" aria-label="Secciones de la cobranza">
         {pestanas.map(([clave, nombre, cantidad]) => (
@@ -286,7 +303,7 @@ export default function CobranzaDetalle() {
         <EnlaceDeudor deudorId={cob.deudor.id} deudorNombre={cob.deudor.nombre} cobranzaId={cob.id}
           alCerrar={() => setEnlace(false)} />
       )}
-    </>
+    </div>
   )
 }
 
