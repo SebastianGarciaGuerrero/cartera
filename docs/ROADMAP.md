@@ -141,3 +141,23 @@ agregados precalculados por mes).
   programado de datos de casos cerrados, registro de tratamientos.
 - Monitoreo de errores (Sentry), logs centralizados, respaldos probados.
 - Tareas en segundo plano (envíos, recordatorios, cargas grandes).
+
+## Proyectos futuros
+
+- **Base de datos como fuente de verdad (evaluar).** Ver si corresponde, si es
+  viable y si es necesario llevar a la base las reglas que hoy solo revisa la
+  app tras la migración 0017:
+  - quién edita una gestión: pasar el usuario de cada petición a la base
+    (`app.usuario_id`) y que el trigger exija `editada_por` = ese usuario y
+    la regla "las propias, o todas con el permiso";
+  - fechas no futuras (gestión editada y fecha del acuerdo) como `CHECK` o
+    en el trigger;
+  - el vínculo entre un pago del total y el acuerdo que liquidó (hoy se
+    deduce: acuerdo cumplido con cuotas impagas).
+  El traspaso de trabajo entre cuentas seguiría como excepción deliberada
+  (como pasar a producción).
+- **Inicio personalizable con widgets.** Que cada usuario arme su pantalla de
+  inicio a su gusto: elegir, ordenar y quitar widgets (agenda del día, avisos,
+  mis números, cuotas por vencer, promesas, accesos rápidos…), guardado por
+  persona en la base (no en el navegador) y con un inicio por defecto según
+  el rol.
