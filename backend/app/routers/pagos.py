@@ -21,7 +21,7 @@ CASCADA al registrar un pago (todo en UNA transacción):
 from uuid import UUID
 from datetime import date
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.exc import IntegrityError
 
@@ -29,10 +29,10 @@ from app.database import get_db
 from app.security import get_current_user, usuario_autorizado
 from app.models.pago import Pago
 from app.models.cobranza import Cobranza
-from app.operaciones import anular_pago, registrar_pago as registrar_pago_en
-from app.permisos import requiere_permiso
+from app.operaciones import anular_pago, cambiar_fecha_pago, registrar_pago as registrar_pago_en
+from app.permisos import requiere_permiso, tiene_permiso
 from app.models.usuario import Usuario
-from app.schemas.pago import AnulacionPago, PagoCreate, PagoResponse
+from app.schemas.pago import AnulacionPago, CambioFechaPago, PagoCreate, PagoResponse
 
 
 # dependencies=[...] exige token válido en TODOS los endpoints del router
@@ -118,6 +118,21 @@ def registrar_pago(
         )
 
     return nuevo_pago
+
+
+@router.post("/{pago_id}/fecha", response_model=PagoResponse)
+def corregir_fecha(pago_id: UUID, datos: CambioFechaPago, request: Request, db: Session = Depends(get_db),
+                   usuario: Usuario = Depends(get_current_user)):
+    """Cambia la fecha de un pago: quien lo registró, o quien puede anular pagos."""
+    pago = db.get(Pago, pago_id)
+    if pago is None:
+        raise HTTPException(status_code=404, detail="Pago no encontrado")
+    if pago.usuario_id != usuario.id and not tiene_permiso(request, usuario, "pagos_anular"):
+        raise HTTPException(status_code=403, detail="Solo quien registró el pago (o un supervisor) puede cambiar su fecha.")
+    cambiar_fecha_pago(db, pago, usuario, datos.fecha_pago, datos.motivo)
+    db.commit()
+    db.refresh(pago)
+    return pago
 
 
 @router.post("/{pago_id}/anular", response_model=PagoResponse,

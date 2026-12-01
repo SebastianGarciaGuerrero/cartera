@@ -352,6 +352,28 @@ def anular_pago(db: Session, pago: Pago, usuario: Usuario, motivo: str) -> Gesti
     return gestion_automatica(db, cobranza.id, usuario.id, "pago_anulado", texto)
 
 
+def cambiar_fecha_pago(db: Session, pago: Pago, usuario: Usuario, fecha: date,
+                       motivo: Optional[str] = None) -> Optional[Gestion]:
+    """
+    Corrige la fecha de un pago (ej. se ingresó en diciembre un pago de
+    noviembre): los informes y metas lo cuentan en el mes de su fecha. El
+    monto y el desglose no cambian; queda una gestión con la fecha anterior.
+    """
+    if pago.anulado_at is not None:
+        raise HTTPException(status_code=400, detail="El pago está anulado.")
+    if fecha > date.today():
+        raise HTTPException(status_code=422, detail="La fecha del pago no puede ser futura.")
+    anterior = pago.fecha_pago
+    if fecha == anterior:
+        return None
+    pago.fecha_pago = fecha
+    motivo = (motivo or "").strip()
+    texto = (f"FECHA DE PAGO CORREGIDA: el pago de {clp(pago.monto)} pasa del "
+             f"{anterior.strftime('%d-%m-%Y')} al {fecha.strftime('%d-%m-%Y')}."
+             + (f" Motivo: {motivo}." if motivo else ""))
+    return gestion_automatica(db, pago.cobranza_id, usuario.id, "nota", texto)
+
+
 # ------------------------------------------------------------ acuerdo sin pagos: baja
 
 MESES_SIN_PAGO_BAJA = 3

@@ -1843,6 +1843,24 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
     return ok(config, conNombres(c))
   }
 
+  // ---- corregir la fecha de un pago ----
+  const cambioFecha = /^\/pagos\/([^/]+)\/fecha$/.exec(url)
+  if (metodo === 'POST' && cambioFecha) {
+    const pago = db.pagos.find((x) => x.id === cambioFecha[1])
+    if (!pago) return error(404, 'Pago no encontrado')
+    const { fecha_pago, motivo } = cuerpo(config) as { fecha_pago: string; motivo?: string }
+    if (fecha_pago > hoy()) return error(422, 'La fecha del pago no puede ser futura.')
+    const u = usuarioDelToken(config, db)
+    if (fecha_pago !== pago.fecha_pago) {
+      gestionAutomatica(db, pago.cobranza_id, u.id, 'nota',
+        `FECHA DE PAGO CORREGIDA: el pago de ${clp(Number(pago.monto))} pasa del ${pago.fecha_pago} al ${fecha_pago}.`
+        + (motivo?.trim() ? ` Motivo: ${motivo.trim()}.` : ''))
+      pago.fecha_pago = fecha_pago
+      guardarDB(db)
+    }
+    return ok(config, pago)
+  }
+
   // ---- anular un pago (no se borra: se revierte su efecto y queda la gestión) ----
   const anulacion = /^\/pagos\/([^/]+)\/anular$/.exec(url)
   if (metodo === 'POST' && anulacion) {

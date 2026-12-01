@@ -6,7 +6,7 @@ import { api, mensajeDeError } from '../api/client'
 import { refrescarCaso } from '../api/refrescar'
 import { useAuth } from '../auth'
 import type { Pago } from '../api/tipos'
-import { cierreDeFondo, fechaHoraLegible, fechaLegible, NOMBRE_FORMA, nombreCuota, Plata } from './utiles'
+import { cierreDeFondo, fechaHoraLegible, fechaLegible, fechaLocal, NOMBRE_FORMA, nombreCuota, Plata } from './utiles'
 
 // Cuánto debía al llegar, cuánto ha pagado y cuánto debe hoy, con el
 // historial de pagos a un clic: solo los pagos, con su fecha, y al abrir uno
@@ -142,12 +142,58 @@ export function ListaPagos({ deudorId, cobranzaId, alNavegar }: {
                 )}
               </dl>
             )}
-            {abiertoEste && !p.anulado_at && <AnularPago pago={p} />}
+            {abiertoEste && !p.anulado_at && (
+              <div className="acciones-fila">
+                <CambiarFecha pago={p} />
+                <AnularPago pago={p} />
+              </div>
+            )}
           </li>
         )
       })}
       {pagos?.length === 0 && <li className="vacio">Aún no hay pagos registrados.</li>}
     </ul>
+  )
+}
+
+/** Corrige la fecha de un pago (ej. ingresado en diciembre, pagado en noviembre): cuenta en el mes de su fecha. */
+function CambiarFecha({ pago }: { pago: Pago }) {
+  const { puede, usuario } = useAuth()
+  const qc = useQueryClient()
+  const [abierto, setAbierto] = useState(false)
+  const [fecha, setFecha] = useState(pago.fecha_pago.slice(0, 10))
+  const [motivo, setMotivo] = useState('')
+  const cambiar = useMutation({
+    mutationFn: () => api.post(`/pagos/${pago.id}/fecha`, { fecha_pago: fecha, motivo: motivo.trim() || null }),
+    onSuccess: () => {
+      setAbierto(false)
+      refrescarCaso(qc, pago.cobranza_id)
+      qc.invalidateQueries({ queryKey: ['pagos-deudor'] })
+    },
+  })
+  if (pago.usuario_id !== usuario?.id && !puede('pagos_anular')) return null
+  if (!abierto) {
+    return <button className="btn btn-chico btn-secundario" onClick={() => setAbierto(true)}>Cambiar fecha</button>
+  }
+  return (
+    <form className="form-anular" onSubmit={(e: FormEvent) => { e.preventDefault(); cambiar.mutate() }}>
+      <p className="nota">El pago cuenta en el mes de su fecha (informes y metas). El monto no cambia y queda una gestión con el cambio.</p>
+      <label>
+        Fecha del pago *
+        <input type="date" value={fecha} max={fechaLocal()} onChange={(e) => setFecha(e.target.value)} required autoFocus />
+      </label>
+      <label>
+        Motivo
+        <input value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={500} placeholder="Opcional. Ej.: pagó en noviembre, se ingresó tarde" />
+      </label>
+      {cambiar.error && <div className="alerta-error">{mensajeDeError(cambiar.error)}</div>}
+      <div className="acciones-fila">
+        <button className="btn btn-chico btn-primario" disabled={cambiar.isPending || !fecha}>
+          {cambiar.isPending ? 'Guardando…' : 'Guardar fecha'}
+        </button>
+        <button type="button" className="btn btn-chico btn-secundario" onClick={() => setAbierto(false)}>Cancelar</button>
+      </div>
+    </form>
   )
 }
 

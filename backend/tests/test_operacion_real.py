@@ -500,3 +500,47 @@ def test_pago_total_con_interes_y_comision_flow(cliente_http, org_a):
     r = cliente_http.post("/api/pagos/", headers=h, json={
         "cobranza_id": cartera["cobranza_id"], "monto": 1000, "capital": 0, "intereses": 500, "comision": 400})
     assert r.status_code == 422
+
+
+def test_gestiones_masivas_con_llave_filial_mas_id(cliente_http, org_a):
+    """La llave de la clínica ("VITACURA123456") sirve en su propia columna o en la del ID,
+    y el Excel para corregir conserva los títulos del archivo subido."""
+    h = login(cliente_http, org_a["email"])
+    cliente = _cliente(cliente_http, h, 530)
+    cargar(cliente_http, h, "/api/importar/cobranzas",
+           _libro({"Vitacura": [_fila("Clínica Vitacura", "123456", 531)],
+                   "Providencia": [_fila("Providencia", "123456", 532)]}), {"cliente_id": cliente})
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["ID", "Llave fórmula", "Tipo", "Gestión"])
+    ws.append(["VITACURA123456", None, "Llamada", "Por la columna ID"])
+    ws.append([None, "PROVIDENCIA 123456", "Llamada", "Por la columna llave"])
+    ws.append(["LASCONDES123456", None, "Llamada", "Filial que no existe"])
+    buf = BytesIO()
+    wb.save(buf)
+    res = cargar(cliente_http, h, "/api/importar/gestiones", buf.getvalue(), {"cliente_id": cliente})
+    assert res["gestiones_creadas"] == 2 and [e["fila"] for e in res["errores"]] == [4]
+
+    trabajo = cliente_http.post("/api/importar/gestiones", headers=h, data={"cliente_id": cliente},
+                                files={"archivo": ("g.xlsx", buf.getvalue(), XLSX)}).json()
+    xlsx = cliente_http.get(f"/api/importar/trabajos/{trabajo['trabajo_id']}/errores", headers=h)
+    from openpyxl import load_workbook
+    hoja = load_workbook(BytesIO(xlsx.content)).active
+    assert [c.value for c in hoja[1]][:4] == ["ID", "Llave fórmula", "Tipo", "Gestión"]
+
+
+def test_cambiar_fecha_de_un_pago(cliente_http, org_a):
+    h = login(cliente_http, org_a["email"])
+    cartera = crear_cartera(cliente_http, h, monto=100_000, n=540)
+    pago = cliente_http.post("/api/pagos/", headers=h, json={
+        "cobranza_id": cartera["cobranza_id"], "monto": 10000, "capital": 10000}).json()
+    antes = (hoy_chile() - timedelta(days=20)).isoformat()
+    futura = (hoy_chile() + timedelta(days=2)).isoformat()
+    assert cliente_http.post(f"/api/pagos/{pago['id']}/fecha", headers=h, json={"fecha_pago": futura}).status_code == 422
+    ho = login(cliente_http, agregar_usuario(org_a["org_id"], "operador"))
+    assert cliente_http.post(f"/api/pagos/{pago['id']}/fecha", headers=ho, json={"fecha_pago": antes}).status_code == 403
+    r = cliente_http.post(f"/api/pagos/{pago['id']}/fecha", headers=h, json={"fecha_pago": antes, "motivo": "pagó antes"})
+    assert r.status_code == 200 and r.json()["fecha_pago"] == antes and r.json()["monto"] in ("10000.00", "10000")
+    textos = [g["descripcion"] for g in
+              cliente_http.get("/api/gestiones/", params={"cobranza_id": cartera["cobranza_id"]}, headers=h).json()]
+    assert any(t.startswith("FECHA DE PAGO CORREGIDA") and "pagó antes" in t for t in textos)

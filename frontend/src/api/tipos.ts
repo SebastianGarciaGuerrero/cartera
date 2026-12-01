@@ -295,6 +295,7 @@ export interface Pago {
   numero_cobranza?: number | null
   numero_cuota?: number | null
   usuario_nombre?: string | null
+  usuario_id?: string
   // Anulación (un pago mal ingresado se anula: no se borra ni se edita)
   anulado_at?: string | null
   anulado_por_nombre?: string | null

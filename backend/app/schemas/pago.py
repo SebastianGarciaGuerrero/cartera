@@ -80,5 +80,10 @@ class PagoResponse(PagoBase):
     model_config = ConfigDict(from_attributes=True)
 
 
+class CambioFechaPago(BaseModel):
+    fecha_pago: date
+    motivo: Optional[str] = Field(None, max_length=500)
+
+
 class AnulacionPago(BaseModel):
     motivo: str = Field(..., min_length=3, max_length=1000)

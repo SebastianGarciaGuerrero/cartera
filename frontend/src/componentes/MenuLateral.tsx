@@ -103,7 +103,7 @@ export function useMenu(): Grupo[] {
   const cargas: Grupo = {
     clave: 'cargas', nombre: 'Ingresos y cargas', items: [
       ...(puede('cobranzas_crear') ? [{ a: '/cobranzas/nueva', nombre: `Nueva ${etiqueta('cobranza', 'cobranza').toLowerCase()}`, icono: 'mas' } as Item] : []),
-      ...(puede('carga_masiva') || puede('gestiones_masivas') ? [{ a: '/carga-masiva', nombre: 'Carga desde Excel', icono: 'subir' } as Item] : []),
+      ...(puede('carga_masiva') || puede('gestiones_masivas') ? [{ a: '/carga-masiva', nombre: 'Carga masiva', icono: 'subir' } as Item] : []),
     ],
   }
 

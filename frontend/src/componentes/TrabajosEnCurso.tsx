@@ -24,7 +24,7 @@ export interface TrabajoReciente {
 
 export const enCurso = (t: TrabajoReciente) => t.estado === 'en_cola' || t.estado === 'procesando'
 
-/** Pestaña de "Carga desde Excel" de cada tipo de trabajo. */
+/** Pestaña de "Carga masiva" de cada tipo de trabajo. */
 export const PESTANA_TRABAJO: Record<string, 'cobranzas' | 'gestiones'> = {
   carga_cobranzas: 'cobranzas', carga_gestiones: 'gestiones',
 }

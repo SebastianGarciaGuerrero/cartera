@@ -1033,7 +1033,9 @@ COLUMNAS_GESTION: dict[str, list[str]] = {
     "id_externo": ["id cliente", "id", "id cuenta", "n cuenta", "numero cuenta", "cuenta"],
     "rut": ["rut deudor", "rut", "rut del deudor"],
     "cliente": ["cliente", "mandante"],
-    "filial": ["filial", "sucursal"],
+    "filial": ["filial", "sucursal", "clinica"],
+    # Filial e ID pegados, como en las planillas de la clínica: "VITACURA123456".
+    "llave": ["llave", "llave formula", "formula", "llave cuenta", "id llave"],
     "fecha": ["fecha", "fecha gestion", "fecha de gestion"],
     "tipo": ["tipo", "tipo gestion", "tipo de gestion", "accion", "canal"],
     "descripcion": ["gestion", "descripcion", "detalle", "comentario", "observacion", "texto"],
@@ -1070,11 +1072,12 @@ def cargar_gestiones(db: Session, usuario: Usuario, contenido: bytes, cliente_id
     m: dict = {}
     for i, titulo in enumerate(titulos):
         n = normalizar(titulo)
-        for clave, titulos in COLUMNAS_GESTION.items():
-            if n in titulos and clave not in m:
+        for clave, sinonimos in COLUMNAS_GESTION.items():
+            if n in sinonimos and clave not in m:
                 m[clave] = i
-    if not ({"numero", "id_externo", "rut"} & set(m)):
-        raise ValueError("Falta una columna para identificar la cobranza: N° cobranza, ID cliente o RUT deudor.")
+    if not ({"numero", "id_externo", "llave", "rut"} & set(m)):
+        raise ValueError("Falta una columna para identificar la cobranza: N° cobranza, llave (filial + ID), "
+                         "ID cliente o RUT deudor.")
     if "descripcion" not in m and "tipo" not in m:
         raise ValueError("Falta la columna Gestión (o al menos Tipo).")
 
@@ -1094,7 +1097,7 @@ def cargar_gestiones(db: Session, usuario: Usuario, contenido: bytes, cliente_id
         usuarios[u.email.lower()] = u.id
     clientes = [(c.id, {(c.nombre_fantasia or "").lower(), c.razon_social.lower(), c.rut.lower()})
                 for c in db.query(Cliente).all()]
-    filiales = {(f.cliente_id, normalizar(f.nombre)): f.id for f in db.query(Filial).all()}
+    filiales = [(f.cliente_id, normalizar(f.nombre).replace(" ", ""), f.id) for f in db.query(Filial).all()]
 
     datos = [(i_titulos + 2 + n, f) for n, f in enumerate(filas[i_titulos + 1:])
              if f and any(v not in (None, "") and str(v).strip() for v in f)]
@@ -1161,8 +1164,19 @@ def cargar_gestiones(db: Session, usuario: Usuario, contenido: bytes, cliente_id
     return res.dict()
 
 
+def _filiales_de(filiales, cliente_id, nombre) -> list:
+    """Filiales que calzan con el nombre escrito, sin importar mayúsculas, tildes ni espacios:
+    primero exacto; si no, la que lo contiene ("VITACURA" → "Clínica Vitacura")."""
+    buscado = normalizar(nombre).replace(" ", "")
+    if not buscado:
+        return []
+    candidatas = [f for f in filiales if cliente_id is None or f[0] == cliente_id]
+    exactas = [f for f in candidatas if f[1] == buscado]
+    return exactas or [f for f in candidatas if buscado in f[1] or (f[1] and f[1] in buscado)]
+
+
 def _buscar_cobranza(db: Session, v, cliente_id, filiales) -> Cobranza:
-    """N° de cobranza → ID cliente (y filial) → RUT del deudor (si tiene una sola abierta)."""
+    """N° de cobranza → llave (filial+ID) → ID cliente (y filial) → RUT del deudor (si tiene una sola abierta)."""
     numero = texto(v("numero"))
     if numero:
         try:
@@ -1175,20 +1189,32 @@ def _buscar_cobranza(db: Session, v, cliente_id, filiales) -> Cobranza:
     q = db.query(Cobranza)
     if cliente_id is not None:
         q = q.filter(Cobranza.cliente_id == cliente_id)
-    id_externo = texto(v("id_externo"))
+    llave = re.sub(r"\s+", "", texto(v("llave")))
+    id_externo, nombre_filial, columna = texto(v("id_externo")), texto(v("filial")), "id_externo"
+    if not llave and re.match(r"^[A-Za-z]", id_externo) and re.search(r"\d", id_externo)             and not q.filter(Cobranza.id_externo == id_externo).first():
+        # Pusieron la llave (VITACURA123456) en la columna ID: se separa igual.
+        llave, id_externo = re.sub(r"\s+", "", id_externo), ""
+    if llave and not id_externo:
+        partes = re.match(r"^(\D*?)[\s\-_]*(\d.*)$", llave)
+        if not partes:
+            raise ErrorFila(f"La llave '{llave}' no trae el ID (se espera filial + ID, ej. VITACURA123456)", "llave")
+        nombre_filial = nombre_filial or partes.group(1)
+        id_externo, columna = partes.group(2), "llave"
     if id_externo:
         q = q.filter(Cobranza.id_externo == id_externo)
-        if texto(v("filial")):
-            filial_id = filiales.get((cliente_id, normalizar(v("filial"))))
-            if filial_id is None:
-                raise ErrorFila(f"La filial '{texto(v('filial'))}' no existe para ese cliente", "filial")
-            q = q.filter(Cobranza.filial_id == filial_id)
+        if nombre_filial:
+            calzan = _filiales_de(filiales, cliente_id, nombre_filial)
+            if not calzan:
+                raise ErrorFila(f"La filial '{nombre_filial}' no existe"
+                                + (" para ese cliente" if cliente_id else ""), "filial" if v("filial") else columna)
+            q = q.filter(Cobranza.filial_id.in_([f[2] for f in calzan]))
         encontradas = q.limit(3).all()
         if not encontradas:
-            raise ErrorFila(f"No existe una cobranza con ID cliente '{id_externo}'", "id_externo")
+            raise ErrorFila(f"No existe una cobranza con ID cliente '{id_externo}'"
+                            + (f" en {nombre_filial}" if nombre_filial else ""), columna)
         if len(encontradas) > 1:
             raise ErrorFila(f"El ID cliente '{id_externo}' está en varias filiales o clientes: indica la filial",
-                            "filial")
+                            "filial" if columna == "id_externo" else columna)
         return encontradas[0]
     rut_crudo = texto(v("rut"))
     if not rut_crudo:

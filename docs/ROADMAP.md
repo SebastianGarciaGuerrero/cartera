@@ -31,6 +31,11 @@
 
 Acordados, pero en espera hasta que se pidan:
 
+- **Revisión exhaustiva del diseño**: alinear los bloques de todas las
+  pantallas (márgenes, anchos, alturas de tarjetas y formularios que hoy se
+  ven descuadrados) y completar la tarjeta del login (logo, textos de ayuda,
+  detalles visuales). Pantalla por pantalla, con capturas antes/después.
+
 - **Abono a una causa con varias cobranzas**: registrar el pago una vez y que se
   reparta entre las cobranzas de la causa (proporcional al saldo o la más
   antigua primero). Hoy se registra cobranza por cobranza.
