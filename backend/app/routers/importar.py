@@ -36,6 +36,7 @@ from app.config import settings
 from app.database import get_db
 from app.models.campo_personalizado import CampoPersonalizado
 from app.models.cliente import Cliente
+from app.models.gestion import Gestion
 from app.models.trabajo import Trabajo
 from app.models.usuario import Usuario
 from app.permisos import requiere_permiso
@@ -206,6 +207,7 @@ async def importar_gestiones(
     tareas: BackgroundTasks,
     archivo: UploadFile = File(...),
     cliente_id: Optional[UUID] = Form(None, description="Cliente de los ID de la planilla (si no trae columna Cliente)"),
+    simular: bool = Form(False, description="Solo revisar la planilla, sin guardar nada"),
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(usuario_autorizado),
 ):
@@ -215,9 +217,28 @@ async def importar_gestiones(
     nombre = archivo.filename or ""
     trabajo = trabajos.lanzar(
         tareas, db, usuario, request, "carga_gestiones", nombre,
-        lambda sesion, u, avance: carga_masiva.cargar_gestiones(sesion, u, contenido, cliente_id, nombre, avance),
+        lambda sesion, u, avance: carga_masiva.cargar_gestiones(sesion, u, contenido, cliente_id, nombre, avance,
+                                                                simular=simular),
     )
     return TrabajoCreado(trabajo_id=trabajo.id)
+
+
+@router.delete("/trabajos/{trabajo_id}/gestiones",
+               dependencies=[Depends(requiere_permiso("gestiones_eliminar"))])
+def deshacer_carga_gestiones(trabajo_id: UUID, db: Session = Depends(get_db),
+                             usuario: Usuario = Depends(usuario_autorizado)):
+    """Borra las gestiones que dejó una carga masiva (las que alguien editó se conservan)."""
+    trabajo = db.get(Trabajo, trabajo_id)
+    if trabajo is None or trabajo.tipo != "carga_gestiones":
+        raise HTTPException(status_code=404, detail="Carga de gestiones no encontrada")
+    if trabajo.estado in ("en_cola", "procesando"):
+        raise HTTPException(status_code=409, detail="La carga sigue en curso: espera a que termine.")
+    q = db.query(Gestion).filter(Gestion.carga_id == trabajo.id, Gestion.es_masivo.is_(True))
+    editadas = q.filter(Gestion.ediciones > 0).count()
+    borradas = q.filter(Gestion.ediciones == 0).delete(synchronize_session=False)
+    trabajo.resultado = {**(trabajo.resultado or {}), "deshecha": borradas, "conservadas_editadas": editadas}
+    db.commit()
+    return {"borradas": borradas, "conservadas_editadas": editadas}
 
 
 # ------------------------------------------------------------ avance
@@ -246,7 +267,7 @@ class TrabajoReciente(BaseModel):
 
 # Lo que se muestra en el aviso de "terminó" (sin la lista de errores ni las filas para corregir).
 CLAVES_RESUMEN = ("cobranzas_creadas", "cobranzas_actualizadas", "ya_existian", "gestiones_creadas",
-                  "total_errores", "error")
+                  "total_errores", "error", "simulacion", "deshecha")
 
 
 @router.get("/trabajos", response_model=List[TrabajoReciente])

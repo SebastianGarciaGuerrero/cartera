@@ -544,3 +544,59 @@ def test_cambiar_fecha_de_un_pago(cliente_http, org_a):
     textos = [g["descripcion"] for g in
               cliente_http.get("/api/gestiones/", params={"cobranza_id": cartera["cobranza_id"]}, headers=h).json()]
     assert any(t.startswith("FECHA DE PAGO CORREGIDA") and "pagó antes" in t for t in textos)
+
+
+def test_informe_al_cliente_incluye_cuentas_sin_gestion(cliente_http, org_a):
+    h = login(cliente_http, org_a["email"])
+    cartera = crear_cartera(cliente_http, h, n=550)
+    r = cliente_http.get("/api/exportar/gestiones", headers=h,
+                         params={"dias": 15, "cliente_id": cartera["cliente_id"]})
+    assert r.status_code == 200
+    from openpyxl import load_workbook
+    hoja = load_workbook(BytesIO(r.content)).active
+    numeros = {fila[1] for fila in hoja.iter_rows(min_row=2, values_only=True)}
+    assert cartera["numero"] in numeros
+
+
+def test_gestiones_masivas_simular_deshacer_y_borrar(cliente_http, org_a):
+    h = login(cliente_http, org_a["email"])
+    cartera = crear_cartera(cliente_http, h, n=560)
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["N° cobranza", "Tipo", "Gestión"])
+    for i in range(3):
+        ws.append([cartera["numero"], "Llamada", f"Histórica {i}"])
+    buf = BytesIO()
+    wb.save(buf)
+
+    def masivas():
+        return [g for g in cliente_http.get("/api/gestiones/", params={"cobranza_id": cartera["cobranza_id"]},
+                                            headers=h).json() if g["es_masivo"]]
+
+    # Probar: revisa todo y no guarda nada.
+    res = cargar(cliente_http, h, "/api/importar/gestiones", buf.getvalue(), {"simular": "true"})
+    assert res["gestiones_creadas"] == 3 and res["simulacion"] is True and masivas() == []
+
+    trabajo = cliente_http.post("/api/importar/gestiones", headers=h,
+                                files={"archivo": ("g.xlsx", buf.getvalue(), XLSX)}).json()["trabajo_id"]
+    for _ in range(50):
+        if cliente_http.get(f"/api/importar/trabajos/{trabajo}", headers=h).json()["estado"] == "terminado":
+            break
+    assert len(masivas()) == 3
+
+    # Una gestión masiva se borra suelta (solo con el permiso); las normales no se borran.
+    supervisor = login(cliente_http, agregar_usuario(org_a["org_id"], "supervisor"))
+    una = masivas()[0]["id"]
+    assert cliente_http.delete(f"/api/gestiones/{una}", headers=supervisor).status_code == 403
+    assert cliente_http.delete(f"/api/gestiones/{una}", headers=h).status_code == 204
+    normal = cliente_http.post("/api/gestiones/", headers=h, json={
+        "cobranza_id": cartera["cobranza_id"], "descripcion": "Llamada normal"}).json()["id"]
+    assert cliente_http.delete(f"/api/gestiones/{normal}", headers=h).status_code == 400
+
+    # Deshacer la carga completa borra el resto; si alguien editó una, se conserva.
+    otra = masivas()[0]
+    assert cliente_http.put(f"/api/gestiones/{otra['id']}", headers=h,
+                            json={"descripcion": "Corregida a mano"}).status_code == 200
+    r = cliente_http.delete(f"/api/importar/trabajos/{trabajo}/gestiones", headers=h)
+    assert r.status_code == 200 and r.json() == {"borradas": 1, "conservadas_editadas": 1}
+    assert [g["descripcion"] for g in masivas()] == ["Corregida a mano"]

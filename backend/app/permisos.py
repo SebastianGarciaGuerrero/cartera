@@ -19,6 +19,8 @@ demanda. Lo que está aquí es lo que NO es para todos:
   pagos_anular         anular un pago mal ingresado
   gestiones_editar     editar gestiones de otras personas y las que deja el
                        sistema (acuerdo, pago...); las propias las edita cada uno
+  gestiones_eliminar   borrar gestiones cargadas en bloque (una o la carga
+                       completa); por defecto solo el administrador
 
 Cada estudio puede ajustar la tabla desde Configuración → Roles y permisos
 (se guarda en organizaciones.configuracion["permisos"]). El administrador
@@ -43,13 +45,14 @@ PERMISOS = {
     "cartera_gestionar": "Asignar cartera y eliminar de cartera",
     "pagos_anular": "Anular pagos mal ingresados",
     "gestiones_editar": "Editar gestiones de otros",
+    "gestiones_eliminar": "Borrar gestiones cargadas en bloque",
 }
 
 # Los roles que se pueden ajustar (el admin siempre tiene todo).
 ROLES_AJUSTABLES = ("supervisor", "abogado", "procurador", "operador", "viewer")
 
 POR_DEFECTO: dict[str, set[str]] = {
-    "supervisor": set(PERMISOS),
+    "supervisor": set(PERMISOS) - {"gestiones_eliminar"},
     "abogado": {"judicial_causas", "judicial_tramites"},
     "procurador": {"judicial_tramites"},
     "operador": set(),  # ejecutivos: gestionan sus casos; ingresar cobranzas es de la administración

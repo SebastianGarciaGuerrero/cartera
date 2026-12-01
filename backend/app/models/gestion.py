@@ -78,6 +78,8 @@ class Gestion(TenantMixin, Base):
     # Marca las gestiones cargadas en bloque (carga masiva de gestiones), para
     # distinguirlas de las registradas una a una. Se muestra como "(masivo)".
     es_masivo = Column(Boolean, nullable=False, server_default=text("false"))
+    # Trabajo de carga masiva que la creó (para deshacer la carga completa).
+    carga_id = Column(UUID(as_uuid=True))
     created_at = Column(TIMESTAMP(timezone=True), server_default=text("NOW()"))
     # Ediciones: cuántas hubo y la última (quién y cuándo; editada_at lo pone la base).
     ediciones = Column(Integer, nullable=False, server_default=text("0"))

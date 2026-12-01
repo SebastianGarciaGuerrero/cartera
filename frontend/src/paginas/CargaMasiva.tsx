@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, descargarArchivo, mensajeDeError } from '../api/client'
 import type { Cliente, HojaAnalizada, ResultadoCarga, Trabajo } from '../api/tipos'
 import { useAuth } from '../auth'
+import { fechaHoraLegible } from '../componentes/utiles'
 import { useSearchParams } from 'react-router-dom'
 import { PESTANA_TRABAJO, enCurso, useMisTrabajos, vigilarTrabajo } from '../componentes/TrabajosEnCurso'
 import type { TrabajoReciente } from '../componentes/TrabajosEnCurso'
@@ -109,14 +110,19 @@ function Progreso({ trabajoId, alTerminar }: { trabajoId: string; alTerminar?: (
       {t.estado === 'error' && <div className="alerta-error">{r?.error ?? 'La carga falló.'}</div>}
       {t.estado === 'terminado' && r && (
         <>
-          <div className="alerta-exito">Carga terminada: {r.filas_procesadas.toLocaleString('es-CL')} filas revisadas.</div>
+          {r.simulacion ? (
+            <div className="alerta-exito">
+              <strong>Prueba terminada: no se guardó nada.</strong> {r.filas_procesadas.toLocaleString('es-CL')} filas revisadas.
+              Si el resultado te parece bien, súbelo de verdad.
+            </div>
+          ) : <div className="alerta-exito">Carga terminada: {r.filas_procesadas.toLocaleString('es-CL')} filas revisadas.</div>}
           <ul className="lista-simple">
             {r.cobranzas_creadas > 0 && <li><span>Cobranzas creadas</span><strong>{r.cobranzas_creadas.toLocaleString('es-CL')}</strong></li>}
             {r.cobranzas_actualizadas > 0 && <li><span>Cobranzas actualizadas</span><strong>{r.cobranzas_actualizadas.toLocaleString('es-CL')}</strong></li>}
             {r.ya_existian > 0 && <li><span>Ya existían (no se tocaron)</span><strong>{r.ya_existian.toLocaleString('es-CL')}</strong></li>}
             {r.deudores_nuevos > 0 && <li><span>Deudores nuevos</span><strong>{r.deudores_nuevos.toLocaleString('es-CL')}</strong></li>}
             {r.contactos_agregados > 0 && <li><span>Teléfonos y correos agregados a deudores existentes</span><strong>{r.contactos_agregados.toLocaleString('es-CL')}</strong></li>}
-            {r.gestiones_creadas > 0 && <li><span>Gestiones registradas</span><strong>{r.gestiones_creadas.toLocaleString('es-CL')}</strong></li>}
+            {r.gestiones_creadas > 0 && <li><span>{r.simulacion ? 'Gestiones que se registrarían' : 'Gestiones registradas'}</span><strong>{r.gestiones_creadas.toLocaleString('es-CL')}</strong></li>}
             {r.filiales_creadas.length > 0 && <li><span>Filiales creadas</span><strong>{r.filiales_creadas.join(', ')}</strong></li>}
             {r.campos_creados.length > 0 && <li><span>Datos adicionales creados</span><strong>{r.campos_creados.join(', ')}</strong></li>}
             <li><span>Filas con error</span><strong className={r.total_errores ? 'texto-rojo' : ''}>{r.total_errores.toLocaleString('es-CL')}</strong></li>
@@ -402,18 +408,21 @@ function CargaGestiones({ retomar }: { retomar: TrabajoReciente | null }) {
   const [descartado, setDescartado] = useState<string | null>(null)
   const [nombre, setNombre] = useState('')
   const [error, setError] = useState('')
+  const [probar, setProbar] = useState(true)
+  const [archivo, setArchivo] = useState<File | null>(null)
   const { data: clientes } = useQuery({
     queryKey: ['clientes'],
     queryFn: async () => (await api.get<Cliente[]>('/clientes/')).data,
   })
   const subir = useMutation({
-    mutationFn: async (f: File) => {
+    mutationFn: async ({ f, simular }: { f: File; simular: boolean }) => {
       const form = new FormData()
       form.append('archivo', f)
       if (clienteId) form.append('cliente_id', clienteId)
+      if (simular) form.append('simular', 'true')
       return (await api.post<{ trabajo_id: string }>('/importar/gestiones', form)).data.trabajo_id
     },
-    onSuccess: (id, f) => {
+    onSuccess: (id, { f }) => {
       setTrabajoId(id); setError('')
       vigilarTrabajo(qc, { id, tipo: 'carga_gestiones', archivo: f.name })
     },
@@ -421,6 +430,8 @@ function CargaGestiones({ retomar }: { retomar: TrabajoReciente | null }) {
   })
   // Al volver a la pantalla se retoma la carga que sigue corriendo (o la del aviso).
   const activo = trabajoId ?? (retomar && retomar.id !== descartado ? retomar.id : null)
+  const { data: actual } = useTrabajo(activo)
+  const pruebaLista = actual?.estado === 'terminado' && actual.resultado?.simulacion && archivo
 
   return (
     <div className="ficha-grilla">
@@ -443,9 +454,17 @@ function CargaGestiones({ retomar }: { retomar: TrabajoReciente | null }) {
           <>
             <h2>Carga de {nombre || retomar?.archivo || 'gestiones'}</h2>
             <Progreso trabajoId={activo} />
-            <button className="btn btn-secundario separado" onClick={() => { setTrabajoId(null); setDescartado(activo) }}>
-              Cargar otro archivo
-            </button>
+            <div className="acciones-fila separado">
+              {pruebaLista && (
+                <button className="btn btn-primario" disabled={subir.isPending}
+                  onClick={() => subir.mutate({ f: archivo, simular: false })}>
+                  {subir.isPending ? 'Subiendo…' : 'Ahora sí, cargar este archivo'}
+                </button>
+              )}
+              <button className="btn btn-secundario" onClick={() => { setTrabajoId(null); setDescartado(activo); setArchivo(null) }}>
+                Cargar otro archivo
+              </button>
+            </div>
           </>
         ) : (
           <>
@@ -458,17 +477,74 @@ function CargaGestiones({ retomar }: { retomar: TrabajoReciente | null }) {
               </select>
             </label>
             <label className="btn btn-primario subir-archivo separado">
-              {subir.isPending ? 'Subiendo…' : 'Subir el Excel de gestiones'}
+              {subir.isPending ? 'Subiendo…' : probar ? 'Probar el Excel de gestiones' : 'Subir el Excel de gestiones'}
               <input type="file" accept=".xlsx,.xlsm" hidden disabled={subir.isPending} onChange={(e) => {
                 const f = e.target.files?.[0]
                 e.target.value = ''
-                if (f) { setNombre(f.name); subir.mutate(f) }
+                if (f) { setNombre(f.name); setArchivo(f); subir.mutate({ f, simular: probar }) }
               }} />
+            </label>
+            <label className="check separado">
+              <input type="checkbox" checked={probar} onChange={(e) => setProbar(e.target.checked)} />
+              Primero probar: revisa la planilla (cuentas, tipos, personas) sin guardar nada
             </label>
             {error && <div className="alerta-error">{error}</div>}
           </>
         )}
       </section>
+      <CargasAnteriores />
     </div>
+  )
+}
+
+/** Cargas de gestiones ya hechas, con "Deshacer carga" para quien puede borrar gestiones masivas. */
+function CargasAnteriores() {
+  const { puede } = useAuth()
+  const qc = useQueryClient()
+  const { data: trabajos } = useMisTrabajos()
+  const [pidiendo, setPidiendo] = useState<TrabajoReciente | null>(null)
+  const deshacer = useMutation({
+    mutationFn: async (id: string) =>
+      (await api.delete<{ borradas: number; conservadas_editadas: number }>(`/importar/trabajos/${id}/gestiones`)).data,
+    onSuccess: () => {
+      setPidiendo(null)
+      for (const queryKey of [['mis-trabajos'], ['gestiones'], ['agenda'], ['cobranzas']]) qc.invalidateQueries({ queryKey })
+    },
+  })
+  const cargas = (trabajos ?? []).filter((t) => t.tipo === 'carga_gestiones' && t.estado === 'terminado'
+    && !t.resumen.simulacion && Number(t.resumen.gestiones_creadas) > 0)
+  if (!puede('gestiones_eliminar') || cargas.length === 0) return null
+  return (
+    <section className="tarjeta ancho-completo">
+      <h2>Cargas de gestiones anteriores</h2>
+      <p className="suave">Si una planilla venía mala, deshaz la carga y súbela corregida. Las gestiones que alguien ya editó se conservan.</p>
+      <ul className="lista-simple">
+        {cargas.map((t) => (
+          <li key={t.id}>
+            <span>{t.archivo ?? 'Sin nombre'} <span className="suave">· {t.terminado_at ? fechaHoraLegible(t.terminado_at) : ""}</span></span>
+            {t.resumen.deshecha != null ? (
+              <span className="suave">Deshecha ({Number(t.resumen.deshecha).toLocaleString('es-CL')} borradas)</span>
+            ) : (
+              <span>
+                <strong>{Number(t.resumen.gestiones_creadas).toLocaleString('es-CL')} gestiones</strong>{' '}
+                <button className="btn btn-chico btn-peligro" onClick={() => setPidiendo(t)}>Deshacer carga</button>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {pidiendo && (
+        <div className="alerta-error">
+          <p>¿Borrar las {Number(pidiendo.resumen.gestiones_creadas).toLocaleString('es-CL')} gestiones de <strong>{pidiendo.archivo}</strong>? No se puede volver atrás.</p>
+          {deshacer.error && <p>{mensajeDeError(deshacer.error)}</p>}
+          <div className="acciones-fila">
+            <button className="btn btn-chico btn-peligro" disabled={deshacer.isPending} onClick={() => deshacer.mutate(pidiendo.id)}>
+              {deshacer.isPending ? 'Borrando…' : 'Sí, borrar la carga'}
+            </button>
+            <button className="btn btn-chico btn-secundario" onClick={() => setPidiendo(null)}>Cancelar</button>
+          </div>
+        </div>
+      )}
+    </section>
   )
 }

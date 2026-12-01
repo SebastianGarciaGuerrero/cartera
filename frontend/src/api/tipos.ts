@@ -640,6 +640,10 @@ export interface ResultadoCarga {
   error?: string
   /** Hay un Excel con las filas que no entraron (lo faltante en amarillo): GET /importar/trabajos/{id}/errores. */
   excel_errores?: boolean
+  /** Fue una prueba: se revisó todo y no se guardó nada. */
+  simulacion?: boolean
+  /** Se deshizo la carga: cuántas gestiones se borraron. */
+  deshecha?: number
 }
 
 export interface Trabajo {

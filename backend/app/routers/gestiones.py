@@ -19,7 +19,7 @@ pago...), quien tiene el permiso 'gestiones_editar' (el admin siempre).
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 from typing import List, Literal, Optional
-from fastapi import APIRouter, Depends, HTTPException, Request, status, Query
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -31,7 +31,7 @@ from app.models.gestion import TIPOS_DE_SISTEMA, Gestion, GestionVersion, TipoGe
 from app.models.cobranza import Cobranza
 from app.models.usuario import Usuario
 from app.indicadores import ZONA_CHILE, hoy_chile
-from app.permisos import tiene_permiso
+from app.permisos import requiere_permiso, tiene_permiso
 from app.operaciones import clp, con_nota, crear_acuerdo, gestion_automatica
 from app.schemas.acuerdo import AcuerdoCreate
 from app.schemas.gestion import (
@@ -376,3 +376,18 @@ def versiones_gestion(gestion_id: UUID, db: Session = Depends(get_db)):
         escrita_at=gestion.editada_at if gestion.ediciones else gestion.created_at,
     ))
     return resultado
+
+
+@router.delete("/{gestion_id}", status_code=204, dependencies=[Depends(requiere_permiso("gestiones_eliminar"))])
+def borrar_gestion_masiva(gestion_id: UUID, db: Session = Depends(get_db)):
+    """Borra una gestión cargada en bloque (las demás no se borran nunca: se editan)."""
+    gestion = db.get(Gestion, gestion_id)
+    if gestion is None:
+        raise HTTPException(status_code=404, detail="Gestión no encontrada")
+    if not gestion.es_masivo:
+        raise HTTPException(status_code=400, detail="Solo se borran gestiones cargadas en bloque; esta se puede editar.")
+    if gestion.ediciones:
+        raise HTTPException(status_code=400, detail="Esta gestión ya fue editada: se conserva con su historial.")
+    db.delete(gestion)
+    db.commit()
+    return Response(status_code=204)

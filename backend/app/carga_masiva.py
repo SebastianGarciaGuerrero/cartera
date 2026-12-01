@@ -1055,8 +1055,11 @@ SINONIMOS_TIPO = {
 
 
 def cargar_gestiones(db: Session, usuario: Usuario, contenido: bytes, cliente_id: Optional[UUID],
-                     archivo: str = "", avance: Avance = lambda n, total=None: None) -> dict:
+                     archivo: str = "", avance: Avance = lambda n, total=None: None,
+                     simular: bool = False) -> dict:
+    """simular=True: revisa todo (cuentas, tipos, personas) sin guardar nada."""
     res = Resultado()
+    carga_id = db.info.get("trabajo_id")
     try:
         ws = abrir_libro(contenido).active
     except Exception:
@@ -1134,7 +1137,7 @@ def cargar_gestiones(db: Session, usuario: Usuario, contenido: bytes, cliente_id
                 if autor is None:
                     raise ErrorFila(f"La persona '{texto(v('persona'))}' no es un usuario del sistema", "persona")
             gestion = Gestion(cobranza_id=cobranza.id, usuario_id=autor, tipo_id=tipo_id,
-                              descripcion=descripcion, es_masivo=True,
+                              descripcion=descripcion, es_masivo=True, carga_id=carga_id,
                               fecha_proximo_contacto=fecha(v("proximo")))
             cuando = v("fecha")
             if isinstance(cuando, datetime):
@@ -1142,8 +1145,9 @@ def cargar_gestiones(db: Session, usuario: Usuario, contenido: bytes, cliente_id
             elif fecha(cuando):
                 f = fecha(cuando)
                 gestion.fecha_gestion = datetime.combine(f, time(12))
-            db.add(gestion)
-            db.flush()
+            if not simular:
+                db.add(gestion)
+                db.flush()
             punto.commit()
             res.gestiones_creadas += 1
         except ValueError as e:
@@ -1161,7 +1165,7 @@ def cargar_gestiones(db: Session, usuario: Usuario, contenido: bytes, cliente_id
             db.commit()
     avance(len(datos))
     db.commit()
-    return res.dict()
+    return {**res.dict(), "simulacion": simular}
 
 
 def _filiales_de(filiales, cliente_id, nombre) -> list:

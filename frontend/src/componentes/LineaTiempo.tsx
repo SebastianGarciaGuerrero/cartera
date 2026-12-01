@@ -7,6 +7,7 @@ import type { Gestion, GestionVersion, TipoGestion } from '../api/tipos'
 import { useAuth } from '../auth'
 import { cierreDeFondo, fechaHoraLegible, fechaLegible, fechaLocal } from './utiles'
 import { TIPOS_AUTOMATICOS } from './RegistrarGestion'
+import { useConfirmacion } from './ConfirmarGestion'
 
 // Historial de gestiones (de la más reciente a la más antigua) en una caja
 // de alto fijo con su propio scroll, para que no estire la pantalla.
@@ -33,6 +34,18 @@ export default function LineaTiempo({ gestiones, cobranzas }: {
   const tipo = (id: number | null) => tipos?.find((t) => t.id === id)
   // Las que deben saltar a la vista al recorrer el historial.
   const destacada = (id: number | null) => ['acuerdo', 'pagado', 'abono'].includes(tipo(id)?.codigo ?? '')
+  const qc = useQueryClient()
+  const { pedir, modal } = useConfirmacion()
+  const borrar = (g: Gestion) => pedir({
+    titulo: 'Borrar gestión cargada en bloque',
+    detalle: 'Se borra del historial. Solo se pueden borrar las gestiones de una carga masiva que nadie haya editado.',
+    gestion: g.descripcion,
+    confirmar: 'Sí, borrar',
+    accion: async () => {
+      await api.delete(`/gestiones/${g.id}`)
+      qc.invalidateQueries({ queryKey: ['gestiones'] })
+    },
+  })
   const puedeEditar = (g: Gestion) => puede('gestiones_editar')
     || (g.usuario_id === usuario?.id && !deSistema(tipo(g.tipo_id)?.codigo))
 
@@ -72,6 +85,12 @@ export default function LineaTiempo({ gestiones, cobranzas }: {
                         Editar
                       </button>
                     )}
+                    {g.es_masivo && !(g.ediciones ?? 0) && puede('gestiones_eliminar') && (
+                      <button type="button" className="gestion-editar" onClick={() => borrar(g)}
+                        aria-label="Borrar esta gestión cargada en bloque">
+                        Borrar
+                      </button>
+                    )}
                   </span>
                 </div>
                 <p>{g.descripcion}</p>
@@ -84,6 +103,7 @@ export default function LineaTiempo({ gestiones, cobranzas }: {
         ))}
         {gestiones?.length === 0 && <li className="vacio">Aún no hay gestiones registradas.</li>}
       </ul>
+      {modal}
       {versiones && <VersionesGestion gestion={versiones} alCerrar={() => setVersiones(null)} />}
     </>
   )

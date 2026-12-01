@@ -44,6 +44,7 @@ def _ejecutar(trabajo_id: UUID, organizacion_id: UUID, usuario_id: UUID, ip, fun
     try:
         activar_organizacion(db, organizacion_id)
         db.info[CLAVE_CONTEXTO] = {"usuario_id": usuario_id, "ip": ip}
+        db.info["trabajo_id"] = trabajo_id
         trabajo = db.get(Trabajo, trabajo_id)
         usuario = db.get(Usuario, usuario_id)
         trabajo.estado = "procesando"

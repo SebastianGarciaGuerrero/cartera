@@ -434,10 +434,11 @@ const PERMISOS: Record<string, string> = {
   cartera_gestionar: 'Asignar cartera y eliminar de cartera',
   pagos_anular: 'Anular pagos mal ingresados',
   gestiones_editar: 'Editar gestiones de otros',
+  gestiones_eliminar: 'Borrar gestiones cargadas en bloque',
 }
 const ROLES_AJUSTABLES = ['supervisor', 'abogado', 'procurador', 'operador', 'viewer']
 const PERMISOS_DEFECTO: Record<string, string[]> = {
-  supervisor: Object.keys(PERMISOS),
+  supervisor: Object.keys(PERMISOS).filter((p) => p !== 'gestiones_eliminar'),
   abogado: ['judicial_causas', 'judicial_tramites'],
   procurador: ['judicial_tramites'],
   operador: [], // gestionan sus casos; ingresar cobranzas es de la administración

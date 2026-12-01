@@ -34,6 +34,7 @@ from app.models.deudor import Deudor
 from app.models.cliente import Cliente
 from app.models.filial import Filial
 from app.models.usuario import Usuario
+from app.operaciones import ABIERTAS
 
 
 # dependencies=[...] exige usuario interno del estudio en TODOS los endpoints.
@@ -145,6 +146,21 @@ def exportar_gestiones(
 
     filas = query.order_by(Gestion.fecha_gestion.desc()).all()
 
+    # Cuentas abiertas sin ninguna gestión en el período: el cliente también las ve.
+    con_gestion = {cob.id for (_, cob, *_resto) in filas}
+    sin_gestion = (
+        db.query(Cobranza, Deudor, Cliente, Filial)
+        .join(Deudor, Cobranza.deudor_id == Deudor.id)
+        .join(Cliente, Cobranza.cliente_id == Cliente.id)
+        .outerjoin(Filial, Cobranza.filial_id == Filial.id)
+        .filter(Cobranza.estado.in_(ABIERTAS))
+    )
+    if cliente_id is not None:
+        sin_gestion = sin_gestion.filter(Cobranza.cliente_id == cliente_id)
+    if filial_id is not None:
+        sin_gestion = sin_gestion.filter(Cobranza.filial_id == filial_id)
+    sin_gestion = [f for f in sin_gestion.order_by(Cobranza.numero).all() if f[0].id not in con_gestion]
+
     # --- Armar el Excel ---
     anchos = [17, 10, 12, 13, 30, 16, 14, 22, 60, 16, 20]
     wb, ws = _hoja_con_encabezados(
@@ -166,6 +182,16 @@ def exportar_gestiones(
             ws.cell(row=i, column=10, value=g.fecha_proximo_contacto
                     ).number_format = "DD-MM-YYYY"
         ws.cell(row=i, column=11, value=usu.nombre)
+
+    gris = Font(color="808080", italic=True)
+    for i, (cob, deu, cli, fil) in enumerate(sin_gestion, start=len(filas) + 2):
+        ws.cell(row=i, column=2, value=cob.numero)
+        ws.cell(row=i, column=3, value=cob.id_externo)
+        ws.cell(row=i, column=4, value=deu.rut)
+        ws.cell(row=i, column=5, value=deu.nombre)
+        ws.cell(row=i, column=6, value=cli.nombre_fantasia or cli.razon_social)
+        ws.cell(row=i, column=7, value=fil.nombre if fil else "")
+        ws.cell(row=i, column=9, value=f"Sin gestiones en los últimos {dias} días").font = gris
 
     hoy = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     return _responder_xlsx(wb, f"gestiones_{nombre_filtro}_{dias}dias_{hoy}.xlsx")
