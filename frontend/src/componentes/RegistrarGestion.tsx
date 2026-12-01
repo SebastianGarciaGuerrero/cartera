@@ -1,15 +1,46 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, mensajeDeError } from '../api/client'
 import { refrescarCaso } from '../api/refrescar'
-import type { Acuerdo, AcuerdoDetalle, CobranzaDetalle, PlanAcuerdo, TipoGestion } from '../api/tipos'
+import type { Acuerdo, AcuerdoDetalle, CobranzaDetalle, Gestion, PlanAcuerdo, TipoGestion } from '../api/tipos'
 import { FormPago } from './Finanzas'
 import { Plata, clp, enDias, fechaLegible, fechaLocal, nombreCuota, sumarMeses } from './utiles'
 import { useAuth } from '../auth'
 import AcuerdoCalculado from './AcuerdoCalculado'
 import type { CuerpoAcuerdo } from './AcuerdoCalculado'
 import ConfirmarGestion from './ConfirmarGestion'
+import MenuDesplegable from './MenuDesplegable'
+import type { ItemMenu } from './MenuDesplegable'
+
+/** Gestiones de un clic: tipo, texto y próximo contacto (en días hábiles) ya listos. */
+const RAPIDAS: ({ texto: string; codigo: string; descripcion: string; dias: number } | 'separador')[] = [
+  { texto: 'No contesta', codigo: 'no_contesta', descripcion: 'Se llama, no contesta.', dias: 1 },
+  { texto: 'Buzón de voz / apagado', codigo: 'llamada', descripcion: 'Teléfono apagado o buzón de voz.', dias: 1 },
+  { texto: 'Número equivocado', codigo: 'llamada', descripcion: 'Número equivocado: no corresponde al deudor.', dias: 1 },
+  { texto: 'Contesta un tercero, deja recado', codigo: 'llamada', descripcion: 'Contesta un tercero; se deja recado para que se comunique.', dias: 2 },
+  { texto: 'Corta / no quiere hablar', codigo: 'llamada', descripcion: 'Contesta y corta; no quiere hablar.', dias: 3 },
+  { texto: 'Se niega a pagar', codigo: 'negativa_pago', descripcion: 'Se niega a pagar la deuda.', dias: 7 },
+  { texto: 'Indica que ya pagó', codigo: 'nota', descripcion: 'Indica que ya pagó: se le solicita el comprobante.', dias: 2 },
+  { texto: 'Pide detalle de la deuda', codigo: 'llamada', descripcion: 'Solicita el detalle de la deuda; se le envía.', dias: 2 },
+  'separador',
+  { texto: 'WhatsApp enviado', codigo: 'whatsapp', descripcion: 'Se envía mensaje de cobranza por WhatsApp.', dias: 2 },
+  { texto: 'Correo enviado', codigo: 'email', descripcion: 'Se envía correo de cobranza.', dias: 3 },
+  { texto: 'SMS enviado', codigo: 'sms', descripcion: 'Se envía SMS de cobranza.', dias: 2 },
+  { texto: 'Carta enviada', codigo: 'carta', descripcion: 'Se envía carta de cobranza.', dias: 7 },
+]
+
+/** Dentro de n días; si cae sábado o domingo, el lunes. */
+function enDiasHabiles(n: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() + n)
+  if (d.getDay() === 6) d.setDate(d.getDate() + 2)
+  if (d.getDay() === 0) d.setDate(d.getDate() + 1)
+  return fechaLocal(d)
+}
+
+/** Segundos en que se puede corregir la gestión recién guardada (como "deshacer" en Gmail). */
+const SEGUNDOS_EDICION = 10
 
 // Registrar gestión en un paso: qué pasó y cuál fue el resultado.
 //   - Gestión: tipo + comentario (+ próximo contacto, opcional).
@@ -93,7 +124,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
   alAcuerdoAntiguo?: () => void
 }) {
   const qc = useQueryClient()
-  const { tiene } = useAuth()
+  const { tiene, puede } = useAuth()
   const conCalculadora = tiene('calculadora_369')
   const [modoAcuerdo, setModoAcuerdo] = useState<'calculado' | 'manual'>(conCalculadora ? 'calculado' : 'manual')
   const [cuerpoCalculado, setCuerpoCalculado] = useState<CuerpoAcuerdo | null>(null)
@@ -106,6 +137,14 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
   const [promesaMonto, setPromesaMonto] = useState('')
   const [error, setError] = useState('')
   const [listo, setListo] = useState('')
+  // La recién guardada se puede corregir unos segundos (vuelve al formulario y se guarda encima).
+  const [ultima, setUltima] = useState<{ id: string; tipo_id: number | null; descripcion: string; proximo: string } | null>(null)
+  const [segundos, setSegundos] = useState(0)
+  const [editandoId, setEditandoId] = useState<string | null>(null)
+  const [sacando, setSacando] = useState(false)
+  const [motivoSacar, setMotivoSacar] = useState('')
+  const [faltaMotivo, setFaltaMotivo] = useState(false)
+  const texto = useRef<HTMLTextAreaElement>(null)
 
   // Acuerdo (con fecha pasada = acuerdo antiguo: sus cuotas quedan impagas)
   const [fechaAcuerdo, setFechaAcuerdo] = useState(fechaLocal())
@@ -168,11 +207,63 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
     setListo(texto)
     setResultado('gestion')
     refrescarCaso(qc, cobranza.id)
-    window.setTimeout(() => setListo(''), 5000)
   }
 
+  useEffect(() => {
+    if (!listo) return
+    const t = window.setTimeout(() => setListo(''), SEGUNDOS_EDICION * 1000)
+    return () => window.clearTimeout(t)
+  }, [listo])
+  useEffect(() => {
+    if (!ultima) return
+    setSegundos(SEGUNDOS_EDICION)
+    const t = window.setInterval(() => setSegundos((s) => {
+      if (s <= 1) { setUltima(null); return 0 }
+      return s - 1
+    }), 1000)
+    return () => window.clearInterval(t)
+  }, [ultima])
+
+  function editarUltima() {
+    if (!ultima) return
+    setResultado('gestion')
+    setTipoId(ultima.tipo_id); setDescripcion(ultima.descripcion); setProximo(ultima.proximo)
+    setEditandoId(ultima.id); setUltima(null); setListo('')
+    window.setTimeout(() => texto.current?.focus(), 0)
+  }
+
+  const idTipo = (codigo: string) => tipos?.find((x) => x.codigo === codigo && x.activo)?.id ?? null
+  const rapida = useMutation({
+    mutationFn: async (r: { texto: string; codigo: string; descripcion: string; dias: number }) => {
+      const cuerpo = {
+        cobranza_id: cobranza.id, resultado: 'gestion', tipo_id: idTipo(r.codigo),
+        descripcion: r.descripcion, fecha_proximo_contacto: enDiasHabiles(r.dias),
+      }
+      return { gestion: (await api.post<Gestion>('/gestiones/completa', cuerpo)).data, cuerpo }
+    },
+    onSuccess: ({ gestion, cuerpo }) => {
+      terminar(`Gestión rápida registrada: ${cuerpo.descripcion} Próximo contacto el ${fechaLegible(cuerpo.fecha_proximo_contacto)}.`)
+      setUltima({ id: gestion.id, tipo_id: cuerpo.tipo_id, descripcion: cuerpo.descripcion, proximo: cuerpo.fecha_proximo_contacto })
+    },
+    onError: (e) => setError(mensajeDeError(e)),
+  })
+  const sacar = useMutation({
+    mutationFn: () => api.post('/cartera/eliminar', { cobranza_ids: [cobranza.id], motivo: motivoSacar.trim() }),
+    onSuccess: () => { setSacando(false); setMotivoSacar(''); terminar('Cobranza eliminada de cartera.') },
+  })
+  const menuRapidas: ItemMenu[] = [
+    ...RAPIDAS.map((r): ItemMenu => (r === 'separador' ? r : { texto: r.texto, al: () => rapida.mutate(r) })),
+    ...(puede('cartera_gestionar') ? ['separador' as const,
+      { texto: 'Eliminada de cartera…', detalle: 'el cliente la retiró', al: () => { setMotivoSacar(''); setFaltaMotivo(false); setSacando(true) } }] : []),
+  ]
+
   const guardar = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (): Promise<Gestion | undefined> => {
+      if (editandoId && resultado === 'gestion') {
+        return (await api.put<Gestion>(`/gestiones/${editandoId}`, {
+          tipo_id: tipoId, descripcion: descripcion.trim(), fecha_proximo_contacto: proximo || null,
+        })).data
+      }
       const cuerpo: Record<string, unknown> = {
         cobranza_id: cobranza.id, resultado, tipo_id: tipoId, descripcion: descripcion.trim() || null,
       }
@@ -196,10 +287,17 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
           cuotas: cuotas.map((c) => ({ fecha_vencimiento: c.fecha, monto: Number(c.monto) })),
         }
       }
-      await api.post('/gestiones/completa', cuerpo)
+      return (await api.post<Gestion>('/gestiones/completa', cuerpo)).data
     },
-    onSuccess: () => {
+    onSuccess: (creada) => {
       setConfirmando(false)
+      if (editandoId) {
+        setEditandoId(null)
+        terminar('Gestión corregida.')
+        return
+      }
+      const recien = resultado === 'gestion' && creada
+        ? { id: creada.id, tipo_id: tipoId, descripcion: descripcion.trim(), proximo } : null
       const eraAntiguo = resultado === 'acuerdo' && antiguo
       terminar(
         resultado === 'promesa' ? `Promesa registrada: te aparecerá en la agenda el ${fechaLegible(promesaFecha)}.`
@@ -208,6 +306,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
               : proximo ? `Gestión registrada. Próximo contacto el ${fechaLegible(proximo)}.` : 'Gestión registrada.',
       )
       if (eraAntiguo) alAcuerdoAntiguo?.()
+      if (recien) setUltima(recien)
     },
     onError: (e) => setError(mensajeDeError(e)),
   })
@@ -241,7 +340,10 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
 
   return (
     <div id="registrar-gestion">
-      <h2>Registrar gestión</h2>
+      <div className="titulo-gestion">
+        <h2>{editandoId ? 'Corregir la gestión recién registrada' : 'Registrar gestión'}</h2>
+        {!editandoId && <MenuDesplegable etiqueta={rapida.isPending ? 'Guardando…' : 'Gestión rápida'} items={menuRapidas} />}
+      </div>
       {/* Los 4 resultados en una sola fila (la ayuda va al pasar el mouse) */}
       <div className="resultados resultados-fila" role="group" aria-label="Resultado">
         {RESULTADOS.map((r) => (
@@ -251,7 +353,41 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
           </button>
         ))}
       </div>
-      {listo && <div className="alerta-exito">{listo}</div>}
+      {listo && (
+        <div className="alerta-exito aviso-registrada">
+          <span>{listo}</span>
+          {ultima && (
+            <button type="button" className="btn btn-chico btn-secundario" onClick={editarUltima}>
+              Editar ({segundos})
+            </button>
+          )}
+        </div>
+      )}
+      {editandoId && (
+        <div className="alerta-exito aviso-registrada">
+          <span>Corrige y guarda: se reemplaza la gestión (la anterior queda en su historial).</span>
+          <button type="button" className="btn btn-chico btn-secundario"
+            onClick={() => { setEditandoId(null); setDescripcion(''); setProximo(''); setTipoId(null) }}>Cancelar</button>
+        </div>
+      )}
+      {sacando && (
+        <ConfirmarGestion
+          titulo="Eliminada de cartera"
+          detalle={(
+            <label className="campo-ancho">
+              ¿Por qué la retira el cliente? *
+              <input value={motivoSacar} onChange={(e) => setMotivoSacar(e.target.value)} maxLength={500} autoFocus
+                placeholder="Ej.: el cliente indica que la cuenta se regularizó" />
+            </label>
+          )}
+          gestion={`ELIMINADA DE CARTERA por indicación del cliente. Motivo: ${motivoSacar.trim() || '…'}`}
+          confirmar="Sí, eliminar de cartera"
+          pendiente={sacar.isPending}
+          error={sacar.error ? mensajeDeError(sacar.error) : faltaMotivo ? 'Escribe el motivo (al menos 3 letras).' : ''}
+          alConfirmar={() => { if (motivoSacar.trim().length < 3) setFaltaMotivo(true); else sacar.mutate() }}
+          alCancelar={() => setSacando(false)}
+        />
+      )}
 
       {resultado === 'pago' ? (
         <>
@@ -418,7 +554,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
 
           <label className="campo-gestion">
             <span className="etiqueta-campo">{resultado === 'gestion' ? '¿Qué pasó? *' : 'Comentario (opcional)'}</span>
-            <textarea className="texto-gestion"
+            <textarea ref={texto} className="texto-gestion"
               rows={4} value={descripcion} onChange={(e) => setDescripcion(e.target.value)} required={resultado === 'gestion'}
               onKeyDown={(e) => {
                 // Ctrl+Enter (o Cmd+Enter) guarda sin usar el mouse.
@@ -449,7 +585,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
             <button className="btn btn-primario boton-registrar" title="También con Ctrl+Enter desde el texto"
               disabled={guardar.isPending || (resultado === 'acuerdo' && (Boolean(vigente)
                 || !fechaAcuerdo || (modoAcuerdo === 'calculado' ? !cuerpoCalculado : !cuadra)))}>
-              {guardar.isPending ? 'Guardando…' : textoBoton}
+              {guardar.isPending ? 'Guardando…' : editandoId ? 'Guardar corrección' : textoBoton}
               {!guardar.isPending && <kbd>Ctrl+Enter</kbd>}
             </button>
           </div>

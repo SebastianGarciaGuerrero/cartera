@@ -590,3 +590,11 @@ textarea.texto-gestion:focus { outline: none; box-shadow: 0 0 0 4px rgba(63, 63,
   .gestion-cabecera { flex-direction: column; }
   .gestion-meta { justify-content: flex-start; }
 }
+
+/* Título del formulario de gestión con el menú "Gestión rápida" a la derecha */
+.titulo-gestion { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.titulo-gestion h2 { margin: 0; }
+#registrar-gestion .titulo-gestion { margin-bottom: 10px; }
+/* Aviso de gestión registrada con "Editar (10)" */
+.aviso-registrada { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.aviso-registrada .btn { flex-shrink: 0; }
