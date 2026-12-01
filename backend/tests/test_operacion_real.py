@@ -615,3 +615,23 @@ def test_informe_por_usuario(cliente_http, org_a):
     assert yo["deudores_gestionados"] >= 1 and yo["deudores_contactados"] >= 1
     assert yo["tasa_contacto"] is not None and 0 < yo["tasa_contacto"] < 100
     assert yo["dias_top"] and yo["hora_pico"] is not None
+
+
+def test_seccion_acuerdos_por_grupo(cliente_http, org_a):
+    h = login(cliente_http, org_a["email"])
+    al_dia = crear_cartera(cliente_http, h, n=580)
+    atrasado = crear_cartera(cliente_http, h, n=581)
+    cliente_http.post("/api/acuerdos/", headers=h, json={
+        "cobranza_id": al_dia["cobranza_id"], "monto_total_acordado": 60000, "numero_cuotas": 3,
+        "fecha_primera_cuota": (hoy_chile() + timedelta(days=10)).isoformat()})
+    r = cliente_http.post("/api/acuerdos/", headers=h, json={
+        "cobranza_id": atrasado["cobranza_id"], "monto_total_acordado": 60000, "numero_cuotas": 3,
+        "fecha_acuerdo": (hoy_chile() - timedelta(days=60)).isoformat(),
+        "fecha_primera_cuota": (hoy_chile() - timedelta(days=40)).isoformat()})
+    assert r.status_code == 201, r.text
+    activos = cliente_http.get("/api/acuerdos/seguimiento", headers=h, params={"grupo": "activos"}).json()
+    proceso = cliente_http.get("/api/acuerdos/seguimiento", headers=h, params={"grupo": "en_proceso"}).json()
+    assert al_dia["numero"] in [f["numero"] for f in activos["filas"]]
+    fila = next(f for f in proceso["filas"] if f["numero"] == atrasado["numero"])
+    assert fila["atrasadas"] >= 1 and fila["dias_atraso"] >= 40
+    assert activos["conteos"] == proceso["conteos"] and proceso["conteos"]["en_proceso"] >= 1

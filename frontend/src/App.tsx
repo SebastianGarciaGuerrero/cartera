@@ -11,6 +11,7 @@ import Equipo from './paginas/Equipo'
 import Usuarios from './paginas/Usuarios'
 import NuevaCobranzaPagina from './paginas/NuevaCobranzaPagina'
 import Abonos from './paginas/Abonos'
+import Acuerdos from './paginas/Acuerdos'
 import CargaMasiva from './paginas/CargaMasiva'
 import MiEmpresa from './paginas/MiEmpresa'
 import MiCuenta from './paginas/MiCuenta'
@@ -53,6 +54,7 @@ export default function App() {
             <Route path="/judicial/causas/:id" element={<Causa />} />
             <Route path="/gastos" element={<ConPermiso permiso="ver_totales"><Gastos /></ConPermiso>} />
             <Route path="/abonos" element={<Abonos />} />
+            <Route path="/acuerdos" element={<Acuerdos />} />
             <Route path="/carga-masiva" element={<ConPermiso permiso={['carga_masiva', 'gestiones_masivas']}><CargaMasiva /></ConPermiso>} />
             <Route path="/deudores" element={<Deudores />} />
             <Route path="/informes" element={<ConPermiso permiso="ver_totales"><Informes /></ConPermiso>} />

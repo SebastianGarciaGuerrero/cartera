@@ -18,13 +18,15 @@ Reglas de negocio implementadas aquí:
 from uuid import UUID
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from decimal import Decimal
+from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
 from app.security import get_current_user, usuario_autorizado
 from app.models.acuerdo import AcuerdoPago
 from app.models.cobranza import Cobranza
+from app.indicadores import hoy_chile
 from app.operaciones import crear_acuerdo as crear_acuerdo_en
 from app.operaciones import validar_sin_acuerdo_vigente  # noqa: F401 (lo importan otros módulos)
 from app.models.usuario import Usuario
@@ -65,6 +67,78 @@ def listar_acuerdos(
         query.order_by(AcuerdoPago.fecha_acuerdo.desc())
         .offset(skip).limit(limit).all()
     )
+
+
+GRUPOS = ("activos", "en_proceso", "baja", "cumplidos")
+
+
+def _grupo(a: AcuerdoPago, hoy) -> str:
+    if a.estado == "cumplido":
+        return "cumplidos"
+    if a.estado in ("incumplido", "renegociado"):
+        return "baja"
+    return "en_proceso" if any(c.estado != "pagada" and c.fecha_vencimiento < hoy for c in a.cuotas) else "activos"
+
+
+@router.get("/seguimiento")
+def seguimiento_acuerdos(
+    grupo: str = "activos",
+    solo_mios: bool = False,
+    q: Optional[str] = None,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_current_user),
+):
+    """
+    Sección Acuerdos: activos (al día), en proceso (con cuotas atrasadas),
+    dados de baja (incumplidos o renegociados) y cumplidos, con cuánto se
+    pagó, lo atrasado y la próxima cuota. solo_mios: los de mi cartera.
+    """
+    if grupo not in GRUPOS:
+        raise HTTPException(status_code=422, detail="Grupo desconocido")
+    hoy = hoy_chile()
+    consulta = (db.query(AcuerdoPago).join(Cobranza, AcuerdoPago.cobranza_id == Cobranza.id)
+                .options(selectinload(AcuerdoPago.cuotas),
+                         joinedload(AcuerdoPago.cobranza).joinedload(Cobranza.deudor),
+                         joinedload(AcuerdoPago.cobranza).joinedload(Cobranza.cliente),
+                         joinedload(AcuerdoPago.cobranza).joinedload(Cobranza.ejecutivo)))
+    if solo_mios:
+        consulta = consulta.filter(Cobranza.ejecutivo_id == usuario.id)
+    texto = (q or "").strip().lower()
+    conteos = dict.fromkeys(GRUPOS, 0)
+    filas = []
+    for a in consulta.order_by(AcuerdoPago.fecha_acuerdo.desc()).all():
+        g = _grupo(a, hoy)
+        conteos[g] += 1
+        if g != grupo:
+            continue
+        cob = a.cobranza
+        if texto:
+            donde = " ".join(str(x or "") for x in (cob.numero, cob.id_externo, cob.deudor.rut, cob.deudor.nombre)).lower()
+            if texto not in donde:
+                continue
+        impagas = [c for c in a.cuotas if c.estado != "pagada"]
+        atrasadas = [c for c in impagas if c.fecha_vencimiento < hoy]
+        proxima = min(impagas, key=lambda c: c.fecha_vencimiento, default=None)
+        pagado = sum((c.monto_pagado for c in a.cuotas), Decimal(0))
+        filas.append({
+            "id": str(a.id), "cobranza_id": str(cob.id), "numero": cob.numero, "id_externo": cob.id_externo,
+            "deudor": cob.deudor.nombre, "rut": cob.deudor.rut,
+            "cliente": cob.cliente.nombre_fantasia or cob.cliente.razon_social if cob.cliente else None,
+            "ejecutivo": cob.ejecutivo.nombre if cob.ejecutivo else None,
+            "estado": a.estado, "fecha_acuerdo": a.fecha_acuerdo.isoformat() if a.fecha_acuerdo else None,
+            "fecha_termino": a.fecha_termino.isoformat() if a.fecha_termino else None,
+            "monto_total": str(a.monto_total_acordado), "pagado": str(pagado),
+            "cuotas": len([c for c in a.cuotas if c.numero_cuota > 0]),
+            "cuotas_pagadas": len([c for c in a.cuotas if c.numero_cuota > 0 and c.estado == "pagada"]),
+            "atrasadas": len(atrasadas),
+            "monto_atrasado": str(sum((c.monto - c.monto_pagado for c in atrasadas), Decimal(0))),
+            "dias_atraso": (hoy - min(c.fecha_vencimiento for c in atrasadas)).days if atrasadas else 0,
+            "proxima_fecha": proxima.fecha_vencimiento.isoformat() if proxima else None,
+            "proxima_monto": str(proxima.monto - proxima.monto_pagado) if proxima else None,
+        })
+    if grupo == "en_proceso":
+        filas.sort(key=lambda f: -f["dias_atraso"])
+    return {"conteos": conteos, "filas": filas}
 
 
 @router.get("/{acuerdo_id}", response_model=AcuerdoDetalle)

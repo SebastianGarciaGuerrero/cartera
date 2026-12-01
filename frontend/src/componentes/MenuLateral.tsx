@@ -83,6 +83,7 @@ export function useMenu(): Grupo[] {
     clave: 'extrajudicial', nombre: 'Extrajudicial', plegadoInicial: judicialista,
     items: judicialista ? [cartera, deudores] : [
       cartera, deudores,
+      { a: '/acuerdos', nombre: 'Acuerdos', icono: 'recibo' },
       { a: '/abonos', nombre: 'Pagos y abonos', icono: 'billetera' },
       ...(tiene('calculadora_369') ? [{ a: '/calculadora', nombre: 'Calculadora 3-6-9', icono: 'calculadora' } as Item] : []),
     ],

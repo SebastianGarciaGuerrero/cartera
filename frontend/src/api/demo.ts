@@ -1429,7 +1429,7 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
   if (metodo === 'GET' && url === '/acuerdos/') {
     return ok(config, db.acuerdos.filter((a) => !params.cobranza_id || a.cobranza_id === params.cobranza_id))
   }
-  if (metodo === 'GET' && /^\/acuerdos\/[^/]+$/.test(url)) {
+  if (metodo === 'GET' && url !== '/acuerdos/seguimiento' && /^\/acuerdos\/[^/]+$/.test(url)) {
     const a = db.acuerdos.find((x) => x.id === url.split('/')[2])
     return a ? ok(config, a) : error(404, 'Acuerdo no encontrado')
   }
@@ -1842,6 +1842,46 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
     }
     guardarDB(db)
     return ok(config, conNombres(c))
+  }
+
+  // ---- sección Acuerdos: activos, en proceso (atrasados), dados de baja y cumplidos ----
+  if (metodo === 'GET' && url === '/acuerdos/seguimiento') {
+    const p = (config.params ?? {}) as { grupo?: string; solo_mios?: boolean; q?: string }
+    const u = usuarioDelToken(config, db)
+    const conteos: Record<string, number> = { activos: 0, en_proceso: 0, baja: 0, cumplidos: 0 }
+    const filas = []
+    for (const a of db.acuerdos) {
+      const cob = db.cobranzas.find((c) => c.id === a.cobranza_id)
+      if (!cob || (p.solo_mios && (cob as { ejecutivo_id?: string | null }).ejecutivo_id !== u.id)) continue
+      const impagas = a.cuotas.filter((q) => q.estado !== 'pagada')
+      const atrasadas = impagas.filter((q) => q.fecha_vencimiento < hoy())
+      const g = a.estado === 'cumplido' ? 'cumplidos' : ['incumplido', 'renegociado'].includes(a.estado) ? 'baja'
+        : atrasadas.length ? 'en_proceso' : 'activos'
+      conteos[g]++
+      if (g !== (p.grupo ?? 'activos')) continue
+      const deudor = db.deudores.find((d) => d.id === cob.deudor_id)
+      const texto = `${cob.numero} ${cob.id_externo ?? ''} ${deudor?.rut ?? ''} ${deudor?.nombre ?? ''}`.toLowerCase()
+      if (p.q && !texto.includes(p.q.toLowerCase())) continue
+      const cliente = db.clientes.find((c) => c.id === cob.cliente_id)
+      const proxima = [...impagas].sort((x, y) => x.fecha_vencimiento.localeCompare(y.fecha_vencimiento))[0]
+      const primeraAtrasada = atrasadas.map((q) => q.fecha_vencimiento).sort()[0]
+      filas.push({
+        id: a.id, cobranza_id: cob.id, numero: cob.numero, id_externo: cob.id_externo ?? null,
+        deudor: deudor?.nombre ?? '', rut: deudor?.rut ?? '',
+        cliente: cliente ? (cliente.nombre_fantasia ?? cliente.razon_social) : null,
+        ejecutivo: db.usuarios.find((x) => x.id === (cob as { ejecutivo_id?: string | null }).ejecutivo_id)?.nombre ?? null,
+        estado: a.estado, fecha_acuerdo: a.fecha_acuerdo ?? null, fecha_termino: a.fecha_termino ?? null,
+        monto_total: a.monto_total_acordado, pagado: String(a.cuotas.reduce((s, q) => s + Number(q.monto_pagado), 0)),
+        cuotas: a.cuotas.filter((q) => q.numero_cuota > 0).length,
+        cuotas_pagadas: a.cuotas.filter((q) => q.numero_cuota > 0 && q.estado === 'pagada').length,
+        atrasadas: atrasadas.length,
+        monto_atrasado: String(atrasadas.reduce((s, q) => s + Number(q.monto) - Number(q.monto_pagado), 0)),
+        dias_atraso: primeraAtrasada ? Math.round((Date.parse(hoy()) - Date.parse(primeraAtrasada)) / 86400000) : 0,
+        proxima_fecha: proxima?.fecha_vencimiento ?? null,
+        proxima_monto: proxima ? String(Number(proxima.monto) - Number(proxima.monto_pagado)) : null,
+      })
+    }
+    return ok(config, { conteos, filas })
   }
 
   // ---- corregir la fecha de un pago ----
