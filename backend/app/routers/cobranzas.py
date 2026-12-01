@@ -3,7 +3,7 @@ Endpoints HTTP para gestión de cobranzas (el núcleo del sistema).
 
 Endpoints:
   GET  /api/cobranzas            → listar con paginación y filtros
-  GET  /api/cobranzas/buscar     → buscar por N° de cobranza, ID cliente, RUT o nombre deudor
+  GET  /api/cobranzas/buscar     → buscar por N° de cobranza, ID cliente, RUT, nombre o cualquier dato del deudor
   GET  /api/cobranzas/{id}       → ficha completa (cliente, filial, deudor y terceros)
   POST /api/cobranzas            → crear una nueva
   PUT  /api/cobranzas/{id}       → actualizar (numero, cliente_id y deudor_id NO cambian)
@@ -51,6 +51,7 @@ from app.models.cobranza import Cobranza
 from app.models.deudor import Deudor
 from app.models.filial import Filial
 from app.models.usuario import Usuario
+from app import busqueda
 from app.schemas.cobranza import (
     CobranzaCreate,
     CobranzaUpdate,
@@ -60,6 +61,11 @@ from app.schemas.cobranza import (
     DocumentoResponse,
     DocumentoUpdate,
 )
+
+
+class CobranzaBusqueda(CobranzaResponse):
+    """Resultado de búsqueda: la cobranza y, si no se ve a simple vista, dónde coincidió."""
+    coincide: Optional[str] = None
 
 
 # dependencies=[...] exige token válido en TODOS los endpoints del router
@@ -146,10 +152,10 @@ def listar_cobranzas(
     return query.order_by(Cobranza.numero).offset(skip).limit(limit).all()
 
 
-@router.get("/buscar", response_model=List[CobranzaResponse])
+@router.get("/buscar", response_model=List[CobranzaBusqueda])
 def buscar_cobranzas(
     q: str = Query(..., min_length=1, max_length=100,
-                   description="N° de cobranza, ID cliente, RUT o nombre del deudor"),
+                   description="N° de cobranza, ID cliente, RUT, nombre o cualquier dato del deudor"),
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db)
 ):
@@ -158,6 +164,9 @@ def buscar_cobranzas(
     encuentra la 20001), ID cliente ('77120' encuentra 'SAP-77120'), RUT
     (con o sin puntos y guion) o nombre del deudor. Primero lo exacto y lo
     que termina en lo escrito; después el resto por N°.
+    Desde 3 caracteres, también por cualquier dato del deudor (teléfono,
+    correo, dirección, trabajo, paciente/aval, campos propios: app/busqueda.py);
+    `coincide` dice dónde, si no es a simple vista.
     """
     q = q.strip()
     patron = f"%{q.replace('.', '')}%"
@@ -174,14 +183,24 @@ def buscar_cobranzas(
     ]
     if rut:
         condiciones.append(func.replace(Deudor.rut, "-", "").ilike(f"%{rut}%"))
+    directas = or_(*condiciones)
+    if busqueda.amplia(q):
+        # Por cualquier otro dato del deudor: después de las coincidencias directas.
+        condiciones += [Cobranza.deudor_id.in_(busqueda.deudores_por_sus_datos(q)),
+                        Cobranza.id.in_(busqueda.cobranzas_por_sus_datos(q))]
     orden = case(
         (cast(Cobranza.numero, String) == q, 0),
         (func.lower(Cobranza.id_externo) == q.lower(), 0),
         (Cobranza.id_externo.ilike(f"%{q}"), 1),
         (func.replace(Deudor.rut, "-", "").ilike(f"{rut}%"), 1),
-        else_=2,
+        (directas, 2),
+        else_=3,
     )
-    return query.filter(or_(*condiciones)).order_by(orden, Cobranza.numero).limit(limit).all()
+    cobranzas = query.filter(or_(*condiciones)).order_by(orden, Cobranza.numero).limit(limit).all()
+    datos = busqueda.Datos(db, [c.deudor_id for c in cobranzas], [c.id for c in cobranzas])
+    return [CobranzaBusqueda.model_validate(c).model_copy(
+                update={"coincide": busqueda.explicar(q, c.deudor, [c], datos)})
+            for c in cobranzas]
 
 
 @router.get("/resumen-etapas", dependencies=[Depends(requiere_permiso("ver_totales"))])

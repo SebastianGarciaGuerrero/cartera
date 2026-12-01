@@ -540,3 +540,53 @@ textarea.texto-gestion:focus { outline: none; box-shadow: 0 0 0 4px rgba(63, 63,
   textarea.texto-gestion { min-height: 76px; }
   .ficha-caso .volver { display: none; }
 }
+
+/* ---------- Gestiones editables: "editado" como en WhatsApp ---------- */
+.gestion-meta { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; justify-content: flex-end; }
+.gestion-editada,
+.gestion-editar {
+  font: inherit; font-size: 12px; background: none; border: none; padding: 0; cursor: pointer;
+  color: var(--texto-suave); opacity: 0.75;
+}
+.gestion-editada { font-style: italic; }
+.gestion-editada:hover,
+.gestion-editar:hover { opacity: 1; text-decoration: underline; color: var(--texto); }
+@media (hover: hover) {
+  .linea-tiempo li .gestion-editar { opacity: 0; }
+  .linea-tiempo li:hover .gestion-editar,
+  .linea-tiempo li .gestion-editar:focus-visible { opacity: 0.75; }
+}
+.editar-gestion { display: flex; flex-direction: column; gap: 10px; }
+.editar-gestion .fila { display: flex; flex-wrap: wrap; gap: 10px; }
+.editar-gestion .fila label { flex: 1 1 160px; }
+.con-boton { display: flex; align-items: center; gap: 6px; }
+.con-boton .btn-texto { margin-left: 0; }
+
+.modal-versiones { width: 560px; max-height: 85vh; overflow: auto; }
+.versiones { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.versiones li {
+  border: 1px solid var(--borde); border-left: 3px solid var(--borde);
+  border-radius: 0 8px 8px 0; padding: 10px 12px;
+}
+.versiones li.version-actual { border-left-color: var(--acento); background: var(--fondo); }
+.versiones p { margin: 6px 0 0; white-space: pre-wrap; }
+.version-cabecera { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+/* ---------- Pagos: pagó el total, cuotas ya pagadas, acuerdo antiguo ---------- */
+.form-pago-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.form-pago-cabecera h3 { margin: 0; }
+.opcion.opcion-total strong { margin-left: auto; }
+.acciones-cuota { white-space: nowrap; }
+.acciones-cuota .btn + .btn { margin-left: 6px; }
+.modal.modal-ancho { width: 780px; max-height: 90vh; overflow: auto; }
+.fecha-acuerdo { align-items: flex-end; gap: 12px; margin-bottom: 4px; }
+.fecha-acuerdo .nota { flex: 1 1 260px; }
+
+/* ---------- Búsqueda: dónde coincidió ---------- */
+.coincide { display: block; font-size: 12px; color: var(--texto-suave); }
+
+@media (max-width: 640px) {
+  .modal.modal-ancho, .modal-versiones { width: 100%; }
+  .gestion-cabecera { flex-direction: column; }
+  .gestion-meta { justify-content: flex-start; }
+}

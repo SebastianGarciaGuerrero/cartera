@@ -48,7 +48,7 @@ export default function Deudores() {
       </header>
 
       <div className="filtros">
-        <input className="buscador" placeholder={`Buscar por RUT, nombre, N° de cobranza o ${etiqueta('id_externo', 'ID cliente')}…`} value={busqueda}
+        <input className="buscador" placeholder={`Buscar por RUT, nombre, N° de cobranza, ${etiqueta('id_externo', 'ID cliente')}, teléfono, correo, dirección…`} value={busqueda}
           onChange={(e) => setBusqueda(e.target.value)} autoFocus />
       </div>
 
@@ -69,6 +69,7 @@ export default function Deudores() {
                       ? `${d.cobranzas_abiertas} ${d.cobranzas_abiertas === 1 ? 'cobranza abierta' : 'cobranzas abiertas'}`
                       : d.total_cobranzas > 0 ? 'Sin deudas abiertas' : 'Sin cobranzas'}
                     {d.comuna ? ` · ${d.comuna}` : ''}
+                    {d.coincide && <span className="coincide">Coincide en {d.coincide}</span>}
                   </span>
                   {d.en_boletin_comercial && <span className="etiqueta etiqueta-castigo">DICOM</span>}
                   {d.reincidente && <EtiquetaReincidente cerradas={d.cobranzas_cerradas ?? 0} />}

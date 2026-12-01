@@ -87,7 +87,7 @@ function BuscadorGlobal() {
   return (
     <div className="buscador-global" ref={caja}>
       <input type="search" value={q}
-        placeholder={`Buscar por N° de cobranza, ${etiqueta('id_externo', 'ID cliente')}, RUT o nombre…`}
+        placeholder={`Buscar por N° de cobranza, ${etiqueta('id_externo', 'ID cliente')}, RUT, nombre, teléfono, correo…`}
         aria-label="Buscar casos" aria-expanded={abierto} aria-controls="buscador-resultados"
         onFocus={() => setAbierto(true)} onKeyDown={teclas}
         onChange={(e) => { setQ(e.target.value); setAbierto(true) }} />
@@ -105,6 +105,7 @@ function BuscadorGlobal() {
               </span>
               <span className="suave">
                 <span className="mono"><Resaltado texto={c.deudor_rut ?? ''} q={qRut} /></span> · {c.cliente_nombre}
+                {c.coincide && <span className="coincide"><Resaltado texto={c.coincide} q={buscado} /></span>}
               </span>
               <span className="buscador-derecha"><Plata valor={c.monto_actual} /> <EtiquetaEstado estado={c.estado} /></span>
             </button>

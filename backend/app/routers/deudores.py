@@ -3,7 +3,7 @@ Endpoints HTTP para gestión de deudores.
 
 Endpoints:
   GET    /api/deudores                  → listar todos
-  GET    /api/deudores/buscar?q=...      → buscar por RUT o nombre (ILIKE)
+  GET    /api/deudores/buscar?q=...      → buscar por RUT, nombre o cualquier dato del deudor
   GET    /api/deudores/{id}              → ficha completa (con contactos)
   POST   /api/deudores                   → crear uno nuevo (con contactos)
   PUT    /api/deudores/{id}              → actualizar uno existente
@@ -21,10 +21,11 @@ tienen soft-delete ('activo').
 from uuid import UUID
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy import String, cast, func, or_, select, text
+from sqlalchemy import String, case, cast, func, or_, select, text
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
+from app import busqueda
 from app.campos import ErrorCampo, validar_datos_extra
 from app.database import get_db
 from app.security import get_current_user, usuario_autorizado
@@ -107,9 +108,12 @@ def buscar_deudores(
 ):
     """
     Busca deudores por RUT o nombre (coincidencia parcial, sin distinguir
-    mayúsculas con ILIKE).
+    mayúsculas con ILIKE), por el N° o ID cliente de sus cobranzas y, desde
+    3 caracteres, por cualquier otro dato suyo (teléfono, correo, dirección,
+    trabajo, paciente/aval, campos propios: app/busqueda.py). `coincide` dice
+    dónde, si no se ve a simple vista.
 
-    - **q**: texto a buscar. Ej: "garcia", "12345678", "20001" o "SAP-77120".
+    - **q**: texto a buscar. Ej: "garcia", "12345678", "20001", "SAP-77120" o "9 8765 4321".
     """
     q = q.strip()
     patron = f"%{q}%"
@@ -121,13 +125,24 @@ def buscar_deudores(
     condiciones = [Deudor.rut.ilike(patron_rut), Deudor.nombre.ilike(patron), Deudor.id.in_(por_cobranza)]
     if rut:
         condiciones.append(func.replace(Deudor.rut, "-", "").ilike(f"%{rut}%"))
+    directas = or_(*condiciones)
+    if busqueda.amplia(q):
+        condiciones += [
+            Deudor.id.in_(busqueda.deudores_por_sus_datos(q)),
+            Deudor.id.in_(select(Cobranza.deudor_id).where(Cobranza.id.in_(busqueda.cobranzas_por_sus_datos(q)))),
+        ]
     deudores = (
         db.query(Deudor)
         .filter(or_(*condiciones))
-        .order_by(Deudor.nombre)
+        .order_by(case((directas, 0), else_=1), Deudor.nombre)
         .limit(limit)
         .all()
     )
+    sus_cobranzas: dict = {}
+    if deudores:
+        for c in db.query(Cobranza).filter(Cobranza.deudor_id.in_([d.id for d in deudores])):
+            sus_cobranzas.setdefault(c.deudor_id, []).append(c)
+    datos = busqueda.Datos(db, [d.id for d in deudores], [c.id for cs in sus_cobranzas.values() for c in cs])
     resumen = {}
     if deudores:
         abiertas = Cobranza.estado.in_(("activa", "acuerdo_pago", "judicial"))
@@ -149,6 +164,7 @@ def buscar_deudores(
         item = DeudorBusqueda.model_validate(d)
         item.total_cobranzas, item.cobranzas_abiertas, item.saldo_abierto = total, n_abiertas, float(saldo)
         item.reincidente, item.cobranzas_cerradas = reincide.get(d.id, (False, 0))
+        item.coincide = busqueda.explicar(q, d, sus_cobranzas.get(d.id, []), datos)
         resultado.append(item)
     return resultado
 

@@ -17,7 +17,10 @@ import ConfirmarGestion from './ConfirmarGestion'
 //   - Acuerdo: montos y cuotas (se reparten solas y se pueden escribir a mano)
 //     → queda el acuerdo y UNA gestión con sus términos; las cuotas avisan a
 //     quien lo registró.
-//   - Pago: la próxima cuota viene elegida; el pago deja su gestión.
+//   - Pago: la próxima cuota viene elegida; el pago deja su gestión. "Pagó el
+//     total" deja listo el saldo capital + honorarios y solo se confirman los montos.
+//   - Acuerdo antiguo: con su fecha (pasada); queda con las cuotas impagas y
+//     se marcan las ya pagadas en "Acuerdo y pagos".
 // Todo lo demás es opcional: quien prefiera anotar a mano, usa los
 // recordatorios de la agenda.
 
@@ -32,7 +35,7 @@ const RESULTADOS: { valor: ResultadoGestion; nombre: string; ayuda: string }[] =
 
 // Los que deja el sistema solo (al registrar el acuerdo, el pago, la demanda, una
 // anulación, una baja o un cambio): no se eligen a mano.
-const TIPOS_AUTOMATICOS = new Set(['automatica', 'ingreso', 'acuerdo', 'abono', 'pagado', 'promesa_pago', 'demanda',
+export const TIPOS_AUTOMATICOS = new Set(['automatica', 'ingreso', 'acuerdo', 'abono', 'pagado', 'promesa_pago', 'demanda',
   'gasto', 'tramite', 'embargo', 'etapa', 'cambio_datos', 'pago_anulado', 'eliminada_cartera', 'acuerdo_baja'])
 
 // Se ven primero los 5 tipos que más usa cada persona (últimos 90 días);
@@ -79,13 +82,15 @@ const ATAJOS_FECHA: [string, () => string][] = [
   ['Viernes', proximoViernes], ['En una semana', () => enDias(7)], ['Fin de mes', finDeMes],
 ]
 
-export default function RegistrarGestion({ cobranza, resultado, setResultado, cuota, setCuota }: {
+export default function RegistrarGestion({ cobranza, resultado, setResultado, cuota, setCuota, alAcuerdoAntiguo }: {
   cobranza: CobranzaDetalle
   resultado: ResultadoGestion
   setResultado: (r: ResultadoGestion) => void
-  /** Cuota elegida para el pago ('' = la próxima; 'libre' = abono sin cuota). La ficha la elige al pulsar "Pagar" en una cuota. */
+  /** Cuota elegida para el pago ('' = la próxima; 'libre' = abono sin cuota; 'total' = pagó todo). La ficha la elige al pulsar "Pagar" en una cuota. */
   cuota: string
   setCuota: (id: string) => void
+  /** Tras registrar un acuerdo antiguo: llevar a "Acuerdo y pagos" para marcar las cuotas ya pagadas. */
+  alAcuerdoAntiguo?: () => void
 }) {
   const qc = useQueryClient()
   const { tiene } = useAuth()
@@ -102,7 +107,9 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
   const [error, setError] = useState('')
   const [listo, setListo] = useState('')
 
-  // Acuerdo
+  // Acuerdo (con fecha pasada = acuerdo antiguo: sus cuotas quedan impagas)
+  const [fechaAcuerdo, setFechaAcuerdo] = useState(fechaLocal())
+  const antiguo = fechaAcuerdo < fechaLocal()
   const [total, setTotal] = useState(String(Math.round(Number(cobranza.monto_actual))))
   const [pie, setPie] = useState('0')
   const [fechaPie, setFechaPie] = useState(fechaLocal())
@@ -135,9 +142,18 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
   })
   const pendientes = vigente && detalle
     ? detalle.cuotas.filter((c) => c.estado !== 'pagada').sort((a, b) => a.numero_cuota - b.numero_cuota) : []
-  const idCuota = (cuota && (cuota === 'libre' || pendientes.some((c) => c.id === cuota)) ? cuota : '')
+  const idCuota = (cuota && (cuota === 'libre' || cuota === 'total' || pendientes.some((c) => c.id === cuota)) ? cuota : '')
     || pendientes[0]?.id || 'libre'
   const cuotaPago = pendientes.find((c) => c.id === idCuota) ?? null
+
+  function cambiarFechaAcuerdo(f: string) {
+    // Las fechas por defecto siguen al acuerdo (un mes después la primera cuota; el pie, ese día).
+    setFechaAcuerdo(f)
+    if (!f) return
+    setPrimera(sumarMeses(f, 1))
+    setFechaPie(f)
+    setCuotasEditadas(null)
+  }
 
   const opcionesTipo = ordenarTipos((tipos ?? []).filter((t) => t.activo && !TIPOS_AUTOMATICOS.has(t.codigo ?? '')
     && (resultado === 'gestion' || (t.categoria === 'contacto' && t.codigo !== 'no_contesta'))))
@@ -148,6 +164,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
   function terminar(texto: string) {
     setDescripcion(''); setProximo(''); setPromesaFecha(''); setPromesaMonto('')
     setTipoId(null); setCuotasEditadas(null); setCuota(''); setTodosLosTipos(false); setError('')
+    setFechaAcuerdo(fechaLocal())
     setListo(texto)
     setResultado('gestion')
     refrescarCaso(qc, cobranza.id)
@@ -165,11 +182,14 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
         // Mismo cálculo de la calculadora 3-6-9; deja el acuerdo y su gestión.
         const canal = tipos?.find((t) => t.id === tipoId)?.nombre
         const observaciones = [canal ? `Vía: ${canal}.` : '', descripcion.trim()].filter(Boolean).join(' ')
-        await api.post('/calculadora/acuerdo/crear', { ...cuerpoCalculado, cobranza_id: cobranza.id, observaciones: observaciones || null })
+        await api.post('/calculadora/acuerdo/crear', {
+          ...cuerpoCalculado, cobranza_id: cobranza.id, observaciones: observaciones || null, fecha_acuerdo: fechaAcuerdo,
+        })
         return
       }
       if (resultado === 'acuerdo') {
         cuerpo.acuerdo = {
+          fecha_acuerdo: fechaAcuerdo,
           monto_total_acordado: Number(total), pie: Number(pie) || 0, numero_cuotas: cuotas.length,
           fecha_pie: Number(pie) > 0 ? fechaPie : null,
           fecha_primera_cuota: cuotas[0].fecha,
@@ -178,11 +198,17 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
       }
       await api.post('/gestiones/completa', cuerpo)
     },
-    onSuccess: () => { setConfirmando(false); terminar(
-      resultado === 'promesa' ? `Promesa registrada: te aparecerá en la agenda el ${fechaLegible(promesaFecha)}.`
-        : resultado === 'acuerdo' ? 'Acuerdo registrado. El pie y cada cuota te aparecerán en la agenda y en los avisos (el día antes y el día que vence).'
-          : proximo ? `Gestión registrada. Próximo contacto el ${fechaLegible(proximo)}.` : 'Gestión registrada.',
-    ) },
+    onSuccess: () => {
+      setConfirmando(false)
+      const eraAntiguo = resultado === 'acuerdo' && antiguo
+      terminar(
+        resultado === 'promesa' ? `Promesa registrada: te aparecerá en la agenda el ${fechaLegible(promesaFecha)}.`
+          : eraAntiguo ? 'Acuerdo antiguo registrado con sus cuotas impagas. Marca las que ya pagó con "Ya pagada".'
+            : resultado === 'acuerdo' ? 'Acuerdo registrado. El pie y cada cuota te aparecerán en la agenda y en los avisos (el día antes y el día que vence).'
+              : proximo ? `Gestión registrada. Próximo contacto el ${fechaLegible(proximo)}.` : 'Gestión registrada.',
+      )
+      if (eraAntiguo) alAcuerdoAntiguo?.()
+    },
     onError: (e) => setError(mensajeDeError(e)),
   })
 
@@ -190,16 +216,19 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
   function textoAcuerdo(): string {
     const canal = tipos?.find((t) => t.id === tipoId)?.nombre
     const extras = [canal ? `Vía: ${canal}.` : '', descripcion.trim()].filter(Boolean)
+    const notaAntiguo = antiguo
+      ? ` Acuerdo del ${fechaLegible(fechaAcuerdo)}, registrado el ${fechaLegible(fechaLocal())} (las cuotas ya pagadas se marcan en Acuerdo y pagos).`
+      : ''
     if (modoAcuerdo === 'calculado' && planCalculado) {
       const nombre = planCalculado.modalidad === 'judicial' ? 'AVENIMIENTO' : 'ACUERDO DE PAGO'
-      return [`${nombre}: ${planCalculado.texto}`, ...extras].join('\n')
+      return [`${nombre}: ${planCalculado.texto}${notaAntiguo}`, ...extras].join('\n')
     }
     const iguales = new Set(cuotas.map((c) => Math.round(Number(c.monto)))).size === 1
     let texto = `ACUERDO DE PAGO: ${clp(Number(total))} en ${cuotas.length} cuota(s)`
       + (iguales ? ` de ${clp(Number(cuotas[0]?.monto))}` : ' de montos distintos')
     if (Number(pie) > 0) texto += `, pie de ${clp(Number(pie))} el ${fechaLegible(fechaPie)}`
     texto += `. Primera cuota vence el ${fechaLegible(cuotas[0]?.fecha ?? null)}, última el ${fechaLegible(cuotas.at(-1)?.fecha ?? null)}.`
-    return [texto, ...extras].join('\n')
+    return [texto + notaAntiguo, ...extras].join('\n')
   }
 
   function editarCuota(i: number, campo: keyof CuotaEditable, valor: string) {
@@ -243,10 +272,18 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
                 <span>Abono libre</span>
                 <span className="suave">sin imputar a una cuota</span>
               </label>
+              {Number(cobranza.monto_actual) > 0 && (
+                <label className={`opcion opcion-total ${idCuota === 'total' ? 'elegida' : ''}`}>
+                  <input type="radio" name="cuota-gestion" checked={idCuota === 'total'} onChange={() => setCuota('total')} />
+                  <span>Pagó el total</span>
+                  <span className="suave">salda la deuda y cumple el acuerdo</span>
+                  <strong><Plata valor={cobranza.monto_actual} /> + honorarios</strong>
+                </label>
+              )}
             </div>
           )}
           <FormPago key={idCuota} cobranzaId={cobranza.id} saldo={cobranza.monto_actual} modalidad={cobranza.tipo}
-            cuota={cuotaPago}
+            cuota={cuotaPago} total={idCuota === 'total'} acuerdoVigente={Boolean(vigente)}
             alTerminar={(p) => terminar(`Pago de ${clp(p.monto)} registrado${p.cuota != null ? ` (${nombreCuota(p.cuota, null, 'cuota ')})` : ''}.`)}
             alCancelar={() => { setCuota(''); setResultado('gestion') }} />
         </>
@@ -302,6 +339,18 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
               pestaña "Acuerdo y pagos".
             </div>
           ) : (<>
+            <div className="fila fecha-acuerdo">
+              <label>
+                Fecha del acuerdo
+                <input type="date" value={fechaAcuerdo} max={fechaLocal()} required
+                  onChange={(e) => cambiarFechaAcuerdo(e.target.value)} />
+              </label>
+              <p className="nota">
+                {antiguo
+                  ? 'Acuerdo antiguo: se registra con sus cuotas impagas y después, en "Acuerdo y pagos", marcas las que ya pagó.'
+                  : '¿Es un acuerdo que ya se había hecho? Pon su fecha y se registra como antiguo.'}
+              </p>
+            </div>
             {conCalculadora && (
               <div className="segmentos" role="group" aria-label="Cómo armar el acuerdo">
                 <button type="button" className={modoAcuerdo === 'calculado' ? 'activo' : ''} onClick={() => setModoAcuerdo('calculado')}>
@@ -313,7 +362,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
               </div>
             )}
             {modoAcuerdo === 'calculado' ? (
-              <AcuerdoCalculado cobranza={cobranza}
+              <AcuerdoCalculado cobranza={cobranza} fechaAcuerdo={fechaAcuerdo}
                 alCambiar={(c, p) => { setCuerpoCalculado(c); setPlanCalculado(p ?? null) }} />
             ) : (
             <div className="acuerdo-manual">
@@ -399,7 +448,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
             )}
             <button className="btn btn-primario boton-registrar" title="También con Ctrl+Enter desde el texto"
               disabled={guardar.isPending || (resultado === 'acuerdo' && (Boolean(vigente)
-                || (modoAcuerdo === 'calculado' ? !cuerpoCalculado : !cuadra)))}>
+                || !fechaAcuerdo || (modoAcuerdo === 'calculado' ? !cuerpoCalculado : !cuadra)))}>
               {guardar.isPending ? 'Guardando…' : textoBoton}
               {!guardar.isPending && <kbd>Ctrl+Enter</kbd>}
             </button>
@@ -408,7 +457,9 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
             <ConfirmarGestion
               titulo={modoAcuerdo === 'calculado' && planCalculado?.modalidad === 'judicial' ? 'Registrar avenimiento' : 'Registrar acuerdo de pago'}
               gestion={textoAcuerdo()}
-              detalle={<p className="suave">El pie y cada cuota quedarán en tu agenda y en los avisos.</p>}
+              detalle={<p className="suave">{antiguo
+                ? 'Acuerdo antiguo: todas sus cuotas quedan impagas. Después te llevo a "Acuerdo y pagos" para marcar las que ya pagó.'
+                : 'El pie y cada cuota quedarán en tu agenda y en los avisos.'}</p>}
               confirmar="Sí, registrar acuerdo"
               pendiente={guardar.isPending}
               error={error}
@@ -419,7 +470,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
           <p className="nota">
             {resultado === 'acuerdo'
               ? 'Se guarda el acuerdo y una sola gestión con sus términos y tu comentario.'
-              : 'Las gestiones no se pueden editar ni borrar después.'}
+              : 'Puedes editar tus gestiones después (queda la versión anterior); nunca se borran.'}
             {resultado === 'gestion' && ' El próximo contacto aparece solo en tu agenda.'}
           </p>
         </form>

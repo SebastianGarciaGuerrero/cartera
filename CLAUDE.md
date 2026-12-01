@@ -35,7 +35,7 @@ FastAPI con capas por dominio: `backend/app/{models,schemas,routers}/<entidad>.p
 
 - Todo modelo de negocio hereda `TenantMixin` (`app/tenancy.py`). Catálogos mixtos (filas de sistema con `organizacion_id NULL` + propias) usan `TenantGlobalMixin` (ej. `TipoGestion`).
 - **Capa ORM**: un evento `do_orm_execute` agrega `organizacion_id = <org de la sesión>` a toda consulta y `before_flush` asigna la organización a todo objeto nuevo. Los routers NO filtran por organización a mano; usar `db.get(Modelo, id)` y dejar que un id ajeno dé 404.
-- **Capa base de datos (RLS)**: `get_current_user` (`app/security.py`) llama a `activar_organizacion(db, org)`, que hace `SET LOCAL ROLE cartera_app` + `set_config('app.organizacion_id', ...)` en cada transacción. `cartera_app` no tiene DELETE en ninguna tabla ni UPDATE en `gestiones`/`pagos`/`audit_log`.
+- **Capa base de datos (RLS)**: `get_current_user` (`app/security.py`) llama a `activar_organizacion(db, org)`, que hace `SET LOCAL ROLE cartera_app` + `set_config('app.organizacion_id', ...)` en cada transacción. `cartera_app` no tiene DELETE en ninguna tabla ni UPDATE en `pagos`/`audit_log`; en `gestiones` solo UPDATE de las columnas editables (migración 0017).
 - Sesión sin organización ni modo sistema = ve tablas vacías y no puede insertar (falla cerrado). `modo_sistema(db)` / `sesion_sistema()` solo para login, validación de token, tablas internas (`sesiones`, `tokens_un_uso`) y CLI/tareas.
 - SQL crudo (vistas en `exportar.py`): filtrar igual por `organizacion_id = :org` (doble capa).
 - FKs compuestas `(organizacion_id, x_id)` en la base: una fila no puede apuntar a otra organización.
@@ -102,10 +102,18 @@ FastAPI con capas por dominio: `backend/app/{models,schemas,routers}/<entidad>.p
 - **Un solo camino para pagar**: "Registrar pago" (cabecera) y "Pagar" en una cuota abren el mismo formulario de `RegistrarGestion` (modo pago, con la cuota elegida); `Finanzas` ya no registra pagos por su cuenta. La lista de pagos con anulación es `ListaPagos` (`HistorialPagos.tsx`).
 - **Tipos de gestión**: `GET /api/gestiones/tipos` trae `usos` (gestiones de quien consulta en 90 días, sin las masivas); el formulario muestra los 5 más usados y "Más…".
 
+### Gestiones editables, acuerdos antiguos, pago total, búsqueda y traspaso (migración 0017)
+
+- **Editar gestiones** (`PUT /api/gestiones/{id}`, `GET /api/gestiones/{id}/versiones`): solo fecha, tipo, texto y próximo contacto. El trigger `gestiones_solo_edicion` acepta el UPDATE solo si trae `editada_por` y `ediciones = OLD + 1`, y guarda la versión anterior en `gestiones_versiones` (inmutable); quién la registró, la cobranza y `es_masivo` no cambian nunca. Cada uno edita las suyas salvo las de tipos de sistema (`TIPOS_DE_SISTEMA` en `models/gestion.py`); las de otros y las de sistema, con el permiso `gestiones_editar` (admin y supervisión por defecto). El tipo de sistema (y la promesa) no se cambia ni se elige al editar. Frontend: `LineaTiempo` ("Editar", "editado" en gris → historial de versiones).
+- **Acuerdo antiguo**: `fecha_acuerdo` pasada en `TerminosAcuerdo` / `AcuerdoCrear` (calculadora). Sus cuotas quedan impagas; la gestión va fechada ese día con la nota "registrado el …" (`operaciones.momento_del_acuerdo` / `nota_acuerdo_antiguo`). Después la ficha lleva a "Acuerdo y pagos", donde "Ya pagada" (cuotas vencidas) abre `FormPago` con la fecha de vencimiento: es un pago normal (descuenta saldo, entra al recupero).
+- **Pagó el total**: `FormPago` arma capital = saldo + honorarios de ese capital y abre la confirmación. En el backend, un pago SIN cuota que deja el saldo en 0 deja `cumplido` el acuerdo vigente; si se anula, `anular_pago` lo reabre (un acuerdo cumplido con cuotas impagas solo sale de ahí).
+- **Búsqueda por cualquier dato** (`app/busqueda.py`): desde 3 caracteres, contactos (teléfono por dígitos), dirección, trabajo, contacto alternativo, terceros (paciente, aval) y campos personalizados; `coincide` en la respuesta dice dónde. Lo directo (N°, ID, RUT, nombre) va primero.
+- **Pasar el trabajo de una cuenta a otra** (`app/transferencia.py`, `POST /api/usuarios/{id}/transferir`, solo admin): gestiones no masivas, acuerdos, pagos y recordatorios; como dueño de las tablas con triggers apagados SOLO en esa transacción (igual que pasar a producción), deja constancia en `audit_log`.
+
 ## Reglas de negocio (no negociables)
 
 - **Nunca DELETE físico.** Soft delete con `activo`. La base lo impone (sin permiso DELETE para `cartera_app`).
-- **Gestiones, pagos, audit_log y eventos_acceso son inmutables** (trigger en la base). Un error se corrige con un registro nuevo. Acuerdos: solo cambia estado/firma; renegociar = acuerdo nuevo.
+- **Pagos, audit_log y eventos_acceso son inmutables** (trigger en la base). Un pago mal ingresado se anula. **Las gestiones no se borran y nada de ellas se pierde**: solo se editan fecha, tipo, texto y próximo contacto, y la base guarda cada versión anterior (`gestiones_versiones`). Acuerdos: solo cambia estado/firma; renegociar = acuerdo nuevo.
 - **RUT**: se valida (módulo 11) y se guarda normalizado `12345678-5` (`app/rut.py`, tipo `Rut` en schemas de entrada). Único por organización.
 - **Montos `NUMERIC(15,2)`**, nunca FLOAT. Solo el **capital** descuenta el saldo de la cobranza.
 - **`cobranzas.numero`**: correlativo por organización asignado por trigger (`organizaciones.numero_cobranza_siguiente`); no cambia nunca.

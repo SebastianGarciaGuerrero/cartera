@@ -16,7 +16,7 @@ from typing import List, Optional
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.indicadores import hoy_chile
+from app.indicadores import ZONA_CHILE, hoy_chile
 from app.models.acuerdo import AcuerdoPago, Cuota
 from app.models.cobranza import Cobranza
 from app.models.gestion import Gestion, TipoGestion, tipo_de_sistema
@@ -42,7 +42,8 @@ def con_nota(texto: str, nota: Optional[str] = None, canal: Optional[TipoGestion
 
 
 def gestion_automatica(db: Session, cobranza_id, usuario_id, codigo_tipo: str, descripcion: str,
-                       fecha_proximo_contacto: Optional[date] = None) -> Gestion:
+                       fecha_proximo_contacto: Optional[date] = None,
+                       fecha_gestion: Optional[datetime] = None) -> Gestion:
     """Registra una gestión automática (acuerdo, abono, pagado...) en el historial."""
     tipo = tipo_de_sistema(db, codigo_tipo)
     gestion = Gestion(
@@ -52,8 +53,33 @@ def gestion_automatica(db: Session, cobranza_id, usuario_id, codigo_tipo: str, d
         descripcion=descripcion,
         fecha_proximo_contacto=fecha_proximo_contacto,
     )
+    if fecha_gestion is not None:
+        gestion.fecha_gestion = fecha_gestion
     db.add(gestion)
     return gestion
+
+
+def validar_fecha_acuerdo(fecha: Optional[date]) -> None:
+    """Un acuerdo puede ser antiguo (se registra después), pero no del futuro."""
+    if fecha is not None and fecha > hoy_chile():
+        raise HTTPException(status_code=422, detail="La fecha del acuerdo no puede ser futura.")
+
+
+def momento_del_acuerdo(fecha: Optional[date]) -> Optional[datetime]:
+    """
+    Acuerdo antiguo: su gestión va en el historial el día en que se hizo (a la
+    hora de ahora, para no mover el orden del día). Hoy o sin fecha: None (ahora).
+    """
+    if fecha is None or fecha >= hoy_chile():
+        return None
+    return datetime.combine(fecha, datetime.now(ZONA_CHILE).time().replace(microsecond=0), ZONA_CHILE)
+
+
+def nota_acuerdo_antiguo(fecha: Optional[date]) -> str:
+    if momento_del_acuerdo(fecha) is None:
+        return ""
+    return (f" Acuerdo del {fecha.strftime('%d-%m-%Y')}, registrado el {hoy_chile().strftime('%d-%m-%Y')}"
+            " (las cuotas ya pagadas se marcan en Acuerdo y pagos).")
 
 
 # ------------------------------------------------------------ acuerdos
@@ -139,8 +165,10 @@ def crear_acuerdo(db: Session, cobranza: Cobranza, datos: AcuerdoCreate, usuario
     las cuotas en su agenda.
     """
     validar_sin_acuerdo_vigente(db, cobranza.id)
+    validar_fecha_acuerdo(datos.fecha_acuerdo)
 
-    acuerdo = AcuerdoPago(**datos.model_dump(exclude={"cuotas", "fecha_pie"}), usuario_id=usuario.id)
+    acuerdo = AcuerdoPago(**datos.model_dump(exclude={"cuotas", "fecha_pie"}, exclude_none=True),
+                          usuario_id=usuario.id)
     if datos.cuotas:
         cuotas = [Cuota(numero_cuota=i, monto=c.monto, fecha_vencimiento=c.fecha_vencimiento)
                   for i, c in enumerate(datos.cuotas, start=1)]
@@ -161,8 +189,9 @@ def crear_acuerdo(db: Session, cobranza: Cobranza, datos: AcuerdoCreate, usuario
         f". Primera cuota vence el {cuotas[0].fecha_vencimiento.strftime('%d-%m-%Y')}"
         f", última el {acuerdo.fecha_termino.strftime('%d-%m-%Y')}."
     )
+    texto += nota_acuerdo_antiguo(datos.fecha_acuerdo)
     gestion = gestion_automatica(db, cobranza.id, usuario.id, "acuerdo", con_nota(texto, nota, canal),
-                                 fecha_proximo_contacto)
+                                 fecha_proximo_contacto, momento_del_acuerdo(datos.fecha_acuerdo))
     db.add(acuerdo)
     return acuerdo, gestion
 
@@ -217,8 +246,16 @@ def registrar_pago(db: Session, cobranza: Cobranza, datos: PagoCreate, usuario: 
             acuerdo.estado = "cumplido"
             cobranza.estado = "pagada"
 
+    acuerdo_liquidado = None
     if cobranza.monto_actual == 0:
         cobranza.estado = "pagada"
+        if cuota is None:
+            # Pagó el total (no una cuota): el acuerdo vigente queda cumplido por
+            # adelantado. Si el pago se anula, el acuerdo vuelve a estar vigente.
+            for a in cobranza.acuerdos:
+                if a.estado == "vigente":
+                    a.estado = "cumplido"
+                    acuerdo_liquidado = a
     if cobranza.estado == "pagada" and not cobranza.motivo_cierre:
         # Ciclo de vida: la cobranza termina por pago.
         cobranza.motivo_cierre = "pagada"
@@ -248,8 +285,10 @@ def registrar_pago(db: Session, cobranza: Cobranza, datos: PagoCreate, usuario: 
                  datos.observaciones),
     )
     if cobranza.estado == "pagada":
-        gestion_automatica(db, cobranza.id, usuario.id, "pagado",
-                           "CUENTA SALDADA. La cobranza queda en estado pagada.")
+        texto = "CUENTA SALDADA. La cobranza queda en estado pagada."
+        if acuerdo_liquidado is not None:
+            texto += " El acuerdo de pago queda cumplido (pagó el total por adelantado)."
+        gestion_automatica(db, cobranza.id, usuario.id, "pagado", texto)
     return pago, gestion
 
 
@@ -278,6 +317,12 @@ def anular_pago(db: Session, pago: Pago, usuario: Usuario, motivo: str) -> Gesti
 
     acuerdo_reabierto = False
     cuota = pago.cuota
+    if cuota is None and cobranza.monto_actual > 0:
+        # Un pago del total había dejado cumplido el acuerdo con cuotas sin pagar: se reabre.
+        for a in cobranza.acuerdos:
+            if a.estado == "cumplido" and any(c.estado != "pagada" for c in a.cuotas):
+                a.estado = "vigente"
+                acuerdo_reabierto = True
     if cuota is not None:
         cuota.monto_pagado = max(Decimal(0), Decimal(cuota.monto_pagado) - monto)
         if cuota.monto_pagado >= Decimal(cuota.monto):

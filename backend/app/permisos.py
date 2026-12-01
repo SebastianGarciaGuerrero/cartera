@@ -17,6 +17,8 @@ demanda. Lo que está aquí es lo que NO es para todos:
   gastos_rendir        rendir y reembolsar gastos a los clientes
   cartera_gestionar    asignar cobranzas a ejecutivos y eliminarlas de cartera
   pagos_anular         anular un pago mal ingresado
+  gestiones_editar     editar gestiones de otras personas y las que deja el
+                       sistema (acuerdo, pago...); las propias las edita cada uno
 
 Cada estudio puede ajustar la tabla desde Configuración → Roles y permisos
 (se guarda en organizaciones.configuracion["permisos"]). El administrador
@@ -40,6 +42,7 @@ PERMISOS = {
     "gastos_rendir": "Rendir y reembolsar gastos",
     "cartera_gestionar": "Asignar cartera y eliminar de cartera",
     "pagos_anular": "Anular pagos mal ingresados",
+    "gestiones_editar": "Editar gestiones de otros",
 }
 
 # Los roles que se pueden ajustar (el admin siempre tiene todo).

@@ -24,21 +24,25 @@ export interface CuerpoAcuerdo {
   fecha_pie: string | null
 }
 
-export default function AcuerdoCalculado({ cobranza, alCambiar }: {
+export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, alCambiar }: {
   cobranza: CobranzaDetalle
+  /** Día del acuerdo (uno antiguo se calcula con la UF de ese día). Por defecto, hoy. */
+  fechaAcuerdo?: string
   /** Avisa el cuerpo listo para crear (o null si falta algo). */
   alCambiar: (cuerpo: CuerpoAcuerdo | null, plan?: PlanAcuerdo | null) => void
 }) {
   const modalidad = cobranza.tipo === 'judicial' ? 'judicial' : 'extrajudicial'
-  const { data: ufHoy, isError: sinUF } = useUF()
+  const hoy = fechaLocal()
+  const dia = fechaAcuerdo && fechaAcuerdo < hoy ? fechaAcuerdo : undefined
+  const { data: ufHoy, isError: sinUF } = useUF(dia)
   const [uf, setUf] = useState('')
   const [capital, setCapital] = useState(String(Math.round(Number(cobranza.monto_actual))))
   const [cuotas, setCuotas] = useState('6')
   const [tasa, setTasa] = useState('0')
   const [pie, setPie] = useState('')
-  const [fechaPie, setFechaPie] = useState(fechaLocal())
-  const [primera, setPrimera] = useState(() => sumarMeses(fechaLocal(), 1))
-  const [dia, setDia] = useState('')
+  const [fechaPie, setFechaPie] = useState(dia ?? hoy)
+  const [primera, setPrimera] = useState(() => sumarMeses(dia ?? hoy, 1))
+  const [diaPago, setDiaPago] = useState('')
   const [redondeo, setRedondeo] = useState<'' | 'arriba' | 'abajo'>('')
   const [gastos, setGastos] = useState('')
   const [comision, setComision] = useState(false)
@@ -46,7 +50,13 @@ export default function AcuerdoCalculado({ cobranza, alCambiar }: {
   const [plan, setPlan] = useState<PlanAcuerdo | null>(null)
   const [error, setError] = useState('')
 
-  useEffect(() => { if (ufHoy && !uf) setUf(ufHoy.valor) }, [ufHoy, uf])
+  // La UF del día del acuerdo (hoy, o el de un acuerdo antiguo).
+  useEffect(() => { if (ufHoy) setUf(ufHoy.valor) }, [ufHoy])
+  // Al cambiar la fecha del acuerdo, el pie y la primera cuota la siguen.
+  useEffect(() => {
+    setFechaPie(dia ?? hoy)
+    setPrimera(sumarMeses(dia ?? hoy, 1))
+  }, [dia, hoy])
 
   const cuerpo = useMemo<CuerpoAcuerdo | null>(() => {
     if (!(Number(capital) > 0) || !(Number(cuotas) >= 1) || !primera) return null
@@ -56,9 +66,9 @@ export default function AcuerdoCalculado({ cobranza, alCambiar }: {
       uf: modalidad === 'extrajudicial' ? uf : null, modalidad,
       abono_inicial: pie || '0', gastos_judiciales: modalidad === 'judicial' ? (gastos || '0') : '0',
       con_comision: comision, redondeo: redondeo || null,
-      fecha_primera_cuota: primera, dia_siguientes: dia ? Number(dia) : null, fecha_pie: Number(pie) > 0 ? fechaPie || fechaLocal() : null,
+      fecha_primera_cuota: primera, dia_siguientes: diaPago ? Number(diaPago) : null, fecha_pie: Number(pie) > 0 ? fechaPie || hoy : null,
     }
-  }, [capital, cuotas, tasa, uf, modalidad, pie, fechaPie, gastos, comision, redondeo, primera, dia])
+  }, [capital, cuotas, tasa, uf, modalidad, pie, fechaPie, gastos, comision, redondeo, primera, diaPago, hoy])
 
   // Cálculo en el servidor un momento después de dejar de escribir.
   const clave = JSON.stringify(cuerpo)
@@ -85,7 +95,7 @@ export default function AcuerdoCalculado({ cobranza, alCambiar }: {
           <label>UF *
             <input type="number" step="0.01" min="1" value={uf} onChange={(e) => setUf(e.target.value)} />
             <span className="nota">
-              {ufHoy ? `UF del ${fechaLegible(ufHoy.fecha)}: ${formatoUF(ufHoy.valor)}`
+              {ufHoy ? `UF del ${fechaLegible(ufHoy.fecha)}${dia ? ' (día del acuerdo)' : ''}: ${formatoUF(ufHoy.valor)}`
                 : sinUF ? 'No se pudo traer la UF: ingrésala a mano.' : 'Trayendo la UF del día…'}
             </span>
           </label>
@@ -117,10 +127,10 @@ export default function AcuerdoCalculado({ cobranza, alCambiar }: {
           ))}
         </div>
         <label>Primera cuota *
-          <input type="date" value={primera} min={fechaLocal()} onChange={(e) => setPrimera(e.target.value)} />
+          <input type="date" value={primera} min={dia ?? hoy} onChange={(e) => setPrimera(e.target.value)} />
         </label>
         <label>Día de pago siguientes
-          <input type="number" min="1" max="31" value={dia} placeholder="igual" onChange={(e) => setDia(e.target.value)} />
+          <input type="number" min="1" max="31" value={diaPago} placeholder="igual" onChange={(e) => setDiaPago(e.target.value)} />
         </label>
         <label>Redondear
           <select value={redondeo} onChange={(e) => setRedondeo(e.target.value as '' | 'arriba' | 'abajo')}>

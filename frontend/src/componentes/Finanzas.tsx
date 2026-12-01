@@ -6,7 +6,7 @@ import { refrescarCaso } from '../api/refrescar'
 import type {
   Cobranza, Acuerdo, AcuerdoDetalle, Cuota, EstadoCuota,
 } from '../api/tipos'
-import { NOMBRE_FORMA, Plata, clp, fechaLegible, fechaLocal, nombreCuota } from './utiles'
+import { NOMBRE_FORMA, Plata, cierreDeFondo, clp, fechaLegible, fechaLocal, nombreCuota } from './utiles'
 import ConfirmarGestion, { useConfirmacion } from './ConfirmarGestion'
 import { ListaPagos, usePagos } from './HistorialPagos'
 import { Link } from 'react-router-dom'
@@ -16,8 +16,10 @@ import type { Modalidad, ResultadoHonorarios } from '../api/tipos'
 
 // Pestaña "Acuerdo y pagos" de la ficha: el acuerdo con sus cuotas y los
 // pagos recibidos (con su desglose y la anulación). Los pagos se registran
-// por UN solo camino, el de "Registrar gestión" (deja la gestión del pago):
-// "Pagar" en una cuota lleva allá con esa cuota elegida.
+// con el formulario de "Registrar gestión" (deja la gestión del pago):
+// "Pagar" en una cuota lleva allá con esa cuota elegida. "Ya pagada" (cuotas
+// vencidas, típicamente de un acuerdo antiguo) abre ese mismo formulario aquí
+// mismo, con la fecha de vencimiento y el monto de la cuota: solo se confirma.
 // El backend aplica la cascada: saldo, estado de cuota, acuerdo y cobranza.
 
 const FORMAS_PAGO = [
@@ -54,6 +56,9 @@ export default function Finanzas({ cobranza, alPedirAcuerdo, alPagar }: {
   const cobranzaId = cobranza.id
   const { pedir, modal } = useConfirmacion()
   const motivoBaja = useRef<HTMLInputElement>(null)
+  // Cuota que se está marcando como ya pagada (formulario en un cuadro, sin salir de aquí).
+  const [marcando, setMarcando] = useState<Cuota | null>(null)
+  const hoy = fechaLocal()
 
   const { data: acuerdos } = useQuery({
     queryKey: ['acuerdos', cobranzaId],
@@ -186,7 +191,13 @@ export default function Finanzas({ cobranza, alPedirAcuerdo, alPagar }: {
                           {NOMBRE_CUOTA[c.estado]}
                         </span>
                       </td>
-                      <td className="der">
+                      <td className="der acciones-cuota">
+                        {c.estado !== 'pagada' && acuerdoDetalle.estado === 'vigente' && c.fecha_vencimiento < hoy && (
+                          <button className="btn btn-chico btn-secundario" onClick={() => setMarcando(c)}
+                            title="Registra el pago de esta cuota con su fecha de vencimiento (puedes cambiarla)">
+                            Ya pagada
+                          </button>
+                        )}
                         {c.estado !== 'pagada' && acuerdoDetalle.estado === 'vigente' && alPagar && (
                           <button className="btn btn-chico btn-secundario" onClick={() => alPagar(c.id)}>
                             Pagar
@@ -198,6 +209,16 @@ export default function Finanzas({ cobranza, alPedirAcuerdo, alPagar }: {
                 </tbody>
               </table>
             </div>
+            {acuerdoDetalle.estado === 'vigente'
+              && acuerdoDetalle.cuotas.some((c) => c.estado !== 'pagada' && c.fecha_vencimiento < hoy) && (
+              <p className="nota">
+                ¿Acuerdo antiguo o pagos que no se registraron? Usa "Ya pagada" en cada cuota que el deudor
+                ya pagó: queda el pago con su fecha y descuenta el saldo, como cualquier pago.
+              </p>
+            )}
+            {acuerdoDetalle.estado === 'cumplido' && acuerdoDetalle.cuotas.some((c) => c.estado !== 'pagada') && (
+              <p className="nota">Cumplido por adelantado: el deudor pagó el total antes de terminar las cuotas.</p>
+            )}
             {acuerdos && acuerdos.length > 1 && (
               <p className="nota">
                 Acuerdos anteriores: {acuerdos.filter((a) => a.id !== acuerdoDetalle.id)
@@ -232,6 +253,21 @@ export default function Finanzas({ cobranza, alPedirAcuerdo, alPagar }: {
         </p>
       </section>
       {modal}
+      {marcando && acuerdoDetalle && (
+        <div className="modal-fondo" {...cierreDeFondo(() => setMarcando(null))}>
+          <div className="modal modal-ancho" role="dialog" aria-modal="true" aria-label="Marcar cuota como pagada"
+            onClick={(e) => e.stopPropagation()}>
+            <p className="suave">
+              {nombreCuota(marcando.numero_cuota, acuerdoDetalle.numero_cuotas, 'Cuota ')} · vencía el{' '}
+              {fechaLegible(marcando.fecha_vencimiento)}. Revisa la fecha y los montos y confirma.
+            </p>
+            <FormPago cobranzaId={cobranzaId} cuota={marcando} saldo={cobranza.monto_actual} modalidad={cobranza.tipo}
+              fechaInicial={marcando.fecha_vencimiento}
+              alTerminar={() => { setMarcando(null); refrescarTodo() }}
+              alCancelar={() => setMarcando(null)} />
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -276,12 +312,21 @@ export interface PagoRegistrado {
   cuota: number | null
 }
 
-export function FormPago({ cobranzaId, cuota, saldo, modalidad = 'extrajudicial', alTerminar, alCancelar }: {
+export function FormPago({
+  cobranzaId, cuota, saldo, modalidad = 'extrajudicial', total: pagaTodo = false, acuerdoVigente = false,
+  fechaInicial, alTerminar, alCancelar,
+}: {
   cobranzaId: string
   cuota: Cuota | null
   /** Saldo capital de la cobranza: el capital del pago no puede superarlo. */
   saldo?: string | number
   modalidad?: Modalidad
+  /** "Pagó el total": deja listo el saldo capital + honorarios y abre la confirmación. */
+  total?: boolean
+  /** Hay un acuerdo vigente (pagar el total lo deja cumplido). */
+  acuerdoVigente?: boolean
+  /** Fecha del pago con la que parte (ej. el vencimiento de una cuota ya pagada). */
+  fechaInicial?: string
   alTerminar: (pago: PagoRegistrado) => void
   alCancelar: () => void
 }) {
@@ -292,7 +337,7 @@ export function FormPago({ cobranzaId, cuota, saldo, modalidad = 'extrajudicial'
   const desgloseGuardado = cuota != null && cuota.capital != null && Number(cuota.monto_pagado) === 0
 
   const [total, setTotal] = useState(cuota ? String(Math.round(saldoCuota)) : '')
-  const [fecha, setFecha] = useState(fechaLocal())
+  const [fecha, setFecha] = useState(fechaInicial && fechaInicial < fechaLocal() ? fechaInicial : fechaLocal())
   const [forma, setForma] = useState('transferencia')
   const [comprobante, setComprobante] = useState('')
   const [comentario, setComentario] = useState('')
@@ -309,7 +354,9 @@ export function FormPago({ cobranzaId, cuota, saldo, modalidad = 'extrajudicial'
   const [origen, setOrigen] = useState(desgloseGuardado ? 'Desglose de la cuota según el acuerdo.' : '')
   const [confirmando, setConfirmando] = useState(false)
   const [error, setError] = useState('')
-  const { data: uf } = useUF(fecha < fechaLocal() ? fecha : undefined)
+  const [esTotal, setEsTotal] = useState(false)
+  const [calculandoTotal, setCalculandoTotal] = useState(false)
+  const { data: uf, isError: sinUF } = useUF(fecha < fechaLocal() ? fecha : undefined)
 
   // Automático: lo recibido se separa en capital + honorarios (salvo que la
   // cuota ya traiga su desglose y el total sea el de la cuota).
@@ -416,6 +463,48 @@ export function FormPago({ cobranzaId, cuota, saldo, modalidad = 'extrajudicial'
     setEditando(!editando)
   }
 
+  // "Pagó el total": capital = todo el saldo y los honorarios de ese capital
+  // (3-6-9 con la UF del día del pago, o el % judicial). Queda a mano para
+  // ajustarlo y se abre la confirmación con los montos.
+  async function pagarTotal() {
+    const cap = Math.round(Number(saldo) || 0)
+    if (!(cap > 0)) return
+    setError('')
+    setCalculandoTotal(true)
+    let hon = 0
+    let nota = 'Pagó el total: el saldo capital completo. Si incluye honorarios, interés o comisión, agrégalos aquí.'
+    try {
+      if (conCalculadora && (judicial || uf)) {
+        const { data } = await api.post<ResultadoHonorarios>('/calculadora/honorarios', {
+          capital: cap, modalidad, uf: judicial ? null : uf!.valor, cobranza_id: cobranzaId,
+          pct_judicial: judicial && pct !== '' ? pct : null,
+        })
+        hon = Math.round(Number(data.total_honorarios))
+        if (judicial && data.pct_judicial != null) setPct(String(Number(data.pct_judicial)))
+        nota = `Pagó el total: saldo capital completo y honorarios ${judicial ? 'judiciales' : '3-6-9'} de ese capital. Ajusta si corresponde.`
+      }
+    } catch {
+      nota = 'Pagó el total: no se pudieron calcular los honorarios; agrégalos aquí si corresponde.'
+    }
+    setEditando(true)
+    setHonorariosAMano(true)
+    setCapital(String(cap)); setHonorarios(String(hon)); setInteres('0'); setGastos('0'); setComision('0')
+    setOrigen(nota)
+    setEsTotal(true)
+    setCalculandoTotal(false)
+    setConfirmando(true)
+  }
+
+  // Abierto como "Pagó el total": se arma solo apenas está la UF (o si no se pudo traer).
+  const totalHecho = useRef(false)
+  useEffect(() => {
+    if (!pagaTodo || totalHecho.current) return
+    if (conCalculadora && !judicial && !uf && !sinUF) return
+    totalHecho.current = true
+    void pagarTotal()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pagaTodo, uf, sinUF])
+
   const pagar = useMutation({
     mutationFn: async () => {
       await api.post('/pagos/', {
@@ -468,12 +557,24 @@ export function FormPago({ cobranzaId, cuota, saldo, modalidad = 'extrajudicial'
       + (conceptos.length ? ` Desglose: ${conceptos.join(' · ')}.` : '')
       + (restante != null ? ` Saldo capital restante: ${clp(restante)}.` : ''),
     comentario.trim(),
-    restante === 0 ? 'Además: CUENTA SALDADA. La cobranza queda en estado pagada.' : '',
+    restante === 0
+      ? `Además: CUENTA SALDADA. La cobranza queda en estado pagada.${!cuota && acuerdoVigente
+        ? ' El acuerdo de pago queda cumplido (pagó el total por adelantado).' : ''}`
+      : '',
   ].filter(Boolean).join('\n')
 
   return (
     <form className="form-finanzas form-pago" onSubmit={alEnviar}>
-      <h3>{!cuota ? 'Abono' : cuota.numero_cuota === 0 ? 'Pago del pie' : `Pago de la cuota ${cuota.numero_cuota}`}</h3>
+      <div className="form-pago-cabecera">
+        <h3>{esTotal || pagaTodo ? 'Pagó el total' : !cuota ? 'Abono'
+          : cuota.numero_cuota === 0 ? 'Pago del pie' : `Pago de la cuota ${cuota.numero_cuota}`}</h3>
+        {!cuota && Number(saldo) > 0 && (
+          <button type="button" className="btn btn-chico btn-primario" onClick={() => void pagarTotal()}
+            disabled={calculandoTotal} title="Deja listo el saldo capital completo más sus honorarios: solo confirmas los montos">
+            {calculandoTotal ? 'Calculando…' : `Pagó el total (${clp(Number(saldo))} + honorarios)`}
+          </button>
+        )}
+      </div>
       <div className="fila">
         <label className="campo-destacado">
           Monto recibido *
@@ -589,7 +690,14 @@ export function FormPago({ cobranzaId, cuota, saldo, modalidad = 'extrajudicial'
 
       {confirmando && (
         <ConfirmarGestion
-          titulo={`Registrar ${cuota ? 'pago' : 'abono'} de ${clp(monto)}`}
+          titulo={esTotal ? `Pagó el total: ${clp(monto)}` : `Registrar ${cuota ? 'pago' : 'abono'} de ${clp(monto)}`}
+          detalle={esTotal ? (
+            <p className="suave">
+              Capital <strong>{clp(Number(capital) || 0)}</strong>
+              {Number(honorarios) > 0 && <> + honorarios <strong>{clp(Number(honorarios))}</strong></>}
+              {' '}· fecha {fechaLegible(fecha)}. Si algo no calza, vuelve y ajusta el desglose.
+            </p>
+          ) : undefined}
           gestion={textoGestion}
           confirmar={`Sí, registrar ${cuota ? 'pago' : 'abono'}`}
           pendiente={pagar.isPending}

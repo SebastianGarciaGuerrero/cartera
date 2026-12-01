@@ -14,6 +14,9 @@ bloqueos. Todo queda dentro de su organización (app/tenancy.py).
   POST /api/usuarios/{id}/invitar       → reenviar invitación / enlace para elegir clave
   POST /api/usuarios/{id}/desbloquear   → quitar bloqueo por intentos fallidos
   POST /api/usuarios/{id}/reiniciar-2fa → quitar el 2FA (perdió el teléfono)
+  GET  /api/usuarios/{id}/transferencia?destino_id=... → cuánto se pasaría a otra cuenta
+  POST /api/usuarios/{id}/transferir    → pasar sus gestiones (no masivas), acuerdos, pagos
+                                          y recordatorios a otra cuenta
 
 No hay DELETE: un usuario se desactiva (activo=False), se le cierran todas
 las sesiones y su historial (gestiones, pagos que registró) queda intacto.
@@ -39,6 +42,7 @@ from app.models.usuario import Usuario
 from app.security import hashear_password, require_admin, validar_password
 from app.sesiones import hash_token, nuevo_token, registrar_evento, revocar_todas
 from app.tenancy import sesion_sistema
+from app import transferencia
 from app.schemas.usuario import UsuarioCreate, UsuarioUpdate, UsuarioResponse, PasswordReset
 
 
@@ -267,3 +271,43 @@ def reiniciar_2fa(usuario_id: UUID, request: Request, db: Session = Depends(get_
                          usuario_id=usuario.id, organizacion_id=usuario.organizacion_id)
         sdb.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ------------------------------------------------------------ transferir su trabajo
+
+class Transferencia(BaseModel):
+    destino_id: UUID
+
+
+def _origen_y_destino(db: Session, usuario_id: UUID, destino_id: UUID) -> tuple[Usuario, Usuario]:
+    origen, destino = _obtener(db, usuario_id), _obtener(db, destino_id)
+    if origen.id == destino.id:
+        raise HTTPException(status_code=422, detail="Elige otra cuenta: es la misma.")
+    if not destino.activo or destino.rol_nombre == "mandante":
+        raise HTTPException(status_code=422, detail="La cuenta que recibe debe ser del equipo y estar activa.")
+    return origen, destino
+
+
+@router.get("/{usuario_id}/transferencia")
+def ver_transferencia(usuario_id: UUID, destino_id: UUID, request: Request, db: Session = Depends(get_db)):
+    """Cuánto se pasaría de una cuenta a otra (antes de confirmar)."""
+    origen, _ = _origen_y_destino(db, usuario_id, destino_id)
+    with sesion_sistema() as sdb:
+        return transferencia.conteos(sdb, request.state.organizacion.id, origen.id)
+
+
+@router.post("/{usuario_id}/transferir")
+def transferir_trabajo(usuario_id: UUID, datos: Transferencia, request: Request,
+                       db: Session = Depends(get_db), admin: Usuario = Depends(require_admin)):
+    """
+    Pasa a otra cuenta las gestiones (salvo las masivas), acuerdos, pagos y
+    recordatorios de esta (ej. lo que alguien hizo con la cuenta del admin
+    antes de tener la suya). No cambia fechas, textos ni montos.
+    """
+    origen, destino = _origen_y_destino(db, usuario_id, datos.destino_id)
+    org_id = request.state.organizacion.id
+    with sesion_sistema() as sdb:
+        pasados = transferencia.transferir(sdb, org_id, origen.id, destino.id, admin.id,
+                                           request.client.host if request.client else None)
+        sdb.commit()
+    return {"origen": origen.nombre, "destino": destino.nombre, "transferido": pasados}

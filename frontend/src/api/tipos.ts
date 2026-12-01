@@ -119,6 +119,8 @@ export interface Contacto {
 }
 
 export interface DeudorBusqueda extends Deudor {
+  /** Dónde coincidió la búsqueda si no se ve a simple vista (ej. "Celular: +56 9 1234 5678"). */
+  coincide?: string | null
   total_cobranzas: number
   cobranzas_abiertas: number
   saldo_abierto: number
@@ -144,6 +146,8 @@ export type EtapaCobranza = 'ingreso' | 'extrajudicial' | 'para_demanda' | 'judi
 
 export interface Cobranza {
   id: string
+  /** En las búsquedas: dónde coincidió, si no se ve a simple vista (teléfono, dirección, paciente…). */
+  coincide?: string | null
   /** Etapa que informa el cliente en su planilla (ej. "Judicial", "Pre-judicial"). */
   etapa_cobranza?: string | null
   numero: number
@@ -211,6 +215,23 @@ export interface Gestion {
   descripcion: string
   fecha_gestion: string
   fecha_proximo_contacto: string | null
+  /** Veces que se editó ("editado", como en WhatsApp) y la última edición. */
+  ediciones?: number
+  editada_at?: string | null
+  editada_por_nombre?: string | null
+}
+
+/** Una versión de una gestión: la original (0), cada edición y la actual. */
+export interface GestionVersion {
+  version: number
+  actual: boolean
+  fecha_gestion: string
+  tipo_id: number | null
+  tipo_nombre: string | null
+  descripcion: string
+  fecha_proximo_contacto: string | null
+  escrita_por: string | null
+  escrita_at: string | null
 }
 
 export type EstadoAcuerdo = 'vigente' | 'cumplido' | 'incumplido' | 'renegociado'

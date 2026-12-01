@@ -144,3 +144,5 @@ class DeudorBusqueda(DeudorResponse):
     saldo_abierto: float = 0
     reincidente: bool = False
     cobranzas_cerradas: int = 0
+    # Dónde coincidió la búsqueda, si no es a simple vista (ej. "Celular: +56 9 1234 5678").
+    coincide: Optional[str] = None

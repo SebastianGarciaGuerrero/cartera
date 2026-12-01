@@ -29,10 +29,12 @@ from app.database import get_db
 from app.indicadores import hoy_chile, obtener_uf
 from app.models.acuerdo import AcuerdoPago, Cuota
 from app.models.cobranza import Cobranza
-from app.models.gestion import Gestion, tipo_de_sistema
 from app.models.usuario import Usuario
 from app.planes import requiere_funcion
-from app.operaciones import cuota_pie, validar_sin_acuerdo_vigente
+from app.operaciones import (
+    cuota_pie, gestion_automatica, momento_del_acuerdo, nota_acuerdo_antiguo, validar_fecha_acuerdo,
+    validar_sin_acuerdo_vigente,
+)
 from app.schemas.acuerdo import AcuerdoDetalle
 from app.security import get_current_user, usuario_autorizado
 
@@ -258,6 +260,8 @@ class AcuerdoCrear(AcuerdoEntrada):
     cobranza_id: UUID
     fecha_primera_cuota: date  # obligatoria para crear
     observaciones: Optional[str] = Field(None, max_length=2000)
+    # Acuerdo antiguo: el día en que se hizo (hoy si no se indica).
+    fecha_acuerdo: Optional[date] = None
 
 
 @router.post("/api/calculadora/acuerdo/crear", response_model=AcuerdoDetalle,
@@ -276,6 +280,7 @@ def crear_acuerdo_asistido(
     if cobranza is None:
         raise HTTPException(status_code=404, detail="Cobranza no encontrada")
     validar_sin_acuerdo_vigente(db, cobranza.id)
+    validar_fecha_acuerdo(datos.fecha_acuerdo)
 
     plan = _plan(datos, request, db)
     texto = calculos.texto_acuerdo(plan, datos.fecha_pie, datos.dia_siguientes)
@@ -284,6 +289,7 @@ def crear_acuerdo_asistido(
     acuerdo = AcuerdoPago(
         cobranza_id=cobranza.id,
         usuario_id=usuario.id,
+        **({"fecha_acuerdo": datos.fecha_acuerdo} if datos.fecha_acuerdo else {}),
         pie=plan.abono_inicial,
         monto_total_acordado=plan.gran_total,
         numero_cuotas=plan.numero_cuotas,
@@ -307,7 +313,7 @@ def crear_acuerdo_asistido(
     if plan.abono_inicial > 0:
         # El pie como cuota 0, con su fecha: sale en la agenda y se paga con su desglose.
         acuerdo.cuotas.insert(0, cuota_pie(
-            plan.abono_inicial, datos.fecha_pie or hoy_chile(), capital=plan.capital_pie,
+            plan.abono_inicial, datos.fecha_pie or datos.fecha_acuerdo or hoy_chile(), capital=plan.capital_pie,
             honorarios=plan.honorarios_pie, intereses=0, gastos_judiciales=0, comision=0))
     db.add(acuerdo)
     cobranza.estado = "acuerdo_pago"
@@ -315,9 +321,9 @@ def crear_acuerdo_asistido(
     detalle = f"{nombre}: {texto}"
     if plan.modalidad == "extrajudicial" and plan.uf:
         detalle += f" Calculado con UF {plan.uf} y tasa {plan.tasa_mensual} % mensual."
-    tipo = tipo_de_sistema(db, "acuerdo")
-    db.add(Gestion(cobranza_id=cobranza.id, usuario_id=usuario.id,
-                   tipo_id=tipo.id if tipo else None, descripcion=detalle))
+    detalle += nota_acuerdo_antiguo(datos.fecha_acuerdo)
+    gestion_automatica(db, cobranza.id, usuario.id, "acuerdo", detalle,
+                       fecha_gestion=momento_del_acuerdo(datos.fecha_acuerdo))
     db.commit()
     db.refresh(acuerdo)
     return acuerdo

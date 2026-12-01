@@ -1,8 +1,8 @@
 """
 Schemas Pydantic para gestiones y tipos de gestión.
 
-OJO: las gestiones son INMUTABLES. Por eso NO existe GestionUpdate ni
-endpoint PUT/DELETE. Solo se listan, se obtienen y se crean.
+Las gestiones no se borran. Se editan con GestionEdicion (fecha, tipo, texto
+y próximo contacto) y cada versión anterior queda en GestionVersionResponse.
 """
 
 from uuid import UUID
@@ -54,6 +54,10 @@ class GestionResponse(GestionBase):
     es_masivo: bool = False  # True si vino de una carga masiva de gestiones
     fecha_gestion: datetime
     created_at: datetime
+    # Ediciones ("editado", como en WhatsApp): cuántas y la última.
+    ediciones: int = 0
+    editada_at: Optional[datetime] = None
+    editada_por_nombre: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -61,6 +65,30 @@ class GestionResponse(GestionBase):
 class GestionDetalle(GestionResponse):
     """Gestión con el tipo anidado (nombre legible del tipo)."""
     tipo: Optional[TipoGestionResponse] = None
+
+
+class GestionEdicion(BaseModel):
+    """
+    Lo que se puede corregir de una gestión (PUT /api/gestiones/{id}); solo
+    lo que se envía cambia. La versión anterior queda guardada.
+    """
+    fecha_gestion: Optional[datetime] = None
+    tipo_id: Optional[int] = None
+    descripcion: Optional[str] = Field(None, min_length=1, max_length=5000)
+    fecha_proximo_contacto: Optional[date] = None
+
+
+class GestionVersionResponse(BaseModel):
+    """Una versión de la gestión: la original (0), las editadas y la actual."""
+    version: int
+    actual: bool = False
+    fecha_gestion: datetime
+    tipo_id: Optional[int] = None
+    tipo_nombre: Optional[str] = None
+    descripcion: str
+    fecha_proximo_contacto: Optional[date] = None
+    escrita_por: Optional[str] = None   # quién escribió esta versión
+    escrita_at: Optional[datetime] = None
 
 
 # ------------------------------------------------------------ gestión en un paso
@@ -72,6 +100,9 @@ class PromesaEntrada(BaseModel):
 
 class TerminosAcuerdo(BaseModel):
     """Los términos de un acuerdo, sin la cobranza (va en la gestión)."""
+    # Acuerdo antiguo: el día en que se hizo (hoy si no se indica). Sus cuotas
+    # quedan impagas y las ya pagadas se marcan después en Acuerdo y pagos.
+    fecha_acuerdo: Optional[date] = None
     monto_total_acordado: Decimal = Field(..., gt=0, max_digits=15, decimal_places=2)
     pie: Decimal = Field(Decimal("0"), ge=0, max_digits=15, decimal_places=2)
     fecha_pie: Optional[date] = None  # el pie sale en la agenda ese día
