@@ -1,5 +1,5 @@
 """
-Endpoints HTTP para gestiones (el historial de acciones, INMUTABLE).
+Endpoints HTTP para gestiones (el historial de acciones).
 
 Endpoints:
   GET  /api/gestiones/tipos      → catálogo de tipos de gestión (para selects)
@@ -7,15 +7,19 @@ Endpoints:
   GET  /api/gestiones/{id}       → obtener una, con su tipo anidado
   POST /api/gestiones            → registrar una gestión nueva
   POST /api/gestiones/completa   → gestión en un paso: con promesa o acuerdo incluidos
+  PUT  /api/gestiones/{id}       → editar fecha, tipo, texto o próximo contacto
+  GET  /api/gestiones/{id}/versiones → la original y cada versión editada
 
-*** NO hay PUT ni DELETE: las gestiones son inmutables. ***
-Si una gestión quedó mal, se registra una gestión correctiva nueva.
+*** NO hay DELETE. *** Editar no borra nada: la base guarda la versión
+anterior (gestiones_versiones) y la gestión queda marcada como editada.
+Cada uno edita las suyas; las de otros y las que deja el sistema (acuerdo,
+pago...), quien tiene el permiso 'gestiones_editar' (el admin siempre).
 """
 
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 from typing import List, Literal, Optional
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, Request, status, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -23,17 +27,20 @@ from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
 from app.security import get_current_user, require_admin, usuario_autorizado
-from app.models.gestion import Gestion, TipoGestion
+from app.models.gestion import TIPOS_DE_SISTEMA, Gestion, GestionVersion, TipoGestion
 from app.models.cobranza import Cobranza
 from app.models.usuario import Usuario
-from app.indicadores import hoy_chile
+from app.indicadores import ZONA_CHILE, hoy_chile
+from app.permisos import tiene_permiso
 from app.operaciones import clp, con_nota, crear_acuerdo, gestion_automatica
 from app.schemas.acuerdo import AcuerdoCreate
 from app.schemas.gestion import (
     GestionCompleta,
     GestionCreate,
+    GestionEdicion,
     GestionResponse,
     GestionDetalle,
+    GestionVersionResponse,
     TipoGestionResponse,
 )
 
@@ -258,3 +265,114 @@ def registrar_gestion_completa(
     db.commit()
     db.refresh(gestion)
     return gestion
+
+
+# ------------------------------------------------------------ editar
+
+# Un margen por la diferencia de reloj entre el navegador y el servidor.
+TOLERANCIA_FUTURO = timedelta(minutes=5)
+
+
+def _de_sistema(tipo: Optional[TipoGestion]) -> bool:
+    return tipo is not None and tipo.codigo in TIPOS_DE_SISTEMA
+
+
+def _fijo(tipo: Optional[TipoGestion]) -> bool:
+    """Tipos que pone el sistema (incluida la promesa): no se cambian ni se eligen al editar."""
+    return _de_sistema(tipo) or (tipo is not None and tipo.codigo == "promesa_pago")
+
+
+def puede_editar(request: Request, usuario: Usuario, gestion: Gestion) -> bool:
+    """Las propias (salvo las que deja el sistema), o todas con el permiso."""
+    if tiene_permiso(request, usuario, "gestiones_editar"):
+        return True
+    return gestion.usuario_id == usuario.id and not _de_sistema(gestion.tipo)
+
+
+@router.put("/{gestion_id}", response_model=GestionResponse)
+def editar_gestion(
+    gestion_id: UUID,
+    datos: GestionEdicion,
+    request: Request,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_current_user),
+):
+    """
+    Corrige la fecha, el tipo, el texto o el próximo contacto de una gestión.
+    La versión anterior queda guardada (la guarda la base, no se puede
+    saltar) y la gestión se ve como "editada". Quién la registró no cambia.
+    """
+    gestion = db.get(Gestion, gestion_id)
+    if gestion is None:
+        raise HTTPException(status_code=404, detail="Gestión no encontrada")
+    if not puede_editar(request, usuario, gestion):
+        detalle = ("Las gestiones que deja el sistema (acuerdo, pago, cambios…) solo las corrige la administración."
+                   if gestion.usuario_id == usuario.id
+                   else "Solo puedes editar tus propias gestiones. Pídeselo a la administración.")
+        raise HTTPException(status_code=403, detail=detalle)
+
+    cambios = datos.model_dump(exclude_unset=True)
+    if any(cambios.get(c, "") is None for c in ("descripcion", "fecha_gestion")):
+        raise HTTPException(status_code=422, detail="La fecha y el texto de la gestión no pueden quedar vacíos.")
+    if "descripcion" in cambios:
+        cambios["descripcion"] = cambios["descripcion"].strip()
+        if not cambios["descripcion"]:
+            raise HTTPException(status_code=422, detail="Escribe qué pasó en la gestión.")
+    if "fecha_gestion" in cambios:
+        fecha = cambios["fecha_gestion"]
+        if fecha.tzinfo is None:  # la hora que se ve en pantalla es la de Chile
+            fecha = fecha.replace(tzinfo=ZONA_CHILE)
+        if fecha > datetime.now(timezone.utc) + TOLERANCIA_FUTURO:
+            raise HTTPException(status_code=422, detail="La fecha de la gestión no puede ser futura.")
+        cambios["fecha_gestion"] = fecha
+    if "tipo_id" in cambios and cambios["tipo_id"] != gestion.tipo_id:
+        nuevo = None
+        if cambios["tipo_id"] is not None:
+            nuevo = db.get(TipoGestion, cambios["tipo_id"])
+            if nuevo is None:
+                raise HTTPException(status_code=404, detail="El tipo de gestión no existe")
+        if _fijo(gestion.tipo):
+            raise HTTPException(status_code=422, detail="El tipo de esta gestión lo puso el sistema y no se cambia.")
+        if _fijo(nuevo):
+            raise HTTPException(status_code=422, detail="Ese tipo lo pone el sistema solo; elige otro.")
+
+    # Solo lo que de verdad cambia (sin cambios, no hay versión nueva).
+    cambios = {k: v for k, v in cambios.items() if getattr(gestion, k) != v}
+    if not cambios:
+        return gestion
+
+    for campo, valor in cambios.items():
+        setattr(gestion, campo, valor)
+    gestion.editada_por = usuario.id
+    gestion.ediciones = (gestion.ediciones or 0) + 1
+    db.commit()
+    db.refresh(gestion)
+    return gestion
+
+
+@router.get("/{gestion_id}/versiones", response_model=List[GestionVersionResponse])
+def versiones_gestion(gestion_id: UUID, db: Session = Depends(get_db)):
+    """La original y cada versión editada, de la más antigua a la actual."""
+    gestion = db.get(Gestion, gestion_id)
+    if gestion is None:
+        raise HTTPException(status_code=404, detail="Gestión no encontrada")
+    anteriores = (db.query(GestionVersion).filter(GestionVersion.gestion_id == gestion.id)
+                  .order_by(GestionVersion.version).all())
+    resultado = [
+        GestionVersionResponse(
+            version=v.version, fecha_gestion=v.fecha_gestion, tipo_id=v.tipo_id,
+            tipo_nombre=v.tipo.nombre if v.tipo else None, descripcion=v.descripcion,
+            fecha_proximo_contacto=v.fecha_proximo_contacto,
+            escrita_por=(v.editor.nombre if v.editor else None) if v.version else gestion.usuario_nombre,
+            escrita_at=v.editada_at if v.version else gestion.created_at,
+        )
+        for v in anteriores
+    ]
+    resultado.append(GestionVersionResponse(
+        version=gestion.ediciones, actual=True, fecha_gestion=gestion.fecha_gestion, tipo_id=gestion.tipo_id,
+        tipo_nombre=gestion.tipo.nombre if gestion.tipo else None, descripcion=gestion.descripcion,
+        fecha_proximo_contacto=gestion.fecha_proximo_contacto,
+        escrita_por=gestion.editada_por_nombre if gestion.ediciones else gestion.usuario_nombre,
+        escrita_at=gestion.editada_at if gestion.ediciones else gestion.created_at,
+    ))
+    return resultado

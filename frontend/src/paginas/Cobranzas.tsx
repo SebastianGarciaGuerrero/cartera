@@ -162,7 +162,7 @@ export default function Cobranzas() {
       <div className="filtros">
         <input
           className="buscador"
-          placeholder="Buscar por N° de cobranza, ID cliente, RUT o nombre del deudor…"
+          placeholder="Buscar por N° de cobranza, ID cliente, RUT, nombre o cualquier dato del deudor (teléfono, correo, dirección…)"
           value={busqueda}
           onChange={(e) => cambiarFiltro(setBusqueda)(e.target.value)}
         />
@@ -255,6 +255,7 @@ export default function Cobranzas() {
                   <td>
                     <Link to={`/cobranzas/${c.id}`} className="enlace-fila">{c.deudor_nombre}</Link>
                     <div className="mono suave">{c.deudor_rut}{c.id_externo ? ` · ${etiqueta('id_externo', 'ID')} ${c.id_externo}` : ''}</div>
+                    {c.coincide && <div className="coincide">Coincide en {c.coincide}</div>}
                   </td>
                   <td>
                     {c.cliente_nombre}

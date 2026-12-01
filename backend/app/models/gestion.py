@@ -1,11 +1,13 @@
 """
-Modelos SQLAlchemy para 'tipos_gestion' (catálogo) y 'gestiones' (historial).
+Modelos SQLAlchemy para 'tipos_gestion' (catálogo), 'gestiones' (historial)
+y 'gestiones_versiones' (lo que tenía una gestión antes de cada edición).
 
-*** Las gestiones son el CORAZÓN del sistema y son INMUTABLES ***
-  - No tienen updated_at.
-  - No hay endpoint PUT ni DELETE.
-  - Un error se corrige agregando una gestión correctiva nueva, nunca editando.
-  - Esto protege la integridad del historial legal.
+*** Las gestiones son el CORAZÓN del sistema: NADA de ellas se pierde ***
+  - No se borran nunca (la base lo impide).
+  - Se pueden editar fecha, tipo, texto y próximo contacto (PUT
+    /api/gestiones/{id}); la base guarda la versión anterior en
+    'gestiones_versiones' antes de aceptar el cambio (migración 0017).
+  - Quién la registró, su cobranza y si fue masiva no cambian nunca.
 """
 
 from sqlalchemy import (
@@ -49,7 +51,8 @@ class TipoGestion(TenantGlobalMixin, Base):
 class Gestion(TenantMixin, Base):
     """
     Cada acción realizada con el deudor sobre una cobranza concreta.
-    INMUTABLE por diseño: sin updated_at.
+    Editable solo en fecha, tipo, texto y próximo contacto, siempre dejando
+    la versión anterior en 'gestiones_versiones' (lo hace un trigger).
     """
 
     __tablename__ = "gestiones"
@@ -76,11 +79,15 @@ class Gestion(TenantMixin, Base):
     # distinguirlas de las registradas una a una. Se muestra como "(masivo)".
     es_masivo = Column(Boolean, nullable=False, server_default=text("false"))
     created_at = Column(TIMESTAMP(timezone=True), server_default=text("NOW()"))
-    # SIN updated_at → INMUTABLE
+    # Ediciones: cuántas hubo y la última (quién y cuándo; editada_at lo pone la base).
+    ediciones = Column(Integer, nullable=False, server_default=text("0"))
+    editada_at = Column(TIMESTAMP(timezone=True))
+    editada_por = Column(UUID(as_uuid=True), ForeignKey("usuarios.id"))
 
     # Relaciones de navegación.
     tipo = relationship("TipoGestion")
-    usuario = relationship("Usuario")
+    usuario = relationship("Usuario", foreign_keys=[usuario_id])
+    editor = relationship("Usuario", foreign_keys=[editada_por])
     # cobranza.gestiones devuelve el historial completo de esa cobranza.
     cobranza = relationship("Cobranza", backref="gestiones")
 
@@ -89,8 +96,45 @@ class Gestion(TenantMixin, Base):
         """Nombre de quien registró la gestión (para mostrar en el historial)."""
         return self.usuario.nombre if self.usuario else None
 
+    @property
+    def editada_por_nombre(self):
+        return self.editor.nombre if self.editor else None
+
     def __repr__(self):
         return f"<Gestion(cobranza_id={self.cobranza_id}, fecha={self.fecha_gestion})>"
+
+
+class GestionVersion(TenantMixin, Base):
+    """
+    Una versión reemplazada de una gestión (la 0 es la original). La escribe
+    la base al editar la gestión; nadie la modifica ni la borra.
+    """
+
+    __tablename__ = "gestiones_versiones"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    gestion_id = Column(UUID(as_uuid=True), ForeignKey("gestiones.id"), nullable=False)
+    version = Column(Integer, nullable=False)
+    fecha_gestion = Column(TIMESTAMP(timezone=True), nullable=False)
+    tipo_id = Column(Integer, ForeignKey("tipos_gestion.id"))
+    descripcion = Column(Text, nullable=False)
+    fecha_proximo_contacto = Column(Date)
+    editada_por = Column(UUID(as_uuid=True), ForeignKey("usuarios.id"))
+    editada_at = Column(TIMESTAMP(timezone=True))
+    reemplazada_por = Column(UUID(as_uuid=True), ForeignKey("usuarios.id"), nullable=False)
+    reemplazada_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=text("NOW()"))
+
+    tipo = relationship("TipoGestion")
+    editor = relationship("Usuario", foreign_keys=[editada_por])
+
+
+# Tipos que deja el sistema solo al hacer algo (acuerdo, pago, demanda, un
+# cambio de datos...): no se eligen a mano ni se cambian al editar, y solo
+# quien tiene el permiso 'gestiones_editar' corrige su texto o su fecha.
+TIPOS_DE_SISTEMA = {
+    "automatica", "ingreso", "acuerdo", "abono", "pagado", "demanda", "gasto", "tramite", "embargo",
+    "etapa", "cambio_datos", "pago_anulado", "eliminada_cartera", "acuerdo_baja",
+}
 
 
 def tipo_de_sistema(db, codigo: str):

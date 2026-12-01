@@ -158,6 +158,9 @@ export default function CobranzaDetalle() {
             )}
             principal={<button className="btn btn-chico btn-primario" onClick={() => abrirFormulario('pago')}>Registrar pago</button>}
             extras={[
+              ...(Number(cob.monto_actual) > 0
+                ? [{ texto: 'Pagó el total', detalle: 'saldo + honorarios, solo confirmas', al: () => abrirFormulario('pago', 'total') }]
+                : []),
               { texto: 'Historial de pagos', al: () => irA('pagos') },
               { texto: 'Informe de gestiones (Word)', al: () => descargarArchivo(`/documentos/informe-gestiones/${cob.id}`) },
               { texto: 'Estado de cuenta (Word)', al: () => descargarArchivo(`/documentos/estado-cuenta/${cob.id}`) },
@@ -178,7 +181,7 @@ export default function CobranzaDetalle() {
         <div className="ficha-gestiones">
           <section className="tarjeta">
             <RegistrarGestion cobranza={cob} resultado={resultado} setResultado={setResultado}
-              cuota={cuota} setCuota={setCuota} />
+              cuota={cuota} setCuota={setCuota} alAcuerdoAntiguo={() => irA('pagos')} />
             <div className="separado">
               <NuevoRecordatorio cobranzaId={cob.id} fecha={fechaLocal()} />
             </div>

@@ -433,6 +433,7 @@ const PERMISOS: Record<string, string> = {
   gastos_rendir: 'Rendir y reembolsar gastos',
   cartera_gestionar: 'Asignar cartera y eliminar de cartera',
   pagos_anular: 'Anular pagos mal ingresados',
+  gestiones_editar: 'Editar gestiones de otros',
 }
 const ROLES_AJUSTABLES = ['supervisor', 'abogado', 'procurador', 'operador', 'viewer']
 const PERMISOS_DEFECTO: Record<string, string[]> = {
@@ -474,14 +475,55 @@ function usuarioDelToken(config: InternalAxiosRequestConfig, db: DB) {
 }
 
 function gestionAutomatica(db: DB, cobranza_id: string, usuario_id: string, codigoTipo: string, descripcion: string,
-                           fecha_proximo_contacto: string | null = null) {
+                           fecha_proximo_contacto: string | null = null, fecha_gestion: string = ahora()) {
   const tipo = db.tiposGestion.find((t) => t.codigo === codigoTipo)
   const gestion = {
     id: uid(), cobranza_id, usuario_id, tipo_id: tipo?.id ?? null,
-    descripcion, fecha_gestion: ahora(), fecha_proximo_contacto,
+    descripcion, fecha_gestion, fecha_proximo_contacto,
   }
   db.gestiones.push(gestion)
   return gestion
+}
+
+// Gestiones editables (como el backend): cada edición guarda la versión anterior.
+interface VersionDemo {
+  version: number; fecha_gestion: string; tipo_id: number | null; descripcion: string
+  fecha_proximo_contacto: string | null; editada_por: string | null; editada_at: string | null
+}
+type GestionDemo = DB['gestiones'][number] & {
+  es_masivo?: boolean; ediciones?: number; editada_at?: string | null; editada_por?: string | null
+  versiones?: VersionDemo[]
+}
+// Los tipos que pone el sistema (no se eligen ni se cambian al editar).
+const TIPOS_SISTEMA_DEMO = new Set(['automatica', 'ingreso', 'acuerdo', 'abono', 'pagado', 'demanda', 'gasto', 'tramite',
+  'embargo', 'etapa', 'cambio_datos', 'pago_anulado', 'eliminada_cartera', 'acuerdo_baja'])
+
+/** Acuerdo antiguo: su gestión va el día del acuerdo, a la hora de ahora. */
+function momentoAcuerdo(fecha?: string | null): string {
+  if (!fecha || fecha >= hoy()) return ahora()
+  const ahoraLocal = new Date()
+  const [a, m, d] = fecha.split('-').map(Number)
+  return new Date(a, m - 1, d, ahoraLocal.getHours(), ahoraLocal.getMinutes()).toISOString()
+}
+const notaAntiguo = (fecha?: string | null) => (fecha && fecha < hoy()
+  ? ` Acuerdo del ${ddmmaaaa(fecha)}, registrado el ${ddmmaaaa(hoy())} (las cuotas ya pagadas se marcan en Acuerdo y pagos).`
+  : '')
+
+/** Dónde coincidió una búsqueda por otros datos del deudor (como app/busqueda.py). */
+function coincideDemo(q: string, d: DB['deudores'][number] | undefined): string | null {
+  if (!d || q.length < 3) return null
+  const digitos = q.replace(/\D/g, '')
+  for (const c of d.contactos.filter((x) => x.activo)) {
+    if (c.valor.toLowerCase().includes(q) || (digitos.length >= 6 && c.valor.replace(/\D/g, '').includes(digitos))) {
+      return `${({ telefono: 'Teléfono', celular: 'Celular', email: 'Correo', whatsapp: 'WhatsApp' } as Record<string, string>)[c.tipo] ?? c.tipo}: ${c.valor}`
+    }
+  }
+  const campos = d as unknown as Record<string, string | null | undefined>
+  for (const [campo, nombre] of [['direccion', 'Dirección'], ['comuna', 'Comuna'], ['ciudad', 'Ciudad'],
+    ['empleador', 'Empleador'], ['contacto_alt_nombre', 'Contacto alternativo']]) {
+    if (campos[campo] && String(campos[campo]).toLowerCase().includes(q)) return `${nombre}: ${campos[campo]}`
+  }
+  return null
 }
 
 const CONTACTO_GESTION: Record<string, string> = {
@@ -516,6 +558,7 @@ function conNota(texto: string, nota?: string | null, canal?: string | null): st
 const ddmmaaaa = (iso: string) => iso.split('-').reverse().join('-')
 
 interface TerminosDemo {
+  fecha_acuerdo?: string | null
   monto_total_acordado: number | string
   pie?: number | string
   fecha_pie?: string | null
@@ -538,6 +581,8 @@ function crearAcuerdoDemo(db: DB, cob: DB['cobranzas'][number], datos: TerminosD
   const total = Number(datos.monto_total_acordado)
   const pie = Number(datos.pie ?? 0)
   if (pie > total) return 'El pie no puede ser mayor que el monto total acordado.'
+  if (datos.fecha_acuerdo && datos.fecha_acuerdo > hoy()) return 'La fecha del acuerdo no puede ser futura.'
+  const fechaAcuerdo = datos.fecha_acuerdo || hoy()
   const acuerdoId = uid()
   const cuota = (numero: number, monto: number, fecha: string) => ({
     id: uid(), acuerdo_id: acuerdoId, numero_cuota: numero, monto: String(monto),
@@ -556,9 +601,9 @@ function crearAcuerdoDemo(db: DB, cob: DB['cobranzas'][number], datos: TerminosD
     cuotas = Array.from({ length: n }, (_, i) =>
       cuota(i + 1, i === n - 1 ? total - pie - base * (n - 1) : base, sumarMeses(datos.fecha_primera_cuota, i)))
   }
-  const fechaPie = datos.fecha_pie || hoy()
+  const fechaPie = datos.fecha_pie || fechaAcuerdo
   const nuevo = {
-    id: acuerdoId, cobranza_id: cob.id, estado: 'vigente', fecha_acuerdo: hoy(),
+    id: acuerdoId, cobranza_id: cob.id, estado: 'vigente', fecha_acuerdo: fechaAcuerdo,
     fecha_termino: cuotas[cuotas.length - 1].fecha_vencimiento,
     pie: String(pie), monto_total_acordado: String(total), numero_cuotas: cuotas.length,
     dia_pago: datos.dia_pago ?? null, fecha_primera_cuota: cuotas[0].fecha_vencimiento,
@@ -572,7 +617,9 @@ function crearAcuerdoDemo(db: DB, cob: DB['cobranzas'][number], datos: TerminosD
     (iguales ? ` de ${clp(Number(cuotas[0].monto))}` : ' de montos distintos')
   if (pie > 0) texto += `, pie de ${clp(pie)} el ${ddmmaaaa(fechaPie)}`
   texto += `. Primera cuota vence el ${ddmmaaaa(cuotas[0].fecha_vencimiento)}, última el ${ddmmaaaa(nuevo.fecha_termino)}.`
-  const gestion = gestionAutomatica(db, cob.id, usuarioId, 'acuerdo', conNota(texto, nota, canal), proximo)
+  texto += notaAntiguo(datos.fecha_acuerdo)
+  const gestion = gestionAutomatica(db, cob.id, usuarioId, 'acuerdo', conNota(texto, nota, canal), proximo,
+    momentoAcuerdo(datos.fecha_acuerdo))
   return { acuerdo: nuevo, gestion }
 }
 
@@ -808,16 +855,18 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
           return error(400, 'La cobranza ya tiene un acuerdo vigente.')
         }
         const u = usuarioDelToken(config, db)
+        const fechaAcuerdo = d.fecha_acuerdo ? String(d.fecha_acuerdo) : hoy()
+        if (fechaAcuerdo > hoy()) return error(422, 'La fecha del acuerdo no puede ser futura.')
         const acuerdoId = uid()
         const nuevo = {
-          id: acuerdoId, cobranza_id: cob.id, estado: 'vigente', fecha_acuerdo: hoy(),
+          id: acuerdoId, cobranza_id: cob.id, estado: 'vigente', fecha_acuerdo: fechaAcuerdo,
           fecha_termino: plan.cuotas[plan.cuotas.length - 1].fecha, pie: plan.abono_inicial,
           monto_total_acordado: plan.gran_total, numero_cuotas: plan.numero_cuotas, dia_pago: null,
           fecha_primera_cuota: String(d.fecha_primera_cuota), usuario_id: u.id, firma_cliente: 'sin_firmar', observaciones: null,
           cuotas: [
             // El pie como cuota 0 (sale en la agenda el día que se paga).
             ...(Number(plan.abono_inicial) > 0 ? [{ id: uid(), acuerdo_id: acuerdoId, numero_cuota: 0,
-              monto: plan.abono_inicial, fecha_vencimiento: String(d.fecha_pie || hoy()), monto_pagado: '0',
+              monto: plan.abono_inicial, fecha_vencimiento: String(d.fecha_pie || fechaAcuerdo), monto_pagado: '0',
               estado: 'pendiente', capital: plan.capital_pie, intereses: '0', honorarios: plan.honorarios_pie,
               gastos_judiciales: '0', comision: '0' }] : []),
             ...plan.cuotas.map((f) => ({ id: uid(), acuerdo_id: acuerdoId, numero_cuota: f.numero, monto: f.total,
@@ -827,7 +876,8 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
         }
         db.acuerdos.push(nuevo as never)
         cob.estado = 'acuerdo_pago'
-        gestionAutomatica(db, cob.id, u.id, 'acuerdo', `ACUERDO DE PAGO: ${plan.texto}`)
+        gestionAutomatica(db, cob.id, u.id, 'acuerdo', `ACUERDO DE PAGO: ${plan.texto}${notaAntiguo(d.fecha_acuerdo ? String(d.fecha_acuerdo) : null)}`,
+          null, momentoAcuerdo(d.fecha_acuerdo ? String(d.fecha_acuerdo) : null))
         guardarDB(db)
         return ok(config, nuevo, 201)
       }
@@ -988,6 +1038,28 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
     if (url.endsWith('/invitar')) return error(503, 'La demo no envía correos. Los usuarios creados acá entran con la clave demo1234.')
     return ok(config, null, 204)
   }
+  const traspaso = /^\/usuarios\/([^/]+)\/(transferencia|transferir)$/.exec(url)
+  if (traspaso) {
+    const origen = traspaso[1]
+    const destino = metodo === 'GET' ? params.destino_id : (cuerpo(config) as { destino_id?: string }).destino_id
+    if (!db.usuarios.some((x) => x.id === origen) || !db.usuarios.some((x) => x.id === destino)) return error(404, 'Usuario no encontrado')
+    if (origen === destino) return error(422, 'Elige otra cuenta: es la misma.')
+    const gestionesDe = db.gestiones.filter((g) => g.usuario_id === origen && !(g as GestionDemo).es_masivo)
+    const acuerdosDe = db.acuerdos.filter((a) => a.usuario_id === origen)
+    const pagosDe = db.pagos.filter((x) => x.usuario_id === origen)
+    const recordatoriosDe = db.recordatorios.filter((r) => (r as { usuario_id?: string }).usuario_id === origen)
+    const conteo = { gestiones: gestionesDe.length, acuerdos: acuerdosDe.length, pagos: pagosDe.length,
+      recordatorios: recordatoriosDe.length }
+    if (metodo === 'GET') {
+      return ok(config, { ...conteo, masivas_se_quedan: db.gestiones.filter((g) => g.usuario_id === origen
+        && (g as GestionDemo).es_masivo).length })
+    }
+    for (const x of [...gestionesDe, ...acuerdosDe, ...pagosDe]) x.usuario_id = destino!
+    for (const r of recordatoriosDe) (r as { usuario_id?: string }).usuario_id = destino
+    guardarDB(db)
+    return ok(config, { origen: db.usuarios.find((x) => x.id === origen)?.nombre, destino: db.usuarios.find((x) => x.id === destino)?.nombre,
+      transferido: conteo })
+  }
   if (metodo === 'PUT' && /^\/usuarios\/[^/]+\/password$/.test(url)) {
     const id = url.split('/')[2]
     const u = db.usuarios.find((x) => x.id === id)
@@ -1028,13 +1100,17 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       // RUT (con o sin puntos y guion), nombre, o N°/ID de alguna de sus cobranzas.
       .filter((d) => d.rut.includes(q.replace(/\./g, '')) || d.rut.replace('-', '').includes(q.replace(/[.-]/g, ''))
         || d.nombre.toLowerCase().includes(q)
-        || db.cobranzas.some((c) => c.deudor_id === d.id && (String(c.numero).includes(q) || (c.id_externo ?? '').toLowerCase().includes(q))))
+        || db.cobranzas.some((c) => c.deudor_id === d.id && (String(c.numero).includes(q) || (c.id_externo ?? '').toLowerCase().includes(q)))
+        || coincideDemo(q, d) != null)
       .slice(0, 30)
       .map((d) => {
         const suyas = db.cobranzas.filter((c) => c.deudor_id === d.id)
         const abiertas = suyas.filter((c) => abiertos.includes(c.estado))
+        const directa = d.nombre.toLowerCase().includes(q) || d.rut.replace('-', '').includes(q.replace(/[.-]/g, ''))
+          || suyas.some((c) => String(c.numero).includes(q) || (c.id_externo ?? '').toLowerCase().includes(q))
         return { ...d, total_cobranzas: suyas.length, cobranzas_abiertas: abiertas.length,
-          saldo_abierto: abiertas.reduce((s, c) => s + Number(c.monto_actual), 0), ...reincidencia(db, d.id) }
+          saldo_abierto: abiertas.reduce((s, c) => s + Number(c.monto_actual), 0), ...reincidencia(db, d.id),
+          coincide: directa ? null : coincideDemo(q, d) }
       }))
   }
   if (metodo === 'GET' && url === '/deudores/') return ok(config, db.deudores)
@@ -1149,13 +1225,18 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       const d = db.deudores.find((x) => x.id === c.deudor_id)
       return String(c.numero).includes(q) || (c.id_externo ?? '').toLowerCase().includes(q)
         || d?.rut.includes(q.replace(/\./g, '')) || d?.rut.replace('-', '').includes(q.replace(/[.-]/g, ''))
-        || d?.nombre.toLowerCase().includes(q)
+        || d?.nombre.toLowerCase().includes(q) || coincideDemo(q, d) != null
     })
     // Primero lo exacto y lo que termina en lo escrito (como el backend).
     const peso = (c: (typeof lista)[number]) => String(c.numero) === q || (c.id_externo ?? '').toLowerCase() === q ? 0
       : (c.id_externo ?? '').toLowerCase().endsWith(q) ? 1 : 2
     lista.sort((a, b) => peso(a) - peso(b) || a.numero - b.numero)
-    return ok(config, lista.slice(0, Number(params.limit) || 50).map(conNombres))
+    return ok(config, lista.slice(0, Number(params.limit) || 50).map((c) => {
+      const d = db.deudores.find((x) => x.id === c.deudor_id)
+      const directa = String(c.numero).includes(q) || (c.id_externo ?? '').toLowerCase().includes(q)
+        || d?.nombre.toLowerCase().includes(q) || d?.rut.replace('-', '').includes(q.replace(/[.-]/g, ''))
+      return { ...conNombres(c), coincide: directa ? null : coincideDemo(q, d) }
+    }))
   }
   if (metodo === 'GET' && url === '/cobranzas/') {
     let lista = db.cobranzas
@@ -1221,12 +1302,78 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
     const lista = db.gestiones
       .filter((g) => (!params.cobranza_id || g.cobranza_id === params.cobranza_id) && (!delDeudor || delDeudor.has(g.cobranza_id)))
       .sort((a, b) => b.fecha_gestion.localeCompare(a.fecha_gestion))
-      .map((g) => ({
-        ...g,
-        es_masivo: (g as { es_masivo?: boolean }).es_masivo ?? false,
-        usuario_nombre: db.usuarios.find((u) => u.id === g.usuario_id)?.nombre ?? null,
-      }))
+      .map((g) => {
+        const { versiones: _v, ...resto } = g as GestionDemo
+        return {
+          ...resto,
+          es_masivo: resto.es_masivo ?? false,
+          ediciones: resto.ediciones ?? 0,
+          usuario_nombre: db.usuarios.find((u) => u.id === g.usuario_id)?.nombre ?? null,
+          editada_por_nombre: db.usuarios.find((u) => u.id === resto.editada_por)?.nombre ?? null,
+        }
+      })
     return ok(config, lista)
+  }
+  const gestionVersiones = /^\/gestiones\/([^/]+)\/versiones$/.exec(url)
+  if (metodo === 'GET' && gestionVersiones) {
+    const g = db.gestiones.find((x) => x.id === gestionVersiones[1]) as GestionDemo | undefined
+    if (!g) return error(404, 'Gestión no encontrada')
+    const nombre = (id: string | null | undefined) => db.usuarios.find((u) => u.id === id)?.nombre ?? null
+    const tipoNombre = (id: number | null) => db.tiposGestion.find((t) => t.id === id)?.nombre ?? null
+    const lista = (g.versiones ?? []).map((v) => ({
+      version: v.version, actual: false, fecha_gestion: v.fecha_gestion, tipo_id: v.tipo_id, tipo_nombre: tipoNombre(v.tipo_id),
+      descripcion: v.descripcion, fecha_proximo_contacto: v.fecha_proximo_contacto,
+      escrita_por: v.version ? nombre(v.editada_por) : nombre(g.usuario_id), escrita_at: v.version ? v.editada_at : g.fecha_gestion,
+    }))
+    lista.push({
+      version: g.ediciones ?? 0, actual: true, fecha_gestion: g.fecha_gestion, tipo_id: g.tipo_id, tipo_nombre: tipoNombre(g.tipo_id),
+      descripcion: g.descripcion, fecha_proximo_contacto: g.fecha_proximo_contacto,
+      escrita_por: g.ediciones ? nombre(g.editada_por) : nombre(g.usuario_id), escrita_at: g.ediciones ? g.editada_at ?? null : g.fecha_gestion,
+    })
+    return ok(config, lista)
+  }
+  const gestionPut = /^\/gestiones\/([^/]+)$/.exec(url)
+  if (metodo === 'PUT' && gestionPut && gestionPut[1] !== 'tipos') {
+    const g = db.gestiones.find((x) => x.id === gestionPut[1]) as GestionDemo | undefined
+    if (!g) return error(404, 'Gestión no encontrada')
+    const u = usuarioDelToken(config, db)
+    const codigo = db.tiposGestion.find((t) => t.id === g.tipo_id)?.codigo ?? ''
+    const conPermiso = misPermisos.includes('gestiones_editar')
+    if (!conPermiso && (g.usuario_id !== u.id || TIPOS_SISTEMA_DEMO.has(codigo))) {
+      return error(403, g.usuario_id === u.id
+        ? 'Las gestiones que deja el sistema (acuerdo, pago, cambios…) solo las corrige la administración.'
+        : 'Solo puedes editar tus propias gestiones. Pídeselo a la administración.')
+    }
+    const datos = cuerpo(config) as { fecha_gestion?: string; tipo_id?: number | null; descripcion?: string; fecha_proximo_contacto?: string | null }
+    const cambios: Partial<GestionDemo> = {}
+    if (datos.descripcion !== undefined) {
+      if (!datos.descripcion.trim()) return error(422, 'Escribe qué pasó en la gestión.')
+      if (datos.descripcion.trim() !== g.descripcion) cambios.descripcion = datos.descripcion.trim()
+    }
+    if (datos.fecha_gestion !== undefined) {
+      if (new Date(datos.fecha_gestion).getTime() > Date.now() + 5 * 60 * 1000) return error(422, 'La fecha de la gestión no puede ser futura.')
+      if (new Date(datos.fecha_gestion).getTime() !== new Date(g.fecha_gestion).getTime()) cambios.fecha_gestion = datos.fecha_gestion
+    }
+    if (datos.tipo_id !== undefined && datos.tipo_id !== g.tipo_id) {
+      const nuevo = db.tiposGestion.find((t) => t.id === datos.tipo_id)?.codigo ?? ''
+      if (TIPOS_SISTEMA_DEMO.has(codigo) || codigo === 'promesa_pago') return error(422, 'El tipo de esta gestión lo puso el sistema y no se cambia.')
+      if (TIPOS_SISTEMA_DEMO.has(nuevo) || nuevo === 'promesa_pago') return error(422, 'Ese tipo lo pone el sistema solo; elige otro.')
+      cambios.tipo_id = datos.tipo_id
+    }
+    if (datos.fecha_proximo_contacto !== undefined && datos.fecha_proximo_contacto !== g.fecha_proximo_contacto) {
+      cambios.fecha_proximo_contacto = datos.fecha_proximo_contacto
+    }
+    if (Object.keys(cambios).length > 0) {
+      g.versiones = [...(g.versiones ?? []), {
+        version: g.ediciones ?? 0, fecha_gestion: g.fecha_gestion, tipo_id: g.tipo_id, descripcion: g.descripcion,
+        fecha_proximo_contacto: g.fecha_proximo_contacto, editada_por: g.editada_por ?? null, editada_at: g.editada_at ?? null,
+      }]
+      Object.assign(g, cambios, { ediciones: (g.ediciones ?? 0) + 1, editada_por: u.id, editada_at: ahora() })
+      guardarDB(db)
+    }
+    const { versiones: _v, ...resto } = g
+    return ok(config, { ...resto, ediciones: resto.ediciones ?? 0, usuario_nombre: db.usuarios.find((x) => x.id === g.usuario_id)?.nombre ?? null,
+      editada_por_nombre: db.usuarios.find((x) => x.id === resto.editada_por)?.nombre ?? null })
   }
   if (metodo === 'POST' && url === '/gestiones/') {
     const datos = cuerpo(config) as { cobranza_id: string; tipo_id?: number; descripcion: string }
@@ -1353,7 +1500,17 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
         }
       }
     }
-    if (Number(cob.monto_actual) === 0) cob.estado = 'pagada'
+    let liquidado = false
+    if (Number(cob.monto_actual) === 0) {
+      cob.estado = 'pagada'
+      if (!nuevo.cuota_id) {
+        // Pagó el total (no una cuota): el acuerdo vigente queda cumplido por adelantado.
+        for (const a of db.acuerdos.filter((x) => x.cobranza_id === cob.id && x.estado === 'vigente')) {
+          a.estado = 'cumplido'
+          liquidado = true
+        }
+      }
+    }
     if (cob.estado === 'pagada') {
       // Ciclo de vida: la cobranza termina por pago (sirve para saber si el deudor reincide).
       const cerrada = cob as { fecha_cierre?: string | null; motivo_cierre?: string | null }
@@ -1375,7 +1532,8 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
     gestionAutomatica(db, cob.id, u.id, 'abono',
       conNota(`${encabezado}.${detalle} Saldo capital restante: ${clp(Number(cob.monto_actual))}.`, datos.observaciones))
     if (cob.estado === 'pagada') {
-      gestionAutomatica(db, cob.id, u.id, 'pagado', 'CUENTA SALDADA. La cobranza queda en estado pagada.')
+      gestionAutomatica(db, cob.id, u.id, 'pagado', 'CUENTA SALDADA. La cobranza queda en estado pagada.'
+        + (liquidado ? ' El acuerdo de pago queda cumplido (pagó el total por adelantado).' : ''))
     }
     guardarDB(db)
     return ok(config, nuevo, 201)
@@ -1699,6 +1857,11 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
     cob.monto_actual = String(Number(cob.monto_actual) + Number(pago.capital))
     const acuerdo = db.acuerdos.find((a) => a.cuotas.some((q) => q.id === pago.cuota_id))
     const cuota = acuerdo?.cuotas.find((q) => q.id === pago.cuota_id)
+    if (!pago.cuota_id && Number(cob.monto_actual) > 0) {
+      // Un pago del total había dejado cumplido el acuerdo con cuotas sin pagar: se reabre.
+      for (const a of db.acuerdos.filter((x) => x.cobranza_id === cob.id && x.estado === 'cumplido'
+        && x.cuotas.some((q) => q.estado !== 'pagada'))) a.estado = 'vigente'
+    }
     if (acuerdo && cuota) {
       cuota.monto_pagado = String(Math.max(0, Number(cuota.monto_pagado) - Number(pago.monto)))
       cuota.estado = Number(cuota.monto_pagado) >= Number(cuota.monto) ? 'pagada' : Number(cuota.monto_pagado) > 0 ? 'pagada_parcial' : 'pendiente'
