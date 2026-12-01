@@ -2,8 +2,10 @@
 Reportes de productividad del equipo — SOLO ADMIN.
 
   GET /api/reportes/equipo?desde=&hasta= → por cada usuario: cuántas
-      gestiones hizo (total y por tipo: llamadas, WhatsApp...), cuántos
-      acuerdos creó, cuántos pagos ingresó y por qué monto.
+      gestiones hizo (total y por tipo: llamadas, WhatsApp...), deudores
+      gestionados y contactados, promesas, acuerdos, pagos ingresados y lo
+      recuperado en su cartera, sus días y hora con más gestiones y las
+      cuentas asignadas que quedaron sin gestión en el período.
 """
 
 from datetime import date, datetime, time, timezone
@@ -20,6 +22,9 @@ from app.models.usuario import Usuario
 from app.models.gestion import Gestion, TipoGestion
 from app.models.acuerdo import AcuerdoPago
 from app.models.pago import Pago
+from app.models.cobranza import Cobranza
+from app.operaciones import ABIERTAS
+from app.indicadores import ZONA_CHILE
 
 
 router = APIRouter(
@@ -38,6 +43,15 @@ class ReporteUsuario(BaseModel):
     acuerdos_creados: int
     pagos_ingresados: int
     monto_pagos: str
+    deudores_gestionados: int = 0
+    deudores_contactados: int = 0     # hubo contacto real (no "no contesta")
+    tasa_contacto: Optional[int] = None  # % de gestiones con contacto
+    promesas: int = 0
+    recuperado_cartera: str = "0"     # pagos en las cobranzas que tiene asignadas
+    cartera_asignada: int = 0         # cobranzas abiertas asignadas
+    sin_gestion: int = 0              # de esas, sin ninguna gestión suya en el período
+    dias_top: List[dict] = []         # [{fecha, gestiones}] los 3 días con más gestiones
+    hora_pico: Optional[int] = None   # hora (Chile) con más gestiones
 
 
 @router.get("/equipo", response_model=List[ReporteUsuario])
@@ -80,6 +94,53 @@ def reporte_equipo(
         q = q.filter(Pago.fecha_pago <= hasta)
     pagos = {u: (n, m) for u, n, m in q.group_by(Pago.usuario_id).all()}
 
+    # Gestiones con su deudor, tipo, día y hora (en Chile) para el resto de las cifras.
+    q = (
+        db.query(Gestion.usuario_id, Cobranza.deudor_id, Gestion.cobranza_id, TipoGestion.codigo,
+                 TipoGestion.categoria, Gestion.fecha_gestion)
+        .join(Cobranza, Gestion.cobranza_id == Cobranza.id)
+        .outerjoin(TipoGestion, Gestion.tipo_id == TipoGestion.id)
+        .filter(Gestion.es_masivo.is_(False))
+    )
+    if dt_desde is not None:
+        q = q.filter(Gestion.fecha_gestion >= dt_desde)
+    if dt_hasta is not None:
+        q = q.filter(Gestion.fecha_gestion <= dt_hasta)
+    detalle: dict = {}
+    for uid, deudor, cobranza, codigo, categoria, cuando in q.all():
+        local = cuando.astimezone(ZONA_CHILE)
+        dia, hora = local.date(), local.hour
+        d = detalle.setdefault(uid, {"gestionados": set(), "contactados": set(), "cobranzas": set(),
+                                     "con_contacto": 0, "de_contacto": 0, "promesas": 0, "dias": {}, "horas": {}})
+        d["gestionados"].add(deudor)
+        d["cobranzas"].add(cobranza)
+        if categoria == "contacto" or codigo == "no_contesta":
+            d["de_contacto"] += 1
+            if codigo != "no_contesta":
+                d["con_contacto"] += 1
+                d["contactados"].add(deudor)
+        if codigo == "promesa_pago":
+            d["promesas"] += 1
+        d["dias"][dia] = d["dias"].get(dia, 0) + 1
+        if hora is not None:
+            d["horas"][hora] = d["horas"].get(hora, 0) + 1
+
+    # Lo recuperado en la cartera de cada ejecutivo (pagos vigentes de sus cobranzas).
+    q = (db.query(Cobranza.ejecutivo_id, func.coalesce(func.sum(Pago.monto), 0))
+         .join(Cobranza, Pago.cobranza_id == Cobranza.id)
+         .filter(Pago.anulado_at.is_(None), Cobranza.ejecutivo_id.isnot(None)))
+    if desde is not None:
+        q = q.filter(Pago.fecha_pago >= desde)
+    if hasta is not None:
+        q = q.filter(Pago.fecha_pago <= hasta)
+    recuperado = dict(q.group_by(Cobranza.ejecutivo_id).all())
+
+    # Cartera asignada abierta (para ver cuántas quedaron sin gestión).
+    asignadas: dict = {}
+    for ejecutivo, cob in (db.query(Cobranza.ejecutivo_id, Cobranza.id)
+                           .filter(Cobranza.ejecutivo_id.isnot(None), Cobranza.estado.in_(ABIERTAS)).all()):
+        asignadas.setdefault(ejecutivo, set()).add(cob)
+
     # Armar el reporte por usuario.
     por_usuario: dict = {}
     for usuario_id, tipo, cantidad in gestiones:
@@ -100,5 +161,23 @@ def reporte_equipo(
             acuerdos_creados=acuerdos.get(u.id, 0),
             pagos_ingresados=n_pagos,
             monto_pagos=str(monto),
+            **_extras(detalle.get(u.id), recuperado.get(u.id, 0), asignadas.get(u.id, set())),
         ))
     return reporte
+
+
+def _extras(d: Optional[dict], recuperado, asignadas: set) -> dict:
+    if d is None:
+        return {"recuperado_cartera": str(recuperado), "cartera_asignada": len(asignadas), "sin_gestion": len(asignadas)}
+    dias = sorted(d["dias"].items(), key=lambda x: (-x[1], x[0]))[:3]
+    return {
+        "deudores_gestionados": len(d["gestionados"]),
+        "deudores_contactados": len(d["contactados"]),
+        "tasa_contacto": round(100 * d["con_contacto"] / d["de_contacto"]) if d["de_contacto"] else None,
+        "promesas": d["promesas"],
+        "recuperado_cartera": str(recuperado),
+        "cartera_asignada": len(asignadas),
+        "sin_gestion": len(asignadas - d["cobranzas"]),
+        "dias_top": [{"fecha": f.isoformat(), "gestiones": n} for f, n in dias],
+        "hora_pico": max(d["horas"].items(), key=lambda x: x[1])[0] if d["horas"] else None,
+    }

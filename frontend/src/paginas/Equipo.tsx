@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { ReporteUsuario } from '../api/tipos'
-import { Plata } from '../componentes/utiles'
+import { Plata, fechaLegible } from '../componentes/utiles'
 
-// Panel de control del admin: productividad de cada trabajador.
-// Cuántas gestiones hizo (y de qué tipo), acuerdos, pagos y montos.
+// Informe por usuario (admin): gestiones (y de qué tipo), deudores gestionados
+// y contactados, promesas, acuerdos, pagos, lo recuperado en su cartera, sus
+// días y hora con más gestiones y las cuentas asignadas sin gestión.
 
 export default function Equipo() {
   const [desde, setDesde] = useState('')
@@ -51,12 +52,38 @@ export default function Equipo() {
               <dl className="datos">
                 <dt>Gestiones</dt>
                 <dd className="negrita">{u.gestiones_total}</dd>
+                <dt>Deudores gestionados</dt>
+                <dd>{u.deudores_gestionados ?? 0}</dd>
+                <dt>Deudores contactados</dt>
+                <dd>{u.deudores_contactados ?? 0}
+                  {u.tasa_contacto != null && <span className="suave"> · contacto en el {u.tasa_contacto} % de los intentos</span>}</dd>
+                <dt>Promesas de pago</dt>
+                <dd>{u.promesas ?? 0}</dd>
                 <dt>Acuerdos creados</dt>
                 <dd>{u.acuerdos_creados}</dd>
                 <dt>Pagos ingresados</dt>
-                <dd>{u.pagos_ingresados}</dd>
-                <dt>Monto recaudado</dt>
-                <dd><Plata valor={u.monto_pagos} /></dd>
+                <dd>{u.pagos_ingresados} · <Plata valor={u.monto_pagos} /></dd>
+                <dt>Recuperado en su cartera</dt>
+                <dd className="negrita"><Plata valor={u.recuperado_cartera ?? '0'} /></dd>
+                {(u.cartera_asignada ?? 0) > 0 && (
+                  <>
+                    <dt>Cartera asignada</dt>
+                    <dd>{u.cartera_asignada} abiertas
+                      {(u.sin_gestion ?? 0) > 0 && <span className="texto-rojo"> · {u.sin_gestion} sin gestión en el período</span>}</dd>
+                  </>
+                )}
+                {u.dias_top && u.dias_top.length > 0 && (
+                  <>
+                    <dt>Días con más gestiones</dt>
+                    <dd>{u.dias_top.map((d) => `${fechaLegible(d.fecha)} (${d.gestiones})`).join(' · ')}</dd>
+                  </>
+                )}
+                {u.hora_pico != null && (
+                  <>
+                    <dt>Hora con más gestiones</dt>
+                    <dd>{u.hora_pico}:00 a {u.hora_pico + 1}:00</dd>
+                  </>
+                )}
               </dl>
               {Object.keys(u.gestiones_por_tipo).length > 0 && (
                 <>

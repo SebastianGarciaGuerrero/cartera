@@ -311,6 +311,17 @@ export interface ReporteUsuario {
   acuerdos_creados: number
   pagos_ingresados: number
   monto_pagos: string
+  deudores_gestionados?: number
+  deudores_contactados?: number
+  /** % de las llamadas/mensajes en que hubo contacto (no "no contesta"). */
+  tasa_contacto?: number | null
+  promesas?: number
+  /** Pagos en las cobranzas que tiene asignadas. */
+  recuperado_cartera?: string
+  cartera_asignada?: number
+  sin_gestion?: number
+  dias_top?: { fecha: string; gestiones: number }[]
+  hora_pico?: number | null
 }
 
 // Datos institucionales de la organización (tabla `empresa`).

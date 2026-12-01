@@ -600,3 +600,18 @@ def test_gestiones_masivas_simular_deshacer_y_borrar(cliente_http, org_a):
     r = cliente_http.delete(f"/api/importar/trabajos/{trabajo}/gestiones", headers=h)
     assert r.status_code == 200 and r.json() == {"borradas": 1, "conservadas_editadas": 1}
     assert [g["descripcion"] for g in masivas()] == ["Corregida a mano"]
+
+
+def test_informe_por_usuario(cliente_http, org_a):
+    h = login(cliente_http, org_a["email"])
+    cartera = crear_cartera(cliente_http, h, n=570)
+    tipos = {t["codigo"]: t["id"] for t in cliente_http.get("/api/gestiones/tipos", headers=h).json()}
+    for codigo in ("no_contesta", "llamada", "llamada"):
+        cliente_http.post("/api/gestiones/", headers=h, json={
+            "cobranza_id": cartera["cobranza_id"], "tipo_id": tipos[codigo], "descripcion": codigo})
+    r = cliente_http.get("/api/reportes/equipo", headers=h)
+    assert r.status_code == 200, r.text
+    yo = next(u for u in r.json() if u["gestiones_total"] >= 3)
+    assert yo["deudores_gestionados"] >= 1 and yo["deudores_contactados"] >= 1
+    assert yo["tasa_contacto"] is not None and 0 < yo["tasa_contacto"] < 100
+    assert yo["dias_top"] and yo["hora_pico"] is not None
