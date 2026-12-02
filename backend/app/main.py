@@ -116,6 +116,15 @@ async def cabeceras_seguridad(request: Request, call_next):
     if request.url.path.startswith("/api/"):
         # Datos personales: que ningún proxy ni el navegador los guarde.
         response.headers.setdefault("Cache-Control", "no-store")
+    elif request.url.path.startswith("/assets/"):
+        # El nombre trae un hash: cada deploy genera archivos nuevos, así que
+        # se pueden guardar un año sin volver a preguntarle al servidor.
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif request.url.path.endswith((".png", ".svg", ".webmanifest")):
+        response.headers["Cache-Control"] = "public, max-age=86400"
+    else:
+        # index.html y sw.js: siempre la versión del último deploy.
+        response.headers["Cache-Control"] = "no-cache"
 
     if request.url.path.startswith("/api/"):
         log.info("%s %s %s %.0fms id=%s", request.method, request.url.path,

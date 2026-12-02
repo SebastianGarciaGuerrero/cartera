@@ -88,7 +88,7 @@ export default function EquipoUsuario() {
           <p className="suave">{d.usuario.email}{!d.usuario.activo && ' · inactivo'}</p>
         </div>
         <button className="btn btn-primario" disabled={bajando} onClick={descargar}>
-          {bajando ? 'Preparando…' : 'Descargar informe (Word)'}
+          {bajando ? 'Preparando…' : 'Descargar informe'}
         </button>
       </header>
       {error && <div className="alerta-error">{error}</div>}

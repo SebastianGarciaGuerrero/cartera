@@ -402,7 +402,7 @@ function TarjetaAcuerdo({ a }: { a: AcuerdoPendiente }) {
           <Link to={`/portal/cartera/${a.cobranza_id}`} className="suave">Caso N° {a.numero_cobranza}</Link>
         </div>
         <button className="btn btn-chico btn-secundario"
-          onClick={() => descargarArchivo(`/portal/acuerdos/${a.id}/documento`)}>Ver documento (Word)</button>
+          onClick={() => descargarArchivo(`/portal/acuerdos/${a.id}/documento`)}>Ver documento</button>
       </div>
 
       <dl className="datos">

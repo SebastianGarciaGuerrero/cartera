@@ -602,7 +602,7 @@ textarea.texto-gestion:focus { outline: none; box-shadow: 0 0 0 4px rgba(63, 63,
 /* Columna del botón (Preparar/Presentar demanda): fija a la derecha aunque la tabla se desplace */
 .tabla .col-accion { position: sticky; right: 0; background: var(--tarjeta); white-space: nowrap;
   box-shadow: -8px 0 8px -8px rgba(0, 0, 0, 0.18); }
-.tabla thead .col-accion { background: inherit; }
+.tabla thead .col-accion { background: var(--acento); }
 
 /* ---------- Login: textos centrados y contraseña con "ver" ---------- */
 .login-caja { width: min(400px, calc(100vw - 32px)); padding: 36px 36px 28px; gap: 14px; }

@@ -165,8 +165,8 @@ export default function CobranzaDetalle() {
                 ? [{ texto: 'Pagó el total', detalle: 'saldo + honorarios, solo confirmas', al: () => abrirFormulario('pago', 'total') }]
                 : []),
               { texto: 'Historial de pagos', al: () => irA('pagos') },
-              { texto: 'Informe de gestiones (Word)', al: () => descargarArchivo(`/documentos/informe-gestiones/${cob.id}`) },
-              { texto: 'Estado de cuenta (Word)', al: () => descargarArchivo(`/documentos/estado-cuenta/${cob.id}`) },
+              { texto: 'Informe de gestiones', al: () => descargarArchivo(`/documentos/informe-gestiones/${cob.id}`) },
+              { texto: 'Estado de cuenta', al: () => descargarArchivo(`/documentos/estado-cuenta/${cob.id}`) },
             ]} />
         </div>
       </header>
@@ -287,10 +287,10 @@ export default function CobranzaDetalle() {
             <h2>Generar documento</h2>
             <div className="acciones">
               <button className="btn btn-secundario" onClick={() => descargarArchivo(`/documentos/informe-gestiones/${cob.id}`)}>
-                Informe de gestiones (Word)
+                Informe de gestiones
               </button>
               <button className="btn btn-secundario" onClick={() => descargarArchivo(`/documentos/estado-cuenta/${cob.id}`)}>
-                Estado de cuenta (Word)
+                Estado de cuenta
               </button>
               {tiene('calculadora_369') && (
                 <Link className="btn btn-secundario" to={`/calculadora?cobranza=${cob.id}`}>Calculadora / acuerdo 3-6-9</Link>

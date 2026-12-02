@@ -7,8 +7,18 @@ const AVISO = `<!doctype html><meta charset="utf-8"><meta name="viewport" conten
 <button onclick="location.reload()" style="padding:10px 18px;border:0;border-radius:8px;cursor:pointer">Reintentar</button></div>`
 
 self.addEventListener('install', () => self.skipWaiting())
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
+self.addEventListener('activate', (e) => e.waitUntil((async () => {
+  // La página se pide en paralelo mientras el worker despierta (no agrega espera).
+  if (self.registration.navigationPreload) await self.registration.navigationPreload.enable()
+  await self.clients.claim()
+})()))
 self.addEventListener('fetch', (e) => {
   if (e.request.mode !== 'navigate') return
-  e.respondWith(fetch(e.request).catch(() => new Response(AVISO, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })))
+  e.respondWith((async () => {
+    try {
+      return (await e.preloadResponse) || (await fetch(e.request))
+    } catch {
+      return new Response(AVISO, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+    }
+  })())
 })

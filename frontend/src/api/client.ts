@@ -101,17 +101,60 @@ export async function descargarArchivo(ruta: string, params?: Record<string, str
     alert('Las descargas (Excel y Word) funcionan en la versión completa, que corre con servidor y base de datos. Esta demo muestra la interfaz y el flujo de trabajo.')
     return
   }
-  const res = await api.get(ruta, { params, responseType: 'blob' })
+  const quitarAviso = avisoDescarga('Preparando el archivo…')
+  let res
+  try {
+    res = await api.get(ruta, { params, responseType: 'blob' })
+  } finally {
+    quitarAviso()
+  }
   const disposicion: string = res.headers['content-disposition'] ?? ''
   // filename* trae el nombre con tildes (UTF-8); filename, el de respaldo.
   const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(disposicion)?.[1]
   const nombre = (utf8 && decodeURIComponent(utf8)) || /filename="?([^";]+)"?/.exec(disposicion)?.[1] || 'archivo'
-  const url = URL.createObjectURL(res.data)
+  const blob: Blob = res.data
+
+  // En la app instalada (Chrome/Edge): la ventana de Windows/Mac para elegir carpeta y nombre.
+  const elegir = (window as unknown as { showSaveFilePicker?: (o: object) => Promise<FileSystemFileHandle> }).showSaveFilePicker
+  if (elegir && window.matchMedia('(display-mode: standalone)').matches) {
+    try {
+      const extension = nombre.includes('.') ? `.${nombre.split('.').pop()}` : ''
+      const archivo = await elegir({
+        suggestedName: nombre,
+        types: extension ? [{ description: 'Documento', accept: { [blob.type || 'application/octet-stream']: [extension] } }] : undefined,
+      })
+      const escritor = await archivo.createWritable()
+      await escritor.write(blob)
+      await escritor.close()
+      avisoDescarga('Archivo guardado', 1800)
+      return
+    } catch (e) {
+      if ((e as DOMException).name === 'AbortError') return  // cerró la ventana sin guardar
+      // Sin permiso para abrir la ventana (p. ej. tardó mucho): descarga normal.
+    }
+  }
+  const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
   a.download = nombre
+  document.body.appendChild(a)
   a.click()
-  URL.revokeObjectURL(url)
+  a.remove()
+  // Se libera después: si se libera al tiro, algunos navegadores cortan la descarga.
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+/** Aviso flotante mientras se prepara una descarga; devuelve la función que lo quita. */
+function avisoDescarga(texto: string, duracion?: number): () => void {
+  document.querySelector('.aviso-breve')?.remove()
+  const d = document.createElement('div')
+  d.className = 'aviso-breve'
+  d.setAttribute('role', 'status')
+  d.textContent = texto
+  document.body.appendChild(d)
+  const quitar = () => { d.classList.add('saliendo'); window.setTimeout(() => d.remove(), 350) }
+  if (duracion) window.setTimeout(quitar, duracion)
+  return quitar
 }
 
 /** Extrae un mensaje legible del error de la API (detail de FastAPI). */

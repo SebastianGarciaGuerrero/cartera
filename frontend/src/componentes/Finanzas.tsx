@@ -155,7 +155,7 @@ export default function Finanzas({ cobranza, alPedirAcuerdo, alPagar }: {
               <div className="acuerdo-acciones">
                 <button className="btn btn-chico btn-secundario"
                   onClick={() => descargarArchivo(`/documentos/acuerdo/${acuerdoDetalle.id}`)}>
-                  {cobranza.tipo === 'judicial' ? 'Avenimiento' : 'Acuerdo'} (Word)
+                  {cobranza.tipo === 'judicial' ? 'Avenimiento' : 'Acuerdo'}
                 </button>
                 {acuerdoDetalle.estado === 'vigente' && alPedirAcuerdo && (
                   <button className="btn btn-chico btn-secundario" onClick={() => pedirRenegociar(acuerdoDetalle)}>
