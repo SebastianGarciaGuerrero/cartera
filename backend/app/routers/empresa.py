@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session, undefer
 from app.database import get_db
 from app.logos import ErrorLogo, TAMANO_MAXIMO, validar_logo
 from app.models.empresa import Empresa
+from app.models.organizacion import Organizacion
 from app.models.usuario import Usuario
 from app.security import get_current_user, require_admin
 from app.schemas.empresa import EmpresaUpdate, EmpresaResponse
@@ -71,6 +72,13 @@ def actualizar_empresa(
     else:
         for campo, valor in cambios.items():
             setattr(empresa, campo, valor)
+
+    # El nombre que se ve en la barra lateral, los correos y el portal es el
+    # de Mi empresa (nombre de fantasía, o la razón social si no tiene).
+    org = db.get(Organizacion, admin.organizacion_id)
+    nombre = (empresa.nombre_fantasia or "").strip() or empresa.razon_social
+    if org is not None and nombre and org.nombre != nombre:
+        org.nombre = nombre[:200]
 
     db.commit()
     db.refresh(empresa)

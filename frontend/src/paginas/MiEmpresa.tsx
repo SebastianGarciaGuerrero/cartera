@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, mensajeDeError } from '../api/client'
 import type { Empresa } from '../api/tipos'
 import { LogoEmpresa } from '../componentes/Logo'
+import { useAuth } from '../auth'
 
 // Configuración → Mi empresa (solo admin).
 // Estos datos son los que salen impresos en el membrete, la firma y el pie de
@@ -21,6 +22,7 @@ const VACIA: Empresa = {
 
 export default function MiEmpresa() {
   const qc = useQueryClient()
+  const { recargar } = useAuth()
   const [form, setForm] = useState<Empresa>(VACIA)
   const [error, setError] = useState('')
   const [guardado, setGuardado] = useState(false)
@@ -46,6 +48,7 @@ export default function MiEmpresa() {
       setError('')
       setGuardado(true)
       qc.setQueryData(['empresa'], empresa)
+      recargar()  // el nombre de la barra lateral sale de aquí
     },
     onError: (err) => { setGuardado(false); setError(mensajeDeError(err)) },
   })

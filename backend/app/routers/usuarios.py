@@ -102,8 +102,8 @@ def _enviar_invitacion(usuario_id: UUID, email: str, nombre: str, admin: Usuario
     try:
         enviar_correo(
             email,
-            f"Te invitaron a {org.nombre} en Cartera",
-            f"Hola {nombre}:\n\n{admin.nombre} te creó una cuenta en Cartera para {org.nombre}.\n"
+            f"Te invitaron a {org.nombre} en la Plataforma",
+            f"Hola {nombre}:\n\n{admin.nombre} te creó una cuenta en la Plataforma de {org.nombre}.\n"
             f"Entra a este enlace para elegir tu contraseña (vale 3 días, un solo uso):\n\n"
             f"{enlace}\n",
         )

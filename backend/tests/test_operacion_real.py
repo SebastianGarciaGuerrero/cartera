@@ -726,3 +726,15 @@ def test_informe_de_gestion_por_ejecutivo(cliente_http, org_a):
         pathlib.Path(os.environ["GUARDAR_DOCS"], "ejecutivo.docx").write_bytes(r.content)
     ho = login(cliente_http, agregar_usuario(org_a["org_id"], "supervisor"))
     assert cliente_http.get(f"/api/reportes/usuario/{yo_id}", headers=ho).status_code == 403
+
+
+def test_el_nombre_de_mi_empresa_es_el_que_se_ve(cliente_http, org_a):
+    h = login(cliente_http, org_a["email"])
+    r = cliente_http.put("/api/empresa", headers=h, json={
+        "razon_social": "Estudio Jurídico Prueba SpA", "nombre_fantasia": "Prueba & Asociados", "wordmark": "PRUEBA"})
+    assert r.status_code == 200, r.text
+    me = cliente_http.get("/api/auth/me", headers=h).json()
+    assert (me.get("usuario") or me)["organizacion"]["nombre"] == "Prueba & Asociados"
+    cliente_http.put("/api/empresa", headers=h, json={"nombre_fantasia": ""})
+    me = cliente_http.get("/api/auth/me", headers=h).json()
+    assert (me.get("usuario") or me)["organizacion"]["nombre"] == "Estudio Jurídico Prueba SpA"
