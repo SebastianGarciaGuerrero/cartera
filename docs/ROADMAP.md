@@ -31,6 +31,17 @@
 
 Acordados, pero en espera hasta que se pidan:
 
+- **Colores editables**: que cada organización elija los colores de la app
+  (acento, barra lateral, botones) desde Configuración, con vista previa y
+  contraste revisado. Los colores ya están en variables CSS: se guardan en
+  la organización y se aplican al iniciar sesión.
+- **App de escritorio (instalable)**: "Descargar la app" en el menú del
+  perfil. Primero como PWA (manifiesto + service worker + botón que usa el
+  aviso de instalación del navegador): se instala en Windows/Mac desde
+  Chrome o Edge, abre en su propia ventana con ícono en el escritorio y la
+  barra de tareas, y se actualiza sola con cada deploy. Si algún día se
+  necesita algo que el navegador no permite (impresoras, archivos locales),
+  empaquetarla con Tauri o Electron.
 - **Revisión exhaustiva del diseño**: alinear los bloques de todas las
   pantallas (márgenes, anchos, alturas de tarjetas y formularios que hoy se
   ven descuadrados) y completar la tarjeta del login (logo, textos de ayuda,

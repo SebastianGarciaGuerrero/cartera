@@ -5,7 +5,7 @@ import { api, descargarArchivo, mensajeDeError } from '../api/client'
 import { refrescarCaso } from '../api/refrescar'
 import type { CobranzaDetalle as Ficha, DeudorDetalle, Gestion } from '../api/tipos'
 import {
-  EtiquetaEstado, EtiquetaReincidente, NOMBRE_CONTACTO, NOMBRE_DOCUMENTO, Plata, fechaLegible, fechaLocal, rutConPuntos, soloDigitos,
+  EtiquetaEstado, EtiquetaReincidente, copiar, NOMBRE_CONTACTO, NOMBRE_DOCUMENTO, Plata, fechaLegible, fechaLocal, rutConPuntos, soloDigitos,
 } from '../componentes/utiles'
 import Finanzas from '../componentes/Finanzas'
 import { useCampos, VistaCamposExtra } from '../componentes/CamposExtra'
@@ -115,10 +115,11 @@ export default function CobranzaDetalle() {
         {/* Cabecera en 2 líneas: quién y cómo contactarlo; etapa, deuda y acciones (agrupadas en menús) */}
         <div className="ficha-tarjeta">
           <div className="ficha-l1">
-            <span className="ficha-caso-numero">N° {cob.numero}</span>
+            <button type="button" className="ficha-caso-numero copiable" title="Copiar el N° de cobranza"
+              onClick={() => copiar(String(cob.numero), 'N° copiado')}>N° {cob.numero}</button>
             <h1>{cob.deudor?.nombre ?? 'Sin deudor'}</h1>
             <EtiquetaEstado estado={cob.estado} />
-            {cob.deudor?.en_boletin_comercial && <span className="etiqueta etiqueta-castigo">DICOM</span>}
+            {cob.deudor?.en_boletin_comercial && <span className="etiqueta etiqueta-dicom">DICOM</span>}
             {deudor?.reincidente && <EtiquetaReincidente cerradas={deudor.cobranzas_cerradas ?? 0} />}
             <span className="ficha-caso-meta">
               {cob.deudor && (
@@ -127,7 +128,10 @@ export default function CobranzaDetalle() {
                 </Link>
               )}
               <span>{cob.cliente?.nombre_fantasia ?? cob.cliente?.razon_social ?? '—'}{cob.filial && ` · ${cob.filial.nombre}`}</span>
-              {cob.id_externo && <span className="ficha-id mono" title={etiqueta('id_externo', 'ID cliente')}>ID {cob.id_externo}</span>}
+              {cob.id_externo && (
+                <button type="button" className="ficha-id mono copiable" title={`Copiar ${etiqueta('id_externo', 'ID cliente')}`}
+                  onClick={() => copiar(cob.id_externo!, 'ID copiado')}>ID {cob.id_externo}</button>
+              )}
               <span>Ejecutivo: <strong>{cob.ejecutivo_nombre ?? 'sin asignar'}</strong></span>
             </span>
             <div className="ficha-der">
@@ -156,7 +160,6 @@ export default function CobranzaDetalle() {
                 </span>
               </span>
             )}
-            principal={<button className="btn btn-chico btn-primario" onClick={() => abrirFormulario('pago')}>Registrar pago</button>}
             extras={[
               ...(Number(cob.monto_actual) > 0
                 ? [{ texto: 'Pagó el total', detalle: 'saldo + honorarios, solo confirmas', al: () => abrirFormulario('pago', 'total') }]
@@ -244,8 +247,8 @@ export default function CobranzaDetalle() {
               <dd><Plata valor={cob.monto_original} /></dd>
               <dt>Saldo actual</dt>
               <dd className="negrita"><Plata valor={cob.monto_actual} /></dd>
-              <dt>Fecha de ingreso</dt>
-              <dd>{fechaLegible(cob.fecha_ingreso)}</dd>
+              <dt>Fecha de asignación</dt>
+              <dd>{fechaLegible(cob.fecha_ingreso)} <span className="suave">(llegó a cartera)</span></dd>
               <dt>Tipo</dt>
               <dd className="capitalizar">{cob.tipo}</dd>
               <VistaCamposExtra campos={campos} valores={cob.datos_extra} />
@@ -255,13 +258,13 @@ export default function CobranzaDetalle() {
 
           <section className="tarjeta">
             <h2>Contactos</h2>
-            {contactos.length === 0 ? <p className="suave">Sin contactos registrados.</p> : (
-              <ul className="lista-contactos">
-                {contactos.map((c) => (
-                  <li key={c.id}><span className="suave">{NOMBRE_CONTACTO[c.tipo] ?? c.tipo}</span><span className="mono">{c.valor}</span></li>
-                ))}
-              </ul>
-            )}
+            <BloqueContactos titulo={`Deudor · ${cob.deudor?.nombre ?? ''}`} contactos={contactos}
+              direccion={[deudor?.direccion, deudor?.comuna, deudor?.ciudad].filter(Boolean).join(', ') || null} />
+            {cob.terceros.map((t) => (
+              <BloqueContactos key={`${t.tercero_id}-${t.rol}`}
+                titulo={`${t.rol.charAt(0).toUpperCase()}${t.rol.slice(1).replace('_', ' ')} · ${t.nombre}`}
+                contactos={t.contactos ?? []} direccion={t.direccion ?? null} />
+            ))}
             {cob.deudor && (
               <p className="nota">
                 Para agregar o quitar contactos, abre la <Link to={`/deudores?id=${cob.deudor.id}`}>ficha del deudor</Link>.
@@ -327,5 +330,29 @@ function SelectorEjecutivo({ cobranzaId, actual }: { cobranzaId: string; actual:
       <option value="">Sin asignar</option>
       {ejecutivos?.map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}
     </select>
+  )
+}
+
+/** Teléfonos numerados (Teléfono 1, 2…), correos y dirección de una persona del caso. */
+function BloqueContactos({ titulo, contactos, direccion }: {
+  titulo: string; contactos: { tipo: string; valor: string }[]; direccion: string | null
+}) {
+  const telefonos = contactos.filter((c) => c.tipo !== 'email')
+  const correos = contactos.filter((c) => c.tipo === 'email')
+  return (
+    <div className="bloque-contactos">
+      <h3>{titulo}</h3>
+      {telefonos.length + correos.length === 0 && !direccion ? <p className="suave">Sin contactos registrados.</p> : (
+        <ul className="lista-contactos">
+          {telefonos.map((c, i) => (
+            <li key={`t-${c.valor}`}><span className="suave">{NOMBRE_CONTACTO[c.tipo] ?? 'Teléfono'} {telefonos.length > 1 ? i + 1 : ''}</span><span className="mono">{c.valor}</span></li>
+          ))}
+          {correos.map((c, i) => (
+            <li key={`e-${c.valor}`}><span className="suave">Correo {correos.length > 1 ? i + 1 : ''}</span><span className="mono">{c.valor}</span></li>
+          ))}
+          {direccion && <li><span className="suave">Dirección</span><span>{direccion}</span></li>}
+        </ul>
+      )}
+    </div>
   )
 }

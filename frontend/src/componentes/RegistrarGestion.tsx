@@ -586,7 +586,6 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
               disabled={guardar.isPending || (resultado === 'acuerdo' && (Boolean(vigente)
                 || !fechaAcuerdo || (modoAcuerdo === 'calculado' ? !cuerpoCalculado : !cuadra)))}>
               {guardar.isPending ? 'Guardando…' : editandoId ? 'Guardar corrección' : textoBoton}
-              {!guardar.isPending && <kbd>Ctrl+Enter</kbd>}
             </button>
           </div>
           {confirmando && (

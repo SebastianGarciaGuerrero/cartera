@@ -453,6 +453,9 @@ class OpcionesCarga:
     crear_filiales: bool = True
     columnas_extra: list[str] = field(default_factory=list)  # títulos a guardar como campos adicionales
     archivo: str = ""
+    # A quién se asigna la cartera nueva (repartida por turnos); la columna "Ejecutivo" manda si viene.
+    ejecutivo_ids: list = field(default_factory=list)
+    turno: int = 0
 
 
 def _slug(texto_: str) -> str:
@@ -922,6 +925,9 @@ def _fila_cobranza(db, usuario, op, res, h, m, v, varios, extras, fila,
             raise ErrorFila("Falta: " + ", ".join(etiqueta for _, etiqueta in faltan), extras=tuple(
                 (next((c.indice for c in extras if c.campo.clave == clave), None), etiqueta)
                 for clave, etiqueta in faltan))
+        if "ejecutivo_id" not in datos and op.ejecutivo_ids:
+            datos["ejecutivo_id"] = op.ejecutivo_ids[op.turno % len(op.ejecutivo_ids)]
+            op.turno += 1
         cobranza = Cobranza(
             cliente_id=cliente_id, filial_id=filial_id, deudor_id=deudor.id, id_externo=id_externo,
             monto_original=valor_monto, monto_actual=Decimal(0) if estado == "pagada" else valor_monto,

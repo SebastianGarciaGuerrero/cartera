@@ -183,3 +183,34 @@ export function cierreDeFondo(cerrar: () => void) {
   }
 }
 
+
+/** Aviso flotante breve (ej. "Copiado"), abajo al centro; se va solo. */
+export function avisoBreve(texto: string) {
+  document.querySelector('.aviso-breve')?.remove()
+  const d = document.createElement('div')
+  d.className = 'aviso-breve'
+  d.setAttribute('role', 'status')
+  d.textContent = texto
+  document.body.appendChild(d)
+  window.setTimeout(() => d.classList.add('saliendo'), 1500)
+  window.setTimeout(() => d.remove(), 1900)
+}
+
+/** Copia al portapapeles y lo avisa. */
+export async function copiar(texto: string, que = 'Copiado') {
+  try {
+    await navigator.clipboard.writeText(texto)
+  } catch {
+    // Respaldo para navegadores o páginas sin permiso de portapapeles.
+    const area = document.createElement('textarea')
+    area.value = texto
+    area.style.position = 'fixed'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.select()
+    const ok = document.execCommand('copy')
+    area.remove()
+    if (!ok) { avisoBreve('No se pudo copiar'); return }
+  }
+  avisoBreve(`${que}: ${texto}`)
+}

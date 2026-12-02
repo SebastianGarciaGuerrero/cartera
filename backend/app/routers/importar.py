@@ -170,9 +170,19 @@ async def importar_cobranzas(
     actualizar: bool = Form(False),
     crear_filiales: bool = Form(True),
     columnas_extra: Optional[str] = Form(None, description="Lista JSON de títulos a guardar como campos adicionales"),
+    ejecutivos: Optional[str] = Form(None, description="Lista JSON de ids de usuario: la cartera nueva se reparte entre ellos"),
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(usuario_autorizado),
 ):
+    ejecutivo_ids = []
+    for x in _lista(ejecutivos) or []:
+        try:
+            u = db.get(Usuario, UUID(str(x)))
+        except ValueError:
+            u = None
+        if u is None or not u.activo or u.rol_nombre in ("mandante", "viewer"):
+            raise HTTPException(status_code=422, detail="Uno de los ejecutivos elegidos no existe o no está activo.")
+        ejecutivo_ids.append(u.id)
     if actualizar and usuario.rol_nombre != "admin":
         raise HTTPException(status_code=403, detail="Actualizar cobranzas existentes es solo para el administrador.")
     if cliente_id is not None and db.get(Cliente, cliente_id) is None:
@@ -181,6 +191,7 @@ async def importar_cobranzas(
     opciones = carga_masiva.OpcionesCarga(
         cliente_id=cliente_id, hojas=_lista(hojas), actualizar=actualizar, crear_filiales=crear_filiales,
         columnas_extra=_lista(columnas_extra) or [], archivo=archivo.filename or "",
+        ejecutivo_ids=ejecutivo_ids,
     )
     try:
         carga_masiva.preparar_hojas(db, contenido, opciones)  # los problemas del archivo, al tiro
@@ -191,6 +202,14 @@ async def importar_cobranzas(
         lambda sesion, u, avance: carga_masiva.cargar_cobranzas(sesion, u, contenido, opciones, avance),
     )
     return TrabajoCreado(trabajo_id=trabajo.id)
+
+
+@router.get("/ejecutivos", dependencies=[Depends(requiere_permiso("carga_masiva"))])
+def ejecutivos_para_asignar(db: Session = Depends(get_db)):
+    """A quién se puede asignar la cartera que se carga (quien carga elige, sin otro permiso)."""
+    return [{"id": str(u.id), "nombre": u.nombre}
+            for u in db.query(Usuario).filter(Usuario.activo.is_(True)).order_by(Usuario.nombre)
+            if u.rol_nombre not in ("mandante", "viewer")]
 
 
 # ------------------------------------------------------------ gestiones

@@ -199,6 +199,12 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
   const [clienteId, setClienteId] = useState('')
   const [crearFiliales, setCrearFiliales] = useState(true)
   const [actualizar, setActualizar] = useState(false)
+  // A quién se asigna la cartera nueva (se reparte por turnos entre los elegidos).
+  const [asignarA, setAsignarA] = useState<string[]>([])
+  const { data: ejecutivos } = useQuery({
+    queryKey: ['carga-ejecutivos'],
+    queryFn: async () => (await api.get<{ id: string; nombre: string }[]>('/importar/ejecutivos')).data,
+  })
   const [trabajoId, setTrabajoId] = useState<string | null>(null)
   const [descartado, setDescartado] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -234,6 +240,7 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
       form.append('columnas_extra', JSON.stringify(extras))
       form.append('crear_filiales', String(crearFiliales))
       form.append('actualizar', String(actualizar))
+      if (asignarA.length) form.append('ejecutivos', JSON.stringify(asignarA))
       return (await api.post<{ trabajo_id: string }>('/importar/cobranzas', form)).data.trabajo_id
     },
     onSuccess: (id) => {
@@ -371,6 +378,25 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
             <input type="checkbox" checked={crearFiliales} onChange={(e) => setCrearFiliales(e.target.checked)} />
             Crear las filiales que no existan (ej. Santiago, Vitacura)
           </label>
+          <fieldset className="asignar-carga">
+            <legend>¿A quién se asigna esta cartera?</legend>
+            <p className="suave">
+              {asignarA.length === 0 ? 'Nadie: queda sin asignar (o según la columna Ejecutivo, si viene).'
+                : asignarA.length === 1 ? 'Todas las cobranzas nuevas a esta persona.'
+                  : `Se reparten por turnos entre ${asignarA.length} personas.`}
+            </p>
+            <div className="chips">
+              {ejecutivos?.map((u) => {
+                const elegido = asignarA.includes(u.id)
+                return (
+                  <button key={u.id} type="button" className={`chip ${elegido ? 'elegido' : ''}`} aria-pressed={elegido}
+                    onClick={() => setAsignarA(elegido ? asignarA.filter((x) => x !== u.id) : [...asignarA, u.id])}>
+                    {u.nombre}
+                  </button>
+                )
+              })}
+            </div>
+          </fieldset>
           {esAdmin && (
             <div className="opciones-cuota">
               <label className={`opcion ${!actualizar ? 'elegida' : ''}`}>
@@ -386,7 +412,7 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
             </div>
           )}
           <p className="nota">
-            Una fila mala no frena las demás. Una cobranza que el cliente marcó como eliminada de cartera queda
+            Puedes subir varias filiales juntas (una hoja por filial o una columna Filial). Una fila mala no frena las demás. Una cobranza que el cliente marcó como eliminada de cartera queda
             con ese estado; las saldadas, como pagadas.
           </p>
           <button className="btn btn-primario" disabled={cargar.isPending || elegidas.length === 0 || (faltaCliente && !clienteId)}

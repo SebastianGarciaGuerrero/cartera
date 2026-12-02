@@ -10,7 +10,6 @@ import { fechaHoraLegible, fechaLegible } from './utiles'
 import { useCatalogos } from './usarJudicial'
 import NuevaDemanda from './NuevaDemanda'
 import ConfirmarGestion from './ConfirmarGestion'
-import MenuDesplegable from './MenuDesplegable'
 import type { ItemMenu } from './MenuDesplegable'
 
 // Ciclo de vida de la cobranza: de dónde viene, en qué etapa está y qué le
@@ -137,22 +136,25 @@ export default function CicloVida({ cobranza, deuda, principal, extras = [] }: {
   const iActual = ciclo ? ciclo.pasos.findIndex((p) => p.clave === ciclo.paso_actual) : -1
   const siguiente = !ciclo || cerrada ? undefined : ciclo.pasos.slice(iActual + 1).find((p) => p.estado === 'pendiente')
 
-  // Acciones de la etapa, en el menú "Más".
-  const acciones: ItemMenu[] = []
+  // Acciones de la etapa, en el panel que se despliega con la flecha:
+  // la primera es "avanzar de etapa"; las demás, secundarias.
+  type Accion = { texto: string; detalle?: string; al: () => void }
+  let avanzar: Accion | null = null
+  const otras: Accion[] = []
   if (ciclo && !cerrada && judicial && (ciclo.etapa === 'ingreso' || ciclo.etapa === 'extrajudicial')) {
-    acciones.push({ texto: puede('judicial_causas') ? 'Preparar demanda' : 'Recomendar demanda',
-      al: () => { setMotivo('No responde a la cobranza extrajudicial'); setMoviendo('para_demanda') } })
+    avanzar = { texto: puede('judicial_causas') ? 'Avanzar a "Para demanda"' : 'Recomendar demanda',
+      al: () => { setMotivo('No responde a la cobranza extrajudicial'); setMoviendo('para_demanda') } }
   }
   if (ciclo && !cerrada && judicial && ciclo.etapa === 'para_demanda') {
-    if (puede('judicial_causas')) acciones.push({ texto: 'Presentar demanda', al: () => setDemanda(true) })
-    acciones.push({ texto: 'Volver a extrajudicial', al: () => { setMotivo(''); setMoviendo('extrajudicial') } })
+    if (puede('judicial_causas')) avanzar = { texto: 'Avanzar: presentar demanda', al: () => setDemanda(true) }
+    otras.push({ texto: 'Volver a extrajudicial', al: () => { setMotivo(''); setMoviendo('extrajudicial') } })
   }
   if (judicial && causaVigente) {
-    acciones.push({ texto: cerrada ? 'Ver causa' : 'Registrar trámite', detalle: causaVigente.rol ?? undefined,
-      al: () => navegar(`/judicial/causas/${causaVigente.id}`) })
+    const causa = { texto: cerrada ? 'Ver causa' : 'Registrar trámite', detalle: causaVigente.rol ?? undefined,
+      al: () => navegar(`/judicial/causas/${causaVigente.id}`) }
+    if (avanzar || cerrada) otras.push(causa); else avanzar = causa
   }
-  if (ciclo) acciones.push({ texto: etapas ? 'Ocultar etapas' : 'Ver etapas', al: () => setEtapas(!etapas) })
-  const menu: ItemMenu[] = [...acciones, ...(extras.length ? ['separador' as const, ...extras] : [])]
+  const documentos = extras.filter((x): x is Exclude<ItemMenu, 'separador'> => x !== 'separador')
 
   return (
     <section className="ficha-l2" aria-label="Etapa y deuda de la cobranza">
@@ -191,7 +193,15 @@ export default function CicloVida({ cobranza, deuda, principal, extras = [] }: {
         {deuda}
         <div className="ficha-der">
           {principal}
-          <MenuDesplegable etiqueta="Más" items={menu} />
+          {ciclo && (
+            <button type="button" className={`btn btn-chico btn-secundario ciclo-flecha${etapas ? ' abierta' : ''}`}
+              aria-expanded={etapas} aria-controls="ciclo-panel" onClick={() => setEtapas(!etapas)}
+              title={etapas ? 'Ocultar el ciclo de vida' : 'Ver el ciclo de vida y avanzar de etapa'}>
+              <span className="ciclo-flecha-texto">Ciclo</span>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2"
+                strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+            </button>
+          )}
         </div>
       </div>
 
@@ -201,7 +211,64 @@ export default function CicloVida({ cobranza, deuda, principal, extras = [] }: {
         </div>
       )}
       {error && !moviendo && <div className="alerta-error">{error}</div>}
-      {etapas && ciclo && <div className="ciclo-desplegado"><BarraCiclo pasos={ciclo.pasos} /></div>}
+      {etapas && ciclo && (
+        <div className="ciclo-panel" id="ciclo-panel">
+          <BarraCiclo pasos={ciclo.pasos} />
+          <div className="ciclo-panel-cuerpo">
+            <div className="ciclo-panel-info">
+              <dl className="datos">
+                <dt>Etapa actual</dt>
+                <dd>
+                  <strong>{cerrada ? `Terminada: ${ciclo.motivo_cierre_nombre ?? ciclo.estado}` : NOMBRE_ETAPA[ciclo.etapa]}</strong>
+                  {!cerrada && <span className="suave"> desde el {fechaLegible(ciclo.etapa_desde)}
+                    {ciclo.dias_en_etapa != null && ` (${ciclo.dias_en_etapa} día${ciclo.dias_en_etapa === 1 ? '' : 's'})`}</span>}
+                </dd>
+                {siguiente && <><dt>Sigue</dt><dd>{siguiente.nombre}</dd></>}
+                {causaVigente && <><dt>Causa</dt><dd>{causaVigente.rol ? `Rol ${causaVigente.rol}` : 'sin rol aún'}{causaVigente.tribunal && ` · ${causaVigente.tribunal}`}</dd></>}
+                {ciclo.fecha_prescripcion && <><dt>Prescripción</dt>
+                  <dd className={ciclo.prescripcion_proxima ? 'texto-rojo' : ''}>{fechaLegible(ciclo.fecha_prescripcion)}</dd></>}
+              </dl>
+              {ciclo.historial.length > 0 && (
+                <>
+                  <h3>Cambios de etapa</h3>
+                  <ul className="ciclo-historial">
+                    {[...ciclo.historial].reverse().slice(0, 5).map((h) => (
+                      <li key={h.created_at + h.etapa_nueva}>
+                        <span className="suave">{fechaLegible(h.created_at.slice(0, 10))}</span>{' '}
+                        {h.etapa_anterior ? `${NOMBRE_ETAPA[h.etapa_anterior as keyof typeof NOMBRE_ETAPA] ?? h.etapa_anterior} → ` : ''}
+                        <strong>{NOMBRE_ETAPA[h.etapa_nueva as keyof typeof NOMBRE_ETAPA] ?? h.etapa_nueva}</strong>
+                        {h.motivo && <span className="suave"> · {h.motivo}</span>}
+                        {h.usuario && <span className="suave"> · {h.usuario}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+            <div className="ciclo-panel-acciones">
+              {avanzar && (
+                <button type="button" className="btn btn-primario" onClick={avanzar.al}>
+                  {avanzar.texto}{avanzar.detalle && <span className="suave"> · {avanzar.detalle}</span>}
+                </button>
+              )}
+              {otras.map((a) => (
+                <button key={a.texto} type="button" className="btn btn-secundario" onClick={a.al}>
+                  {a.texto}{a.detalle && <span className="suave"> · {a.detalle}</span>}
+                </button>
+              ))}
+              {!avanzar && !cerrada && !judicial && <p className="nota">La etapa avanza sola con las gestiones.</p>}
+              {documentos.length > 0 && (
+                <>
+                  <span className="ciclo-panel-titulo">Documentos y pagos</span>
+                  {documentos.map((d) => (
+                    <button key={d.texto} type="button" className="btn btn-chico btn-secundario" onClick={d.al}>{d.texto}</button>
+                  ))}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {demanda && <NuevaDemanda cobranza={cobranza} alCerrar={() => setDemanda(false)} />}
       {moviendo && ciclo && (

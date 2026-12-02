@@ -185,6 +185,8 @@ export interface TerceroEnCobranza {
   rol: string
   nombre: string
   rut: string | null
+  contactos?: { tipo: string; valor: string }[]
+  direccion?: string | null
 }
 
 export interface CobranzaDetalle extends Cobranza {

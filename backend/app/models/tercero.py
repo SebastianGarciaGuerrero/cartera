@@ -76,3 +76,16 @@ class CobranzaTercero(TenantMixin, Base):
     @property
     def rut(self):
         return self.tercero.rut if self.tercero else None
+
+    @property
+    def contactos(self) -> list:
+        """Teléfonos y correos del tercero (paciente, aval…), para la ficha de la cobranza."""
+        return [{"tipo": c.tipo, "valor": c.valor} for c in (self.tercero.contactos if self.tercero else [])
+                if c.activo is not False]
+
+    @property
+    def direccion(self):
+        t = self.tercero
+        if t is None or not t.direccion:
+            return None
+        return ", ".join(x for x in (t.direccion, t.departamento, t.comuna, t.ciudad) if x)

@@ -27,6 +27,8 @@ class TerceroEnCobranza(BaseModel):
     rol: str
     nombre: str
     rut: Optional[str] = None
+    contactos: List[dict] = Field(default_factory=list)  # [{tipo, valor}]
+    direccion: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

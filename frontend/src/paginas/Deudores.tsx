@@ -71,7 +71,7 @@ export default function Deudores() {
                     {d.comuna ? ` · ${d.comuna}` : ''}
                     {d.coincide && <span className="coincide">Coincide en {d.coincide}</span>}
                   </span>
-                  {d.en_boletin_comercial && <span className="etiqueta etiqueta-castigo">DICOM</span>}
+                  {d.en_boletin_comercial && <span className="etiqueta etiqueta-dicom">DICOM</span>}
                   {d.reincidente && <EtiquetaReincidente cerradas={d.cobranzas_cerradas ?? 0} />}
                   <span className="resultado-monto">{d.saldo_abierto > 0 && <Plata valor={d.saldo_abierto} />}</span>
                 </button>
@@ -166,7 +166,7 @@ function FichaDeudor({ id }: { id: string }) {
           <div>
             <h2>
               {d.nombre}
-              {d.en_boletin_comercial && <span className="etiqueta etiqueta-castigo">DICOM</span>}
+              {d.en_boletin_comercial && <span className="etiqueta etiqueta-dicom">DICOM</span>}
               {d.reincidente && <EtiquetaReincidente cerradas={d.cobranzas_cerradas ?? 0} />}
             </h2>
             <span className="ficha-deudor-meta">

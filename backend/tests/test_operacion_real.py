@@ -1,3 +1,4 @@
+import json
 """
 Operación con cartera real: carga masiva flexible (varias hojas, títulos en
 otra fila, terceros, actualización), gestiones masivas con tipo, asignación
@@ -665,3 +666,21 @@ def test_ejecutivo_descarga_informes_de_sus_clientes(cliente_http, org_a):
         assert cliente_http.get(f"/api/exportar/{informe}", headers=he,
                                 params={"cliente_id": ajeno["cliente_id"]}).status_code == 403
         assert cliente_http.get(f"/api/exportar/{informe}", headers=he).status_code == 422
+
+
+def test_carga_de_cobranzas_asigna_la_cartera(cliente_http, org_a):
+    h = login(cliente_http, org_a["email"])
+    cliente = _cliente(cliente_http, h, 600)
+    ana, beto = agregar_usuario(org_a["org_id"], "operador"), agregar_usuario(org_a["org_id"], "operador")
+    ids = {u["nombre"]: u["id"] for u in cliente_http.get("/api/importar/ejecutivos", headers=h).json()}
+    usuarios = {u["email"]: u["id"] for u in cliente_http.get("/api/usuarios/", headers=h).json()}
+    elegidos = [usuarios[ana], usuarios[beto]]
+    assert set(elegidos) <= set(ids.values())
+    contenido = _libro({"Santiago": [_fila("SANTIAGO", f"700{i}", 601 + i) for i in range(4)],
+                        "Providencia": [_fila("Providencia", "7100", 610)]})
+    res = cargar(cliente_http, h, "/api/importar/cobranzas", contenido,
+                 {"cliente_id": cliente, "ejecutivos": json.dumps(elegidos)})
+    assert res["cobranzas_creadas"] == 5
+    cobs = cliente_http.get("/api/cobranzas/", headers=h, params={"cliente_id": cliente, "limit": 50}).json()
+    reparto = sorted(sum(1 for c in cobs if c["ejecutivo_id"] == e) for e in elegidos)
+    assert reparto == [2, 3]
