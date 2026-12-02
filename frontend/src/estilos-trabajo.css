@@ -700,3 +700,7 @@ button.copiable:hover { filter: brightness(0.95); text-decoration: underline dot
 .gestion-masiva { display: inline-flex; align-items: center; gap: 6px; }
 .gestion-masiva .tag-masivo { margin-left: 0; text-transform: uppercase; }
 .gestion-masiva small { font-size: 11px; color: var(--texto-suave); font-weight: 400; }
+
+/* "Descargar la app" en el menú del perfil */
+.perfil-panel .perfil-instalar { display: flex; align-items: center; gap: 8px; }
+.perfil-panel .perfil-instalar img { border-radius: 50%; }

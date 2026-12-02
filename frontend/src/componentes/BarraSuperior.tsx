@@ -6,7 +6,8 @@ import { api } from '../api/client'
 import type { Avisos as DatosAvisos, Cobranza, ItemAgenda } from '../api/tipos'
 import { useAuth } from '../auth'
 import Avisos from './Avisos'
-import { EtiquetaEstado, Plata, enDias, fechaLocal, nombreRol } from './utiles'
+import { EtiquetaEstado, Plata, cierreDeFondo, enDias, fechaLocal, nombreRol } from './utiles'
+import { useInstalacion } from '../instalar'
 import { ESTILO_TIPO } from '../paginas/Agenda'
 
 // Barra de arriba: buscador de casos, la semana de la persona (sus
@@ -198,6 +199,8 @@ export function ListaItems({ items, vacio, alElegir }: { items: ItemAgenda[]; va
 function MenuPerfil() {
   const { usuario, logout } = useAuth()
   const { abierto, setAbierto, caja } = usePanel()
+  const { disponible, instalada, instalar } = useInstalacion()
+  const [ayudaInstalar, setAyudaInstalar] = useState(false)
   if (!usuario) return null
   const iniciales = usuario.nombre.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join('')
   return (
@@ -219,7 +222,33 @@ function MenuPerfil() {
           <NavLink to="/mi-cuenta" role="menuitem" onClick={() => setAbierto(false)}>Mi cuenta y seguridad</NavLink>
           <NavLink to="/seguimiento" role="menuitem" onClick={() => setAbierto(false)}>Mi seguimiento</NavLink>
           <NavLink to="/agenda" role="menuitem" onClick={() => setAbierto(false)}>Mi agenda</NavLink>
+          {!instalada && (
+            <button role="menuitem" className="perfil-instalar" onClick={async () => {
+              setAbierto(false)
+              if ((await instalar()) === 'manual') setAyudaInstalar(true)
+            }}>
+              <img src="/icono-192.png" alt="" width={18} height={18} />
+              Descargar la app{disponible ? '' : '…'}
+            </button>
+          )}
           <button role="menuitem" onClick={() => logout()}>Cerrar sesión</button>
+        </div>
+      )}
+      {ayudaInstalar && (
+        <div className="modal-fondo" {...cierreDeFondo(() => setAyudaInstalar(false))}>
+          <div className="modal" role="dialog" aria-label="Instalar la app">
+            <h2>Instalar Cartera en tu computador</h2>
+            <p>La app se instala desde el navegador y queda con su ícono en el escritorio y la barra de tareas, en su propia ventana.</p>
+            <ul className="lista-ayuda">
+              <li><strong>Chrome o Edge:</strong> en la barra de direcciones aparece un ícono de instalar (un monitor con una flecha). Haz clic y elige <em>Instalar</em>. También: menú ⋮ → <em>Transmitir, guardar y compartir</em> → <em>Instalar página como app</em>.</li>
+              <li><strong>Safari (Mac):</strong> menú <em>Archivo</em> → <em>Agregar al Dock</em>.</li>
+              <li><strong>Firefox:</strong> no permite instalar apps; usa Chrome o Edge.</li>
+            </ul>
+            <p className="nota">Si ya la instalaste, ábrela desde el ícono de Cartera en tu escritorio o menú inicio.</p>
+            <div className="acciones-fila">
+              <button className="btn btn-primario" onClick={() => setAyudaInstalar(false)}>Entendido</button>
+            </div>
+          </div>
         </div>
       )}
     </div>
