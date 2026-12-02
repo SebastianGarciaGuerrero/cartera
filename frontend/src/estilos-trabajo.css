@@ -667,3 +667,31 @@ button.copiable:hover { filter: brightness(0.95); text-decoration: underline dot
 .asignar-carga { border: 1px solid var(--borde, #e5e7eb); border-radius: 10px; padding: 10px 14px 12px; margin: 4px 0; }
 .asignar-carga legend { font-weight: 600; font-size: 14px; padding: 0 4px; }
 .asignar-carga p { margin: 0 0 8px; font-size: 13px; }
+
+/* Equipo: tarjetas del mismo alto, lo importante primero */
+.equipo-tarjetas { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+.equipo-tarjeta { display: flex; flex-direction: column; height: 268px; margin: 0; }
+.equipo-tarjeta.inactiva { opacity: 0.7; }
+.equipo-tarjeta header { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.equipo-tarjeta h2 { margin: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.equipo-cifras { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; margin-top: 12px; }
+.equipo-cifras div { display: flex; flex-direction: column; min-width: 0; }
+.equipo-cifras span { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--texto-suave); }
+.equipo-cifras strong { font-size: 20px; line-height: 1.2; }
+.equipo-cifras small { font-size: 11.5px; color: var(--texto-suave); }
+.equipo-resumen { font-size: 12.5px; margin: auto 0 10px; }
+.equipo-ver-mas { align-self: stretch; text-align: center; }
+
+/* Detalle de una persona del equipo */
+.equipo-usuario-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.equipo-usuario-cabecera p { margin: 2px 0 0; }
+.equipo-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.kpi { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.kpi span { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--texto-suave); }
+.kpi strong { font-size: 20px; }
+.kpi small { font-size: 12px; }
+.lista-lectura { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.barras { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.barras li { display: grid; grid-template-columns: minmax(110px, 38%) 1fr auto; align-items: center; gap: 10px; font-size: 13px; }
+.barra { height: 10px; background: #eef0f3; border-radius: 4px; overflow: hidden; }
+.barra span { display: block; height: 100%; background: #3b4250; border-radius: 4px; }

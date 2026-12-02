@@ -11,15 +11,15 @@ Reportes de productividad del equipo — SOLO ADMIN.
 from datetime import date, datetime, time, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.security import require_admin
 from app.models.usuario import Usuario
-from app.models.gestion import Gestion, TipoGestion
+from app.models.gestion import TIPOS_DE_SISTEMA, Gestion, TipoGestion
 from app.models.acuerdo import AcuerdoPago
 from app.models.pago import Pago
 from app.models.cobranza import Cobranza
@@ -71,6 +71,7 @@ def reporte_equipo(
         db.query(Gestion.usuario_id, TipoGestion.nombre, func.count(Gestion.id))
         .outerjoin(TipoGestion, Gestion.tipo_id == TipoGestion.id)
         .filter(Gestion.es_masivo.is_(False))
+        .filter(or_(TipoGestion.codigo.is_(None), TipoGestion.codigo.notin_(TIPOS_DE_SISTEMA)))
     )
     if dt_desde is not None:
         q = q.filter(Gestion.fecha_gestion >= dt_desde)
@@ -101,6 +102,7 @@ def reporte_equipo(
         .join(Cobranza, Gestion.cobranza_id == Cobranza.id)
         .outerjoin(TipoGestion, Gestion.tipo_id == TipoGestion.id)
         .filter(Gestion.es_masivo.is_(False))
+        .filter(or_(TipoGestion.codigo.is_(None), TipoGestion.codigo.notin_(TIPOS_DE_SISTEMA)))
     )
     if dt_desde is not None:
         q = q.filter(Gestion.fecha_gestion >= dt_desde)
@@ -181,3 +183,54 @@ def _extras(d: Optional[dict], recuperado, asignadas: set) -> dict:
         "dias_top": [{"fecha": f.isoformat(), "gestiones": n} for f, n in dias],
         "hora_pico": max(d["horas"].items(), key=lambda x: x[1])[0] if d["horas"] else None,
     }
+
+
+# ------------------------------------------------------------ informe por ejecutivo
+
+def _periodo(desde: Optional[date], hasta: Optional[date]) -> tuple[date, date]:
+    from app.indicadores import hoy_chile
+    hasta = hasta or hoy_chile()
+    desde = desde or hasta.replace(day=1)
+    if desde > hasta:
+        raise HTTPException(status_code=422, detail="La fecha de inicio es posterior a la de término.")
+    return desde, hasta
+
+
+def _usuario(db: Session, usuario_id: str) -> Usuario:
+    from uuid import UUID
+    try:
+        u = db.get(Usuario, UUID(usuario_id))
+    except ValueError:
+        u = None
+    if u is None:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    return u
+
+
+@router.get("/usuario/{usuario_id}")
+def detalle_usuario(usuario_id: str, desde: Optional[date] = None, hasta: Optional[date] = None,
+                    db: Session = Depends(get_db)):
+    """Todo lo del ejecutivo en el período, con la comparación contra el período anterior."""
+    from app import informe_ejecutivo as ie
+    u = _usuario(db, usuario_id)
+    desde, hasta = _periodo(desde, hasta)
+    actual = ie.metricas(db, u, desde, hasta, con_detalle=True)
+    anterior = ie.metricas(db, u, *ie.periodo_anterior(desde, hasta))
+    return {**actual, "comparacion": ie.comparacion(actual, anterior)}
+
+
+@router.get("/usuario/{usuario_id}/informe")
+def informe_usuario(usuario_id: str, desde: Optional[date] = None, hasta: Optional[date] = None,
+                    db: Session = Depends(get_db)):
+    """Word del ejecutivo: resumen con gráficos y comparación; luego todas sus gestiones numeradas."""
+    from app import estilo_documentos as ed
+    from app import informe_ejecutivo as ie
+    from app.indicadores import hoy_chile
+    from app.routers.documentos import _empresa
+    u = _usuario(db, usuario_id)
+    desde, hasta = _periodo(desde, hasta)
+    actual = ie.metricas(db, u, desde, hasta, con_detalle=True)
+    anterior = ie.metricas(db, u, *ie.periodo_anterior(desde, hasta))
+    doc = ie.documento(_empresa(db), actual, ie.comparacion(actual, anterior), hoy_chile())
+    nombre = f"Informe de gestión - {u.nombre} - {desde.strftime('%d-%m-%Y')} al {hasta.strftime('%d-%m-%Y')}.docx"
+    return ed.responder(doc, nombre)

@@ -684,3 +684,33 @@ def test_carga_de_cobranzas_asigna_la_cartera(cliente_http, org_a):
     cobs = cliente_http.get("/api/cobranzas/", headers=h, params={"cliente_id": cliente, "limit": 50}).json()
     reparto = sorted(sum(1 for c in cobs if c["ejecutivo_id"] == e) for e in elegidos)
     assert reparto == [2, 3]
+
+
+def test_informe_de_gestion_por_ejecutivo(cliente_http, org_a):
+    import os
+    h = login(cliente_http, org_a["email"])
+    cartera = crear_cartera(cliente_http, h, n=620)
+    cliente_http.put("/api/empresa", headers=h, json={"razon_social": "Estudio Prueba SpA", "wordmark": "ESTUDIO",
+                                                       "ciudad": "Santiago"})
+    yo = cliente_http.get("/api/auth/me", headers=h).json()
+    yo_id = (yo.get("usuario") or yo)["id"]
+    cliente_http.post("/api/cartera/asignar", headers=h, json={"cobranza_ids": [cartera["cobranza_id"]], "ejecutivo_ids": [yo_id]})
+    tipos = {t["codigo"]: t["id"] for t in cliente_http.get("/api/gestiones/tipos", headers=h).json()}
+    for codigo in ("llamada", "no_contesta", "whatsapp", "llamada"):
+        cliente_http.post("/api/gestiones/", headers=h, json={
+            "cobranza_id": cartera["cobranza_id"], "tipo_id": tipos[codigo], "descripcion": f"Gestión {codigo}"})
+    cliente_http.post("/api/pagos/", headers=h, json={
+        "cobranza_id": cartera["cobranza_id"], "monto": 11000, "capital": 10000, "honorarios": 1000})
+
+    r = cliente_http.get(f"/api/reportes/usuario/{yo_id}", headers=h)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["gestiones"] == 4 and d["recuperado"] == 11000 and d["para_cliente"] == 10000 and d["para_estudio"] == 1000
+    assert len(d["lista"]) == d["gestiones"] and d["comparacion"]["lectura"]
+    r = cliente_http.get(f"/api/reportes/usuario/{yo_id}/informe", headers=h)
+    assert r.status_code == 200 and r.content[:2] == b"PK"
+    if os.environ.get("GUARDAR_DOCS"):
+        import pathlib
+        pathlib.Path(os.environ["GUARDAR_DOCS"], "ejecutivo.docx").write_bytes(r.content)
+    ho = login(cliente_http, agregar_usuario(org_a["org_id"], "supervisor"))
+    assert cliente_http.get(f"/api/reportes/usuario/{yo_id}", headers=ho).status_code == 403

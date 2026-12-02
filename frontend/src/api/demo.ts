@@ -1852,6 +1852,32 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
     return ok(config, db.clientes.map((c) => ({ id: c.id, nombre: c.nombre_fantasia ?? c.razon_social })))
   }
 
+  // ---- detalle de una persona del equipo (versión simple para la demo) ----
+  const detalleUsuario = /^\/reportes\/usuario\/([^/]+)$/.exec(url)
+  if (metodo === 'GET' && detalleUsuario) {
+    const u = db.usuarios.find((x) => x.id === detalleUsuario[1])
+    if (!u) return error(404, 'Usuario no encontrado')
+    const p = (config.params ?? {}) as { desde?: string; hasta?: string }
+    const desde = p.desde ?? hoy().slice(0, 8) + '01'
+    const hasta = p.hasta ?? hoy()
+    const suyas = db.gestiones.filter((g) => g.usuario_id === u.id && g.fecha_gestion.slice(0, 10) >= desde && g.fecha_gestion.slice(0, 10) <= hasta)
+    const nombreTipo = (id: number | null) => db.tiposGestion.find((x) => x.id === id)?.nombre ?? 'Gestión'
+    const por_tipo: Record<string, number> = {}
+    for (const g of suyas) por_tipo[nombreTipo(g.tipo_id)] = (por_tipo[nombreTipo(g.tipo_id)] ?? 0) + 1
+    const cero = { gestiones: suyas.length, deudores_contactados: 0, tasa_contacto: 0, promesas: 0, acuerdos: 0, recuperado: 0, para_estudio: 0 }
+    return ok(config, {
+      usuario: { id: u.id, nombre: u.nombre, email: u.email, rol: 'operador', activo: u.activo },
+      desde, hasta, ...cero, por_tipo, dias_trabajados: new Set(suyas.map((g) => g.fecha_gestion.slice(0, 10))).size,
+      promedio_diario: suyas.length, dias_top: [], hora_pico: null, deudores_gestionados: new Set(suyas.map((g) => g.cobranza_id)).size,
+      pagos_ingresados: 0, monto_ingresado: 0, para_cliente: 0, pagos_cartera: 0, recuperado_por_semana: {},
+      cartera_asignada: 0, sin_gestion: 0,
+      lista: suyas.map((g) => ({ fecha: g.fecha_gestion.slice(0, 16).replace('T', ' '), numero: db.cobranzas.find((c) => c.id === g.cobranza_id)?.numero ?? 0,
+        deudor: '', tipo: nombreTipo(g.tipo_id), descripcion: g.descripcion })),
+      comparacion: { desde, hasta, lectura: ['Versión demo: la comparación real se calcula en el servidor.'],
+        filas: Object.entries(cero).map(([clave, actual]) => ({ clave, nombre: clave, actual, anterior: 0, variacion: null })) },
+    })
+  }
+
   // ---- sección Acuerdos: activos, en proceso (atrasados), dados de baja y cumplidos ----
   if (metodo === 'GET' && url === '/acuerdos/seguimiento') {
     const p = (config.params ?? {}) as { grupo?: string; solo_mios?: boolean; q?: string }

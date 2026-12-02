@@ -8,6 +8,7 @@ import CobranzaDetalle from './paginas/CobranzaDetalle'
 import Deudores from './paginas/Deudores'
 import Informes from './paginas/Informes'
 import Equipo from './paginas/Equipo'
+import EquipoUsuario from './paginas/EquipoUsuario'
 import Usuarios from './paginas/Usuarios'
 import NuevaCobranzaPagina from './paginas/NuevaCobranzaPagina'
 import Abonos from './paginas/Abonos'
@@ -59,6 +60,7 @@ export default function App() {
             <Route path="/deudores" element={<Deudores />} />
             <Route path="/informes" element={<ConPermiso permiso={['ver_totales', 'informes_clientes']}><Informes /></ConPermiso>} />
             <Route path="/equipo" element={<Equipo />} />
+            <Route path="/equipo/:id" element={<EquipoUsuario />} />
             <Route path="/usuarios" element={<Usuarios />} />
             <Route path="/mi-empresa" element={<MiEmpresa />} />
             <Route path="/configuracion" element={<Configuracion />} />

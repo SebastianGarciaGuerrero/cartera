@@ -15,7 +15,6 @@ export default function Usuarios() {
   const qc = useQueryClient()
   const [editando, setEditando] = useState<Usuario | null>(null)
   const [reseteando, setReseteando] = useState<Usuario | null>(null)
-  const [traspasando, setTraspasando] = useState<Usuario | null>(null)
   const [aviso, setAviso] = useState('')
 
   const { data: usuarios, isLoading } = useQuery({
@@ -111,12 +110,6 @@ export default function Usuarios() {
                       Reiniciar 2FA
                     </button>
                   )}
-                  {roles?.find((r) => r.id === u.rol_id)?.nombre !== 'mandante' && (
-                    <button className="btn btn-chico btn-secundario" onClick={() => setTraspasando(u)}
-                      title="Pasar sus gestiones, acuerdos, pagos y recordatorios a otra cuenta">
-                      Pasar su trabajo…
-                    </button>
-                  )}
                 </td>
               </tr>
             ))}
@@ -136,15 +129,6 @@ export default function Usuarios() {
         <ClaveTemporal
           usuario={reseteando}
           alCerrar={() => setReseteando(null)}
-        />
-      )}
-      {traspasando && (
-        <PasarTrabajo
-          origen={traspasando}
-          usuarios={(usuarios ?? []).filter((u) => u.id !== traspasando.id && u.activo
-            && roles?.find((r) => r.id === u.rol_id)?.nombre !== 'mandante')}
-          alCerrar={() => setTraspasando(null)}
-          alTerminar={(texto) => { setTraspasando(null); setAviso(texto); qc.invalidateQueries({ queryKey: ['gestiones'] }) }}
         />
       )}
       <RolesPermisos />
@@ -397,87 +381,6 @@ function ClaveTemporal({ usuario, alCerrar }: { usuario: Usuario; alCerrar: () =
             </div>
           </>
         )}
-      </form>
-    </div>
-  )
-}
-
-// ------------------------------------------------------------
-
-interface Conteo { gestiones: number; acuerdos: number; pagos: number; recordatorios: number; masivas_se_quedan: number }
-
-/** "1 acuerdo", "3 acuerdos" */
-const cuantos = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
-
-/**
- * Pasar el trabajo de una cuenta a otra (ej. lo que alguien hizo con la cuenta
- * del admin antes de tener la suya): gestiones registradas a mano, acuerdos,
- * pagos y recordatorios. Las cargas masivas se quedan. Primero muestra cuánto.
- */
-function PasarTrabajo({ origen, usuarios, alCerrar, alTerminar }: {
-  origen: Usuario
-  usuarios: Usuario[]
-  alCerrar: () => void
-  alTerminar: (aviso: string) => void
-}) {
-  const [destino, setDestino] = useState('')
-  const [error, setError] = useState('')
-  const elegido = usuarios.find((u) => u.id === destino)
-
-  const { data: conteo, isFetching } = useQuery({
-    queryKey: ['transferencia', origen.id, destino],
-    enabled: Boolean(destino),
-    queryFn: async () => (await api.get<Conteo>(`/usuarios/${origen.id}/transferencia`, {
-      params: { destino_id: destino } })).data,
-  })
-  const nada = conteo != null && conteo.gestiones + conteo.acuerdos + conteo.pagos + conteo.recordatorios === 0
-
-  const pasar = useMutation({
-    mutationFn: async () => (await api.post<{ transferido: Omit<Conteo, 'masivas_se_quedan'> }>(
-      `/usuarios/${origen.id}/transferir`, { destino_id: destino })).data,
-    onSuccess: ({ transferido: t }) => alTerminar(
-      `Listo: ${cuantos(t.gestiones, 'gestión', 'gestiones')}, ${cuantos(t.acuerdos, 'acuerdo', 'acuerdos')}, `
-      + `${cuantos(t.pagos, 'pago', 'pagos')} y ${cuantos(t.recordatorios, 'recordatorio', 'recordatorios')} `
-      + `de ${origen.nombre} quedaron a nombre de ${elegido?.nombre ?? 'la otra cuenta'}.`),
-    onError: (err) => setError(mensajeDeError(err)),
-  })
-
-  return (
-    <div className="modal-fondo" {...cierreDeFondo(() => { if (!pasar.isPending) alCerrar() })}>
-      <form className="modal" onClick={(e) => e.stopPropagation()}
-        onSubmit={(e) => { e.preventDefault(); setError(''); pasar.mutate() }}>
-        <h3>Pasar el trabajo de {origen.nombre}</h3>
-        <p className="suave">
-          Para cuando alguien trabajó con esta cuenta sin ser suya. Sus gestiones (salvo las de cargas
-          masivas), acuerdos, pagos y recordatorios quedan a nombre de la cuenta que elijas. No cambian
-          fechas, textos ni montos, y las gestiones no se marcan como editadas.
-        </p>
-        <label>
-          Pasar a
-          <select value={destino} onChange={(e) => setDestino(e.target.value)} required autoFocus>
-            <option value="">Elige la cuenta…</option>
-            {usuarios.map((u) => <option key={u.id} value={u.id}>{u.nombre} ({u.email})</option>)}
-          </select>
-        </label>
-        {destino && (isFetching && !conteo ? <p className="suave">Contando…</p> : conteo && (
-          <div className="aviso-demo">
-            Se pasarán a <strong>{elegido?.nombre}</strong>:{' '}
-            <strong>{cuantos(conteo.gestiones, 'gestión', 'gestiones')}</strong>,{' '}
-            <strong>{cuantos(conteo.acuerdos, 'acuerdo', 'acuerdos')}</strong>,{' '}
-            <strong>{cuantos(conteo.pagos, 'pago', 'pagos')}</strong> y{' '}
-            <strong>{cuantos(conteo.recordatorios, 'recordatorio', 'recordatorios')}</strong>.
-            {conteo.masivas_se_quedan > 0 && <> Las {conteo.masivas_se_quedan} gestiones de cargas masivas se quedan con {origen.nombre}.</>}
-          </div>
-        ))}
-        {error && <div className="alerta-error">{error}</div>}
-        <div className="fila">
-          <button className="btn btn-primario" disabled={!destino || !conteo || nada || pasar.isPending}>
-            {pasar.isPending ? 'Pasando…' : nada ? 'No hay nada que pasar' : 'Sí, pasar su trabajo'}
-          </button>
-          <button type="button" className="btn btn-secundario" onClick={alCerrar} disabled={pasar.isPending}>
-            Cancelar
-          </button>
-        </div>
       </form>
     </div>
   )
