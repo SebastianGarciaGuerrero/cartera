@@ -17,7 +17,7 @@ from uuid import UUID
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, Request, status, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -27,7 +27,7 @@ from openpyxl.utils import get_column_letter
 
 from app.database import get_db
 from app.security import get_current_user, usuario_autorizado
-from app.permisos import requiere_permiso
+from app.permisos import tiene_permiso
 from app.models.gestion import Gestion, TipoGestion
 from app.models.cobranza import Cobranza
 from app.models.deudor import Deudor
@@ -92,6 +92,38 @@ def _responder_xlsx(wb: Workbook, nombre_archivo: str) -> StreamingResponse:
     )
 
 
+def clientes_del_ejecutivo(db: Session, usuario: Usuario) -> list:
+    """Clientes donde el usuario tiene cobranzas asignadas."""
+    ids = {c for (c,) in db.query(Cobranza.cliente_id).filter(Cobranza.ejecutivo_id == usuario.id).distinct()}
+    return db.query(Cliente).filter(Cliente.id.in_(ids)).order_by(Cliente.razon_social).all() if ids else []
+
+
+def acceso_informe(
+    request: Request,
+    cliente_id: Optional[UUID] = Query(None),
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_current_user),
+) -> None:
+    """Con "ver totales", cualquier informe. Con "informes de sus clientes",
+    solo de un cliente donde tiene cobranzas asignadas."""
+    if tiene_permiso(request, usuario, "ver_totales"):
+        return
+    if not tiene_permiso(request, usuario, "informes_clientes"):
+        raise HTTPException(status_code=403, detail="Tu rol no permite descargar informes. Pídeselo a la administración.")
+    if cliente_id is None:
+        raise HTTPException(status_code=422, detail="Elige el cliente del informe.")
+    if cliente_id not in {c.id for c in clientes_del_ejecutivo(db, usuario)}:
+        raise HTTPException(status_code=403, detail="Solo puedes descargar informes de los clientes de tu cartera.")
+
+
+@router.get("/mis-clientes")
+def mis_clientes(request: Request, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+    """Los clientes de los que este usuario puede descargar informes."""
+    clientes = (db.query(Cliente).order_by(Cliente.razon_social).all()
+                if tiene_permiso(request, usuario, "ver_totales") else clientes_del_ejecutivo(db, usuario))
+    return [{"id": str(c.id), "nombre": c.nombre_fantasia or c.razon_social} for c in clientes]
+
+
 def _validar_cliente(db: Session, cliente_id: UUID) -> Cliente:
     """Devuelve el cliente o lanza 404."""
     cliente = db.get(Cliente, cliente_id)
@@ -103,7 +135,7 @@ def _validar_cliente(db: Session, cliente_id: UUID) -> Cliente:
     return cliente
 
 
-@router.get("/gestiones", dependencies=[Depends(requiere_permiso("ver_totales"))])
+@router.get("/gestiones", dependencies=[Depends(acceso_informe)])
 def exportar_gestiones(
     dias: int = Query(15, ge=1, le=365, description="Cuántos días hacia atrás incluir"),
     cliente_id: Optional[UUID] = Query(None, description="Filtrar por cliente"),
@@ -197,7 +229,7 @@ def exportar_gestiones(
     return _responder_xlsx(wb, f"gestiones_{nombre_filtro}_{dias}dias_{hoy}.xlsx")
 
 
-@router.get("/recupero", dependencies=[Depends(requiere_permiso("ver_totales"))])
+@router.get("/recupero", dependencies=[Depends(acceso_informe)])
 def exportar_recupero(
     anio: Optional[int] = Query(None, ge=2000, le=2100, description="Año (default: actual)"),
     mes: Optional[int] = Query(None, ge=1, le=12, description="Mes 1-12 (default: actual)"),
@@ -274,7 +306,7 @@ def exportar_recupero(
     return _responder_xlsx(wb, f"recupero_{nombre_filtro}_{anio}-{mes:02d}.xlsx")
 
 
-@router.get("/rendicion", dependencies=[Depends(requiere_permiso("ver_totales"))])
+@router.get("/rendicion", dependencies=[Depends(acceso_informe)])
 def exportar_rendicion(
     anio: Optional[int] = Query(None, ge=2000, le=2100, description="Año (default: actual)"),
     mes: Optional[int] = Query(None, ge=1, le=12, description="Mes 1-12 (default: actual)"),

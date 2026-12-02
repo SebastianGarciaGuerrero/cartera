@@ -598,3 +598,8 @@ textarea.texto-gestion:focus { outline: none; box-shadow: 0 0 0 4px rgba(63, 63,
 /* Aviso de gestión registrada con "Editar (10)" */
 .aviso-registrada { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .aviso-registrada .btn { flex-shrink: 0; }
+
+/* Columna del botón (Preparar/Presentar demanda): fija a la derecha aunque la tabla se desplace */
+.tabla .col-accion { position: sticky; right: 0; background: var(--tarjeta); white-space: nowrap;
+  box-shadow: -8px 0 8px -8px rgba(0, 0, 0, 0.18); }
+.tabla thead .col-accion { background: inherit; }

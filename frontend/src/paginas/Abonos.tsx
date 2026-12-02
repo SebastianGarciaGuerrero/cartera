@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import { useAuth } from '../auth'
 import { EtiquetaEstado, fechaLegible, fechaLocal, nombreCuota, Plata, rutConPuntos } from '../componentes/utiles'
 import { FormPago } from '../componentes/Finanzas'
+import { ListaPagos } from '../componentes/HistorialPagos'
 import type { PagoRegistrado } from '../componentes/Finanzas'
 import type { Acuerdo, AcuerdoDetalle, Cobranza, CobranzaDetalle, Cuota, Pago } from '../api/tipos'
 
@@ -213,6 +214,29 @@ export default function Abonos() {
           )}
         </>
       )}
+      <PagosIngresados />
     </>
+  )
+}
+
+/** Los pagos ingresados, por fecha: al abrir uno se ve su desglose, y el propio se corrige (fecha) o se anula. */
+function PagosIngresados() {
+  const [desde, setDesde] = useState(() => fechaLocal(new Date(new Date().getFullYear(), new Date().getMonth(), 1)))
+  const [hasta, setHasta] = useState(fechaLocal())
+  const [soloMios, setSoloMios] = useState(false)
+  return (
+    <section className="tarjeta separado">
+      <h2>Pagos ingresados</h2>
+      <div className="filtros">
+        <label>Desde <input type="date" value={desde} max={hasta} onChange={(e) => setDesde(e.target.value)} /></label>
+        <label>Hasta <input type="date" value={hasta} min={desde} onChange={(e) => setHasta(e.target.value)} /></label>
+        <label className="check">
+          <input type="checkbox" checked={soloMios} onChange={(e) => setSoloMios(e.target.checked)} />
+          Solo los que ingresé yo
+        </label>
+      </div>
+      <p className="suave">Toca un pago para ver su detalle. Si lo ingresaste tú, puedes corregir su fecha.</p>
+      {desde && hasta && <ListaPagos filtro={{ desde, hasta, solo_mios: soloMios }} />}
+    </section>
   )
 }

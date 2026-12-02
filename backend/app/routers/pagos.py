@@ -51,16 +51,20 @@ def listar_pagos(
     cuota_id: Optional[UUID] = None,
     desde: Optional[date] = None,
     hasta: Optional[date] = None,
+    solo_mios: bool = False,
     skip: int = 0,
     limit: int = 100,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_current_user),
 ):
     """
     Lista pagos con filtros. El rango de fechas (desde/hasta) sirve para armar
     el recupero mensual.
     """
-    query = db.query(Pago).options(joinedload(Pago.cobranza), joinedload(Pago.cuota),
+    query = db.query(Pago).options(joinedload(Pago.cobranza).joinedload(Cobranza.deudor), joinedload(Pago.cuota),
                                    joinedload(Pago.usuario))
+    if solo_mios:
+        query = query.filter(Pago.usuario_id == usuario.id)
     if cobranza_id is not None:
         query = query.filter(Pago.cobranza_id == cobranza_id)
     if deudor_id is not None:

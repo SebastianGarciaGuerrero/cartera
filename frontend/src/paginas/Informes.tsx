@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, descargarArchivo as descargar } from '../api/client'
-import type { Cliente } from '../api/tipos'
+import { useAuth } from '../auth'
 import { MESES } from '../componentes/utiles'
 
 export default function Informes() {
@@ -11,10 +11,16 @@ export default function Informes() {
   const [mes, setMes] = useState(String(hoy.getMonth() + 1))
   const [anio, setAnio] = useState(String(hoy.getFullYear()))
 
+  // Con "ver totales" salen todos los clientes; un ejecutivo, solo los de su cartera.
+  const { puede } = useAuth()
+  const todos = puede('ver_totales')
   const { data: clientes } = useQuery({
-    queryKey: ['clientes'],
-    queryFn: async () => (await api.get<Cliente[]>('/clientes/')).data,
+    queryKey: ['informes-clientes'],
+    queryFn: async () => (await api.get<{ id: string; nombre: string }[]>('/exportar/mis-clientes')).data,
   })
+  useEffect(() => {
+    if (!todos && !clienteId && clientes?.length) setClienteId(clientes[0].id)
+  }, [todos, clienteId, clientes])
 
   const filtroCliente: Record<string, string> = clienteId
     ? { cliente_id: clienteId }
@@ -28,14 +34,17 @@ export default function Informes() {
 
       <div className="filtros">
         <select value={clienteId} onChange={(e) => setClienteId(e.target.value)}>
-          <option value="">Todos los clientes</option>
+          {todos && <option value="">Todos los clientes</option>}
           {clientes?.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.nombre_fantasia ?? c.razon_social}
+              {c.nombre}
             </option>
           ))}
         </select>
       </div>
+      {!todos && clientes?.length === 0 && (
+        <div className="alerta-error">Aún no tienes cobranzas asignadas: los informes salen de los clientes de tu cartera.</div>
+      )}
 
       <div className="informes-grilla">
         <section className="tarjeta">

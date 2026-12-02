@@ -635,3 +635,33 @@ def test_seccion_acuerdos_por_grupo(cliente_http, org_a):
     fila = next(f for f in proceso["filas"] if f["numero"] == atrasado["numero"])
     assert fila["atrasadas"] >= 1 and fila["dias_atraso"] >= 40
     assert activos["conteos"] == proceso["conteos"] and proceso["conteos"]["en_proceso"] >= 1
+
+
+def test_mi_empresa_guarda_los_cambios(cliente_http, org_a):
+    h = login(cliente_http, org_a["email"])
+    datos = {"razon_social": "Estudio Prueba SpA", "wordmark": "ESTUDIO", "rut": "76.123.456-7",
+             "nombre_fantasia": "", "direccion": "Av. Siempre Viva 123", "instrucciones_pago": "Transferir a…"}
+    r = cliente_http.put("/api/empresa", headers=h, json=datos)
+    assert r.status_code == 200, r.text
+    datos["direccion"] = "Otra dirección 456"
+    r = cliente_http.put("/api/empresa", headers=h, json={**r.json(), **datos})
+    assert r.status_code == 200, r.text
+    assert cliente_http.get("/api/empresa", headers=h).json()["direccion"] == "Otra dirección 456"
+
+
+def test_ejecutivo_descarga_informes_de_sus_clientes(cliente_http, org_a):
+    h = login(cliente_http, org_a["email"])
+    suyo = crear_cartera(cliente_http, h, n=590)
+    ajeno = crear_cartera(cliente_http, h, n=591)
+    email = agregar_usuario(org_a["org_id"], "operador")
+    ejecutivo = next(u["id"] for u in cliente_http.get("/api/usuarios/", headers=h).json() if u["email"] == email)
+    assert cliente_http.post("/api/cartera/asignar", headers=h, json={
+        "cobranza_ids": [suyo["cobranza_id"]], "ejecutivo_ids": [ejecutivo]}).status_code == 200
+    he = login(cliente_http, email)
+    assert [c["id"] for c in cliente_http.get("/api/exportar/mis-clientes", headers=he).json()] == [suyo["cliente_id"]]
+    for informe in ("gestiones", "recupero", "rendicion"):
+        assert cliente_http.get(f"/api/exportar/{informe}", headers=he,
+                                params={"cliente_id": suyo["cliente_id"]}).status_code == 200, informe
+        assert cliente_http.get(f"/api/exportar/{informe}", headers=he,
+                                params={"cliente_id": ajeno["cliente_id"]}).status_code == 403
+        assert cliente_http.get(f"/api/exportar/{informe}", headers=he).status_code == 422

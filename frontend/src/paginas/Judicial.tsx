@@ -25,7 +25,7 @@ export default function Judicial() {
   }
 
   return (
-    <>
+    <div className="pagina-ancha">
       <header className="pagina-cabecera">
         <h1>Judicial</h1>
       </header>
@@ -66,7 +66,7 @@ export default function Judicial() {
       </div>
 
       {pestana === 'causas' ? <ListaCausas resumen={resumen} /> : <ParaDemandar />}
-    </>
+    </div>
   )
 }
 
@@ -260,7 +260,7 @@ function TablaDemanda({ filas, accion }: {
     <div className="tabla-desplazable">
       <table className="tabla">
         <thead>
-          <tr><th>N°</th><th>Deudor</th><th>Cliente</th><th className="der">Saldo</th><th>En cartera</th><th>Prescripción</th><th></th></tr>
+          <tr><th>N°</th><th>Deudor</th><th>Cliente</th><th className="der">Saldo</th><th>En cartera</th><th>Prescripción</th><th className="col-accion" /></tr>
         </thead>
         <tbody>
           {filas.map((c) => {
@@ -277,7 +277,7 @@ function TablaDemanda({ filas, accion }: {
                     <span className={dias != null && dias <= 90 ? 'texto-rojo' : ''}>{fechaLegible(c.fecha_prescripcion)}</span>
                   ) : <span className="suave">—</span>}
                 </td>
-                <td>{accion(c)}</td>
+                <td className="col-accion">{accion(c)}</td>
               </tr>
             )
           })}

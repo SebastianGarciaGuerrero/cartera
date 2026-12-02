@@ -85,6 +85,10 @@ class Pago(TenantMixin, Base):
     def usuario_nombre(self):
         return self.usuario.nombre if self.usuario else None
 
+    @property
+    def deudor_nombre(self):
+        return self.cobranza.deudor.nombre if self.cobranza and self.cobranza.deudor else None
+
     def __repr__(self):
         return f"<Pago(cobranza_id={self.cobranza_id}, monto={self.monto})>"
 

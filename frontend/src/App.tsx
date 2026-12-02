@@ -57,7 +57,7 @@ export default function App() {
             <Route path="/acuerdos" element={<Acuerdos />} />
             <Route path="/carga-masiva" element={<ConPermiso permiso={['carga_masiva', 'gestiones_masivas']}><CargaMasiva /></ConPermiso>} />
             <Route path="/deudores" element={<Deudores />} />
-            <Route path="/informes" element={<ConPermiso permiso="ver_totales"><Informes /></ConPermiso>} />
+            <Route path="/informes" element={<ConPermiso permiso={['ver_totales', 'informes_clientes']}><Informes /></ConPermiso>} />
             <Route path="/equipo" element={<Equipo />} />
             <Route path="/usuarios" element={<Usuarios />} />
             <Route path="/mi-empresa" element={<MiEmpresa />} />

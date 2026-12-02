@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, mensajeDeError } from '../api/client'
@@ -30,9 +30,14 @@ export default function MiEmpresa() {
     queryFn: async () => (await api.get<Empresa>('/empresa')).data,
   })
 
-  // Cuando llegan los datos del servidor, se cargan al formulario.
+  // Los datos del servidor se cargan al formulario UNA vez: si se vuelven a
+  // pedir (al volver a la pestaña, al subir el logo) no pisan lo que se está escribiendo.
+  const cargado = useRef(false)
   useEffect(() => {
-    if (data) setForm({ ...VACIA, ...data })
+    if (data && !cargado.current) {
+      cargado.current = true
+      setForm({ ...VACIA, ...data })
+    }
   }, [data])
 
   const guardar = useMutation({
@@ -166,7 +171,7 @@ export default function MiEmpresa() {
 
         {error && <div className="alerta-error">{error}</div>}
         {guardado && !guardar.isPending && (
-          <p className="nota">Datos guardados. Los próximos documentos ya salen con estos datos.</p>
+          <div className="alerta-exito">Datos guardados. Los próximos documentos ya salen con estos datos.</div>
         )}
         <div className="fila">
           <button className="btn btn-primario" disabled={guardar.isPending}>

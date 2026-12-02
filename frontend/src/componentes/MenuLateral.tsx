@@ -113,7 +113,7 @@ export function useMenu(): Grupo[] {
       { a: '/panel', nombre: 'Panel', icono: 'grafico' },
       { a: '/informes', nombre: 'Informes', icono: 'informe' },
       ...(esAdmin ? [{ a: '/equipo', nombre: 'Equipo', icono: 'personas' } as Item] : []),
-    ] : [],
+    ] : puede('informes_clientes') ? [{ a: '/informes', nombre: 'Informes', icono: 'informe' }] : [],
   }
 
   const administracion: Grupo = {

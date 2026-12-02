@@ -21,6 +21,8 @@ demanda. Lo que está aquí es lo que NO es para todos:
                        sistema (acuerdo, pago...); las propias las edita cada uno
   gestiones_eliminar   borrar gestiones cargadas en bloque (una o la carga
                        completa); por defecto solo el administrador
+  informes_clientes    descargar los informes (gestiones, recupero, rendición)
+                       de los clientes donde tiene cobranzas asignadas
 
 Cada estudio puede ajustar la tabla desde Configuración → Roles y permisos
 (se guarda en organizaciones.configuracion["permisos"]). El administrador
@@ -46,6 +48,7 @@ PERMISOS = {
     "pagos_anular": "Anular pagos mal ingresados",
     "gestiones_editar": "Editar gestiones de otros",
     "gestiones_eliminar": "Borrar gestiones cargadas en bloque",
+    "informes_clientes": "Descargar los informes de los clientes de su cartera",
 }
 
 # Los roles que se pueden ajustar (el admin siempre tiene todo).
@@ -55,7 +58,9 @@ POR_DEFECTO: dict[str, set[str]] = {
     "supervisor": set(PERMISOS) - {"gestiones_eliminar"},
     "abogado": {"judicial_causas", "judicial_tramites"},
     "procurador": {"judicial_tramites"},
-    "operador": set(),  # ejecutivos: gestionan sus casos; ingresar cobranzas es de la administración
+    # ejecutivos: gestionan sus casos y descargan los informes de sus clientes;
+    # ingresar cobranzas es de la administración
+    "operador": {"informes_clientes"},
     "viewer": set(),
 }
 

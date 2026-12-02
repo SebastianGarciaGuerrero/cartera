@@ -16,11 +16,15 @@ import { cierreDeFondo, fechaHoraLegible, fechaLegible, fechaLocal, NOMBRE_FORMA
 
 const vigente = (p: Pago) => !p.anulado_at
 
-export function usePagos(filtro: { deudor_id?: string; cobranza_id?: string }) {
-  const clave = filtro.deudor_id ? ['pagos-deudor', filtro.deudor_id] : ['pagos', filtro.cobranza_id]
+export interface FiltroPagos { deudor_id?: string; cobranza_id?: string; desde?: string; hasta?: string; solo_mios?: boolean }
+
+export function usePagos(filtro: FiltroPagos) {
+  const general = !filtro.deudor_id && !filtro.cobranza_id
+  const clave = filtro.deudor_id ? ['pagos-deudor', filtro.deudor_id]
+    : general ? ['pagos-deudor', 'general', filtro.desde, filtro.hasta, filtro.solo_mios] : ['pagos', filtro.cobranza_id]
   return useQuery({
     queryKey: clave,
-    enabled: Boolean(filtro.deudor_id || filtro.cobranza_id),
+    enabled: Boolean(filtro.deudor_id || filtro.cobranza_id || filtro.desde),
     queryFn: async () => (await api.get<Pago[]>('/pagos/', { params: { ...filtro, limit: 500 } })).data,
   })
 }
@@ -102,10 +106,14 @@ export default function HistorialPagos({ deudorId, cobranzaId, alCerrar }: {
 }
 
 /** Los pagos con su fecha; al abrir uno, su desglose y (con permiso) "Anular este pago". */
-export function ListaPagos({ deudorId, cobranzaId, alNavegar }: {
-  deudorId?: string; cobranzaId?: string; alNavegar?: () => void
+export function ListaPagos({ deudorId, cobranzaId, filtro, alNavegar }: {
+  deudorId?: string; cobranzaId?: string
+  /** Pagos de todas las cobranzas (pantalla Pagos y abonos): por fechas y, si se pide, solo los míos. */
+  filtro?: FiltroPagos
+  alNavegar?: () => void
 }) {
-  const { data: pagos, isLoading } = usePagos(deudorId ? { deudor_id: deudorId } : { cobranza_id: cobranzaId })
+  const varias = Boolean(deudorId || filtro)
+  const { data: pagos, isLoading } = usePagos(filtro ?? (deudorId ? { deudor_id: deudorId } : { cobranza_id: cobranzaId }))
   const [abierto, setAbierto] = useState<string | null>(null)
   if (isLoading) return <p className="suave">Cargando…</p>
   return (
@@ -119,7 +127,8 @@ export function ListaPagos({ deudorId, cobranzaId, alNavegar }: {
               <span className="historial-fecha">{fechaLegible(p.fecha_pago)}</span>
               <span className="historial-detalle">
                 {p.numero_cuota != null ? nombreCuota(p.numero_cuota, null, 'Cuota ') : p.estado_pago === 'abono' ? 'Abono' : 'Pago'}
-                {deudorId && p.numero_cobranza && ` · Cobranza N° ${p.numero_cobranza}`}
+                {varias && p.numero_cobranza && ` · N° ${p.numero_cobranza}`}
+                {filtro && p.deudor_nombre && ` · ${p.deudor_nombre}`}
                 {p.forma_pago && ` · ${NOMBRE_FORMA[p.forma_pago] ?? p.forma_pago}`}
                 {p.anulado_at && <span className="etiqueta etiqueta-castigo">Anulado</span>}
               </span>
@@ -135,7 +144,7 @@ export function ListaPagos({ deudorId, cobranzaId, alNavegar }: {
                 {p.numero_comprobante && <><dt>Comprobante</dt><dd className="mono">{p.numero_comprobante}</dd></>}
                 {p.usuario_nombre && <><dt>Registró</dt><dd>{p.usuario_nombre}{p.created_at && ` · ${fechaHoraLegible(p.created_at)}`}</dd></>}
                 {p.observaciones && <><dt>Comentario</dt><dd>{p.observaciones}</dd></>}
-                {deudorId && <><dt>Cobranza</dt><dd><Link to={`/cobranzas/${p.cobranza_id}`} onClick={alNavegar}>Ver cobranza N° {p.numero_cobranza}</Link></dd></>}
+                {varias && <><dt>Cobranza</dt><dd><Link to={`/cobranzas/${p.cobranza_id}`} onClick={alNavegar}>Ver cobranza N° {p.numero_cobranza}</Link></dd></>}
                 {p.anulado_at && (
                   <><dt>Anulado</dt><dd>{fechaHoraLegible(p.anulado_at)}{p.anulado_por_nombre && ` por ${p.anulado_por_nombre}`}
                     {p.motivo_anulacion && <div className="suave">Motivo: {p.motivo_anulacion}</div>}</dd></>
@@ -151,7 +160,7 @@ export function ListaPagos({ deudorId, cobranzaId, alNavegar }: {
           </li>
         )
       })}
-      {pagos?.length === 0 && <li className="vacio">Aún no hay pagos registrados.</li>}
+      {pagos?.length === 0 && <li className="vacio">{filtro ? 'No hay pagos en estas fechas.' : 'Aún no hay pagos registrados.'}</li>}
     </ul>
   )
 }

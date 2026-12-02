@@ -72,6 +72,7 @@ class PagoResponse(PagoBase):
     numero_cobranza: Optional[int] = None
     numero_cuota: Optional[int] = None
     usuario_nombre: Optional[str] = None
+    deudor_nombre: Optional[str] = None
     # Anulación (un pago mal ingresado se anula; no se borra ni se edita).
     anulado_at: Optional[datetime] = None
     anulado_por_nombre: Optional[str] = None

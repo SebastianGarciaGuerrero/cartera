@@ -435,13 +435,14 @@ const PERMISOS: Record<string, string> = {
   pagos_anular: 'Anular pagos mal ingresados',
   gestiones_editar: 'Editar gestiones de otros',
   gestiones_eliminar: 'Borrar gestiones cargadas en bloque',
+  informes_clientes: 'Descargar los informes de los clientes de su cartera',
 }
 const ROLES_AJUSTABLES = ['supervisor', 'abogado', 'procurador', 'operador', 'viewer']
 const PERMISOS_DEFECTO: Record<string, string[]> = {
   supervisor: Object.keys(PERMISOS).filter((p) => p !== 'gestiones_eliminar'),
   abogado: ['judicial_causas', 'judicial_tramites'],
   procurador: ['judicial_tramites'],
-  operador: [], // gestionan sus casos; ingresar cobranzas es de la administración
+  operador: ['informes_clientes'], // gestionan sus casos y bajan los informes de sus clientes
   viewer: [],
 }
 function permisosDe(db: DB, rol: string): string[] {
@@ -1449,9 +1450,12 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
     const delDeudor = params.deudor_id ? new Set(db.cobranzas.filter((c) => c.deudor_id === params.deudor_id).map((c) => c.id)) : null
     const cuotas = new Map(db.acuerdos.flatMap((a) => a.cuotas.map((q) => [q.id, q.numero_cuota] as const)))
     return ok(config, db.pagos
-      .filter((p) => (!params.cobranza_id || p.cobranza_id === params.cobranza_id) && (!delDeudor || delDeudor.has(p.cobranza_id)))
+      .filter((p) => (!params.cobranza_id || p.cobranza_id === params.cobranza_id) && (!delDeudor || delDeudor.has(p.cobranza_id))
+        && (!params.desde || p.fecha_pago >= String(params.desde)) && (!params.hasta || p.fecha_pago <= String(params.hasta))
+        && (!params.solo_mios || p.usuario_id === usuarioDelToken(config, db).id))
       .sort((a, b) => b.fecha_pago.localeCompare(a.fecha_pago))
       .map((p) => ({ ...p, numero_cobranza: db.cobranzas.find((c) => c.id === p.cobranza_id)?.numero ?? null,
+        deudor_nombre: db.deudores.find((d) => d.id === db.cobranzas.find((c) => c.id === p.cobranza_id)?.deudor_id)?.nombre ?? null,
         numero_cuota: p.cuota_id ? cuotas.get(p.cuota_id) ?? null : null,
         usuario_nombre: db.usuarios.find((x) => x.id === p.usuario_id)?.nombre ?? null,
         anulado_por_nombre: db.usuarios.find((x) => x.id === (p as { anulado_por?: string }).anulado_por)?.nombre ?? null })))
@@ -1842,6 +1846,10 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
     }
     guardarDB(db)
     return ok(config, conNombres(c))
+  }
+
+  if (metodo === 'GET' && url === '/exportar/mis-clientes') {
+    return ok(config, db.clientes.map((c) => ({ id: c.id, nombre: c.nombre_fantasia ?? c.razon_social })))
   }
 
   // ---- sección Acuerdos: activos, en proceso (atrasados), dados de baja y cumplidos ----
