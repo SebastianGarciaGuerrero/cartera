@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, mensajeDeError } from '../api/client'
 import { MARCA } from '../marca'
+import CampoClave from '../componentes/CampoClave'
 
 // Dos pantallas públicas:
 //  /recuperar    → pide el email y manda un enlace (la respuesta es la misma
@@ -112,12 +113,12 @@ export function Restablecer() {
           </p>
           <label>
             Contraseña nueva
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+            <CampoClave value={password} onChange={(e) => setPassword(e.target.value)}
               autoComplete="new-password" minLength={12} autoFocus required />
           </label>
           <label>
             Repetir contraseña
-            <input type="password" value={repetir} onChange={(e) => setRepetir(e.target.value)}
+            <CampoClave value={repetir} onChange={(e) => setRepetir(e.target.value)}
               autoComplete="new-password" minLength={12} required />
           </label>
           {!token && <div className="alerta-error">El enlace está incompleto. Pide uno nuevo.</div>}

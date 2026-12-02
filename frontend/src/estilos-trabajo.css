@@ -603,3 +603,30 @@ textarea.texto-gestion:focus { outline: none; box-shadow: 0 0 0 4px rgba(63, 63,
 .tabla .col-accion { position: sticky; right: 0; background: var(--tarjeta); white-space: nowrap;
   box-shadow: -8px 0 8px -8px rgba(0, 0, 0, 0.18); }
 .tabla thead .col-accion { background: inherit; }
+
+/* ---------- Login: textos centrados y contraseña con "ver" ---------- */
+.login-caja { width: min(400px, calc(100vw - 32px)); padding: 36px 36px 28px; gap: 14px; }
+.login-marca, .login-titulo, .login-subtitulo { text-align: center; }
+.login-subtitulo { letter-spacing: 2px; line-height: 1.5; max-width: 280px; }
+.login-encabezado { text-align: center; margin: 2px 0 4px; }
+.login-encabezado h1 { font-size: 19px; font-weight: 700; margin: 0 0 4px; color: var(--texto); }
+.login-encabezado p { margin: 0; font-size: 13.5px; color: var(--texto-suave); }
+.login-caja label { font-size: 13px; font-weight: 600; color: var(--texto); }
+.login-caja label input { margin-top: 6px; width: 100%; padding: 11px 12px; font-size: 14.5px; }
+.login-caja > .btn-primario { padding: 12px; font-size: 15px; margin-top: 4px; }
+.login-caja .aviso-demo { text-align: center; }
+.login-caja .alerta-error { text-align: center; }
+.login-enlace { text-align: center; font-size: 13.5px; color: var(--texto-suave); text-decoration: none; }
+.login-enlace:hover { color: var(--acento); text-decoration: underline; }
+.login-caja .pie-firma { border-top: 1px solid var(--borde, #e5e7eb); padding-top: 14px; margin-top: 4px; }
+
+/* Contraseña con botón para mostrarla */
+.campo-clave { position: relative; display: block; }
+.campo-clave input { padding-right: 44px !important; width: 100%; }
+.ver-clave {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  margin-top: 3px; width: 34px; height: 34px; display: grid; place-items: center;
+  background: none; border: 0; border-radius: 8px; color: var(--texto-suave); cursor: pointer;
+}
+.ver-clave:hover { color: var(--texto); background: rgba(0, 0, 0, 0.05); }
+.ver-clave:focus-visible { outline: 2px solid var(--acento); outline-offset: 1px; }

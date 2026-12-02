@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { mensajeDeError, ES_DEMO } from '../api/client'
 import { MARCA } from '../marca'
+import CampoClave from '../componentes/CampoClave'
 
 // Ingreso en dos pasos cuando la cuenta tiene 2FA: primero email y
 // contraseña; si corresponde, después el código de 6 dígitos de la app
@@ -50,10 +51,15 @@ export default function Login() {
           <div className="login-subtitulo">{MARCA.eslogan}</div>
         </div>
 
+        <div className="login-encabezado">
+          <h1>{mfaToken ? 'Verificación en dos pasos' : 'Inicia sesión'}</h1>
+          <p>{mfaToken ? 'Ingresa el código para terminar de entrar.' : 'Ingresa con tu correo y contraseña.'}</p>
+        </div>
+
         {!mfaToken ? (
           <>
             <label>
-              Email
+              Correo electrónico
               <input
                 type="email"
                 value={email}
@@ -67,8 +73,7 @@ export default function Login() {
 
             <label>
               Contraseña
-              <input
-                type="password"
+              <CampoClave
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="current-password"
@@ -121,7 +126,7 @@ export default function Login() {
             Volver
           </button>
         ) : (
-          !ES_DEMO && <Link to="/recuperar" className="suave">¿Olvidaste tu contraseña?</Link>
+          !ES_DEMO && <Link to="/recuperar" className="login-enlace">¿Olvidaste tu contraseña?</Link>
         )}
 
         <div className="pie-firma">
