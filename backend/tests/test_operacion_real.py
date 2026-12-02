@@ -707,6 +707,18 @@ def test_informe_de_gestion_por_ejecutivo(cliente_http, org_a):
     d = r.json()
     assert d["gestiones"] == 4 and d["recuperado"] == 11000 and d["para_cliente"] == 10000 and d["para_estudio"] == 1000
     assert len(d["lista"]) == d["gestiones"] and d["comparacion"]["lectura"]
+    assert d["cargas_masivas"] == 0 and d["gestiones_masivas"] == 0
+    wb = Workbook()
+    wb.active.append(["N° cobranza", "Tipo", "Gestión"])
+    wb.active.append([cartera["numero"], "Llamada", "Histórica"])
+    buf = BytesIO()
+    wb.save(buf)
+    cargar(cliente_http, h, "/api/importar/gestiones", buf.getvalue())
+    d = cliente_http.get(f"/api/reportes/usuario/{yo_id}", headers=h).json()
+    assert d["cargas_masivas"] == 1 and d["gestiones_masivas"] == 1 and d["gestiones"] == 4
+    historial = cliente_http.get("/api/gestiones/", params={"cobranza_id": cartera["cobranza_id"]}, headers=h).json()
+    masiva = next(g for g in historial if g["es_masivo"])
+    assert masiva["subido_por_nombre"] == (yo.get("usuario") or yo)["nombre"]
     r = cliente_http.get(f"/api/reportes/usuario/{yo_id}/informe", headers=h)
     assert r.status_code == 200 and r.content[:2] == b"PK"
     if os.environ.get("GUARDAR_DOCS"):

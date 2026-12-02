@@ -31,6 +31,8 @@ interface Detalle {
   para_estudio: number
   recuperado_por_semana: Record<string, number>
   cartera_asignada: number
+  cargas_masivas: number
+  gestiones_masivas: number
   sin_gestion: number
   lista: { fecha: string; numero: number; deudor: string; tipo: string; descripcion: string }[]
   comparacion: {
@@ -120,6 +122,7 @@ export default function EquipoUsuario() {
             <dt>Pagos que ingresó</dt><dd>{d.pagos_ingresados} · <Plata valor={d.monto_ingresado} /></dd>
             <dt>Deudores gestionados</dt><dd>{d.deudores_gestionados}</dd>
             <dt>Días trabajados</dt><dd>{d.dias_trabajados} · {d.promedio_diario} gestiones por día</dd>
+            <dt>Cargas masivas</dt><dd>{d.cargas_masivas} {d.cargas_masivas === 1 ? 'carga' : 'cargas'} · {d.gestiones_masivas.toLocaleString('es-CL')} gestiones masivas <span className="suave">(no suman a sus gestiones)</span></dd>
             <dt>Cartera asignada</dt><dd>{d.cartera_asignada} abiertas{d.sin_gestion > 0 && <span className="texto-rojo"> · {d.sin_gestion} sin gestión</span>}</dd>
             {d.dias_top.length > 0 && <><dt>Días con más gestiones</dt><dd>{d.dias_top.map((x) => `${fechaLegible(x.fecha)} (${x.gestiones})`).join(' · ')}</dd></>}
             {d.hora_pico != null && <><dt>Hora con más gestiones</dt><dd>{d.hora_pico}:00 a {d.hora_pico + 1}:00</dd></>}

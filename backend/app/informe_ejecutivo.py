@@ -31,6 +31,7 @@ from app.models.cobranza import Cobranza
 from app.models.empresa import Empresa
 from app.models.gestion import TIPOS_DE_SISTEMA, Gestion, TipoGestion
 from app.models.pago import Pago
+from app.models.trabajo import Trabajo
 from app.models.usuario import Usuario
 from app.operaciones import ABIERTAS
 
@@ -99,6 +100,13 @@ def metricas(db: Session, usuario: Usuario, desde: date, hasta: date, con_detall
         lunes = p.fecha_pago - timedelta(days=p.fecha_pago.weekday())
         por_semana[lunes] += _entero(p.monto)
 
+    # Cargas masivas de gestiones que subió (sin contar las pruebas) y cuántas gestiones dejaron.
+    cargas = [tr for tr in db.query(Trabajo).filter(Trabajo.tipo == "carga_gestiones", Trabajo.creado_por == usuario.id,
+                                                    Trabajo.estado == "terminado",
+                                                    Trabajo.created_at >= ini, Trabajo.created_at <= fin).all()
+              if not (tr.resultado or {}).get("simulacion")]
+    masivas = (db.query(Gestion).filter(Gestion.carga_id.in_([tr.id for tr in cargas])).count() if cargas else 0)
+
     asignadas = {c for (c,) in db.query(Cobranza.id).filter(Cobranza.ejecutivo_id == usuario.id,
                                                              Cobranza.estado.in_(ABIERTAS))}
     datos = {
@@ -125,6 +133,8 @@ def metricas(db: Session, usuario: Usuario, desde: date, hasta: date, con_detall
         "para_estudio": honorarios,
         "pagos_cartera": len(de_su_cartera),
         "recuperado_por_semana": {d.isoformat(): n for d, n in sorted(por_semana.items())},
+        "cargas_masivas": len(cargas),
+        "gestiones_masivas": masivas,
         "cartera_asignada": len(asignadas),
         "sin_gestion": len(asignadas - cobranzas),
     }
@@ -272,7 +282,10 @@ def documento(emp: Empresa, datos: dict, comp: dict, emitido: date):
          "Pagos que ingresó", f"{datos['pagos_ingresados']} · {_clp(datos['monto_ingresado'])}"],
         ["Promesas de pago", datos["promesas"], "Acuerdos de pago", datos["acuerdos"]],
         ["Promedio por día trabajado", datos["promedio_diario"], "Cartera asignada (abiertas)", datos["cartera_asignada"]],
+        ["Cargas masivas subidas", datos["cargas_masivas"], "Gestiones masivas cargadas", datos["gestiones_masivas"]],
     ], [4.6, 2.2, 5.6, 3.6], derecha=(1, 3), tam=8.5)
+    ed.parrafo(doc, "Las gestiones masivas (historial importado en bloque) no se suman a las gestiones realizadas.",
+               antes=3, despues=0, tam=8, color=ed.PLOMO, cursiva=True)
     del t
 
     # Gráficos: recupero por semana y gestiones por tipo.

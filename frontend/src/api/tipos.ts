@@ -213,6 +213,8 @@ export interface Gestion {
   usuario_id: string
   usuario_nombre: string | null
   es_masivo: boolean
+  /** Carga masiva: quién subió la planilla. */
+  subido_por_nombre?: string | null
   tipo_id: number | null
   descripcion: string
   fecha_gestion: string

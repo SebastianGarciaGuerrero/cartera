@@ -1870,7 +1870,7 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       desde, hasta, ...cero, por_tipo, dias_trabajados: new Set(suyas.map((g) => g.fecha_gestion.slice(0, 10))).size,
       promedio_diario: suyas.length, dias_top: [], hora_pico: null, deudores_gestionados: new Set(suyas.map((g) => g.cobranza_id)).size,
       pagos_ingresados: 0, monto_ingresado: 0, para_cliente: 0, pagos_cartera: 0, recuperado_por_semana: {},
-      cartera_asignada: 0, sin_gestion: 0,
+      cartera_asignada: 0, sin_gestion: 0, cargas_masivas: 0, gestiones_masivas: 0,
       lista: suyas.map((g) => ({ fecha: g.fecha_gestion.slice(0, 16).replace('T', ' '), numero: db.cobranzas.find((c) => c.id === g.cobranza_id)?.numero ?? 0,
         deudor: '', tipo: nombreTipo(g.tipo_id), descripcion: g.descripcion })),
       comparacion: { desde, hasta, lectura: ['Versión demo: la comparación real se calcula en el servidor.'],

@@ -98,6 +98,19 @@ class Gestion(TenantMixin, Base):
         """Nombre de quien registró la gestión (para mostrar en el historial)."""
         return self.usuario.nombre if self.usuario else None
 
+    # La carga masiva que la creó (para mostrar quién subió la planilla).
+    carga = relationship("Trabajo", primaryjoin="foreign(Gestion.carga_id) == Trabajo.id", viewonly=True)
+
+    @property
+    def subido_por_nombre(self):
+        """Quién subió la planilla, si la gestión vino de una carga masiva."""
+        if not self.es_masivo or self.carga is None:
+            return None
+        from app.models.usuario import Usuario
+        from sqlalchemy.orm import object_session
+        u = object_session(self).get(Usuario, self.carga.creado_por)
+        return u.nombre if u else None
+
     @property
     def editada_por_nombre(self):
         return self.editor.nombre if self.editor else None

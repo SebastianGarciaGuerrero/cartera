@@ -695,3 +695,8 @@ button.copiable:hover { filter: brightness(0.95); text-decoration: underline dot
 .barras li { display: grid; grid-template-columns: minmax(110px, 38%) 1fr auto; align-items: center; gap: 10px; font-size: 13px; }
 .barra { height: 10px; background: #eef0f3; border-radius: 4px; overflow: hidden; }
 .barra span { display: block; height: 100%; background: #3b4250; border-radius: 4px; }
+
+/* Gestión masiva: "Masivo" destacado y, en chico, quién subió la planilla */
+.gestion-masiva { display: inline-flex; align-items: center; gap: 6px; }
+.gestion-masiva .tag-masivo { margin-left: 0; text-transform: uppercase; }
+.gestion-masiva small { font-size: 11px; color: var(--texto-suave); font-weight: 400; }

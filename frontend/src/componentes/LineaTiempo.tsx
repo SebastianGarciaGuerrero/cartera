@@ -66,11 +66,15 @@ export default function LineaTiempo({ gestiones, cobranzas }: {
                     )}
                   </span>
                   <span className="suave gestion-meta">
-                    {g.usuario_nombre && (
-                      <span className="gestion-usuario">
-                        {g.usuario_nombre}
-                        {g.es_masivo && <span className="tag-masivo">masivo</span>}
+                    {g.es_masivo ? (
+                      <span className="gestion-usuario gestion-masiva"
+                        title={`Gestión cargada en bloque${g.subido_por_nombre ? ` por ${g.subido_por_nombre}` : ''}`}>
+                        <span className="tag-masivo">Masivo</span>
+                        <small>{g.subido_por_nombre ?? g.usuario_nombre}
+                          {g.subido_por_nombre && g.usuario_nombre && g.usuario_nombre !== g.subido_por_nombre && ` · hecha por ${g.usuario_nombre}`}</small>
                       </span>
+                    ) : g.usuario_nombre && (
+                      <span className="gestion-usuario">{g.usuario_nombre}</span>
                     )}
                     {fechaHoraLegible(g.fecha_gestion)}
                     {(g.ediciones ?? 0) > 0 && (
