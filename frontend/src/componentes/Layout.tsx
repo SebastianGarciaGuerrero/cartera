@@ -1,3 +1,4 @@
+import BarraActividad from './BarraActividad'
 import { Link, Outlet, Navigate, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
@@ -61,6 +62,7 @@ export default function Layout() {
       </aside>
 
       <div className="principal">
+        <BarraActividad />
         <BarraSuperior avisos={avisos} />
         <main className="contenido">
           <Outlet />

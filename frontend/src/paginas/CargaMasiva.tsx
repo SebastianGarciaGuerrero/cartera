@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, descargarArchivo, mensajeDeError } from '../api/client'
@@ -80,6 +80,47 @@ function descargarErrores(r: ResultadoCarga) {
   URL.revokeObjectURL(url)
 }
 
+/** Pantalla de espera de una carga: etapa, porcentaje, filas por segundo y tiempo restante. */
+function AvanceCarga({ archivo, estado, procesadas, total, pct }: {
+  archivo: string | null; estado: string; procesadas: number; total: number; pct: number
+}) {
+  // Velocidad medida desde que empezó a avanzar (el servidor informa cada 200 filas).
+  const inicio = useRef<{ ms: number; filas: number } | null>(null)
+  const [ahora, setAhora] = useState(() => Date.now())
+  useEffect(() => {
+    const reloj = window.setInterval(() => setAhora(Date.now()), 1000)
+    return () => window.clearInterval(reloj)
+  }, [])
+  useEffect(() => {
+    if (procesadas > 0 && inicio.current === null) inicio.current = { ms: Date.now(), filas: procesadas }
+  }, [procesadas])
+  const base = inicio.current
+  const segundos = base ? (ahora - base.ms) / 1000 : 0
+  const porSegundo = base && segundos > 2 ? (procesadas - base.filas) / segundos : 0
+  const restante = porSegundo > 0 && total > procesadas ? Math.round((total - procesadas) / porSegundo) : null
+  const etapa = estado === 'en_cola' ? 'En cola: empieza en un momento'
+    : total === 0 ? 'Leyendo el archivo' : procesadas === 0 ? 'Revisando las columnas' : 'Guardando las filas'
+  return (
+    <div className="avance-carga" aria-live="polite">
+      <div className="avance-carga-cabecera">
+        <span className="avance-carga-nombre"><span className="girador" aria-hidden="true" /><strong>{archivo ?? 'Archivo'}</strong></span>
+        <span className="avance-carga-pct">{total > 0 ? `${pct} %` : ''}</span>
+      </div>
+      <div className={`barra-avance${total === 0 ? ' indeterminada' : ''}`} role="progressbar"
+        aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+        <span style={{ width: total > 0 ? `${Math.max(pct, 2)}%` : undefined }} />
+      </div>
+      <div className="avance-carga-datos">
+        <span>{etapa}</span>
+        {total > 0 && <span>{procesadas.toLocaleString('es-CL')} de {total.toLocaleString('es-CL')} filas</span>}
+        {porSegundo > 0 && <span>{Math.round(porSegundo).toLocaleString('es-CL')} filas/s</span>}
+        {restante != null && <span>Queda{restante >= 60 ? 'n' : ''} ~{restante >= 60 ? `${Math.ceil(restante / 60)} min` : `${restante} s`}</span>}
+      </div>
+      <p className="nota">Puedes seguir trabajando en otras pantallas: la carga sigue y te aviso cuando termine.</p>
+    </div>
+  )
+}
+
 function Progreso({ trabajoId, alTerminar }: { trabajoId: string; alTerminar?: () => void }) {
   const qc = useQueryClient()
   const { data: t } = useTrabajo(trabajoId)
@@ -92,21 +133,13 @@ function Progreso({ trabajoId, alTerminar }: { trabajoId: string; alTerminar?: (
     }
     alTerminar?.()
   }, [termino, qc, alTerminar])
-  if (!t) return <p className="suave">Iniciando la carga…</p>
+  if (!t) return <div className="pantalla-carga">Subiendo el archivo…</div>
   const enCurso = !termino
   const pct = t.total > 0 ? Math.round((t.procesadas / t.total) * 100) : 0
   const r = t.resultado
   return (
     <div className="resultado-carga">
-      {enCurso && (
-        <>
-          <p><strong>Cargando {t.archivo}…</strong> {t.total > 0 && `${t.procesadas.toLocaleString('es-CL')} de ${t.total.toLocaleString('es-CL')} filas`}</p>
-          <div className="barra-avance" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-            <span style={{ width: `${pct}%` }} />
-          </div>
-          <p className="nota">Puedes seguir trabajando: la carga sigue aunque cambies de pantalla.</p>
-        </>
-      )}
+      {enCurso && <AvanceCarga archivo={t.archivo} estado={t.estado} procesadas={t.procesadas} total={t.total} pct={pct} />}
       {t.estado === 'error' && <div className="alerta-error">{r?.error ?? 'La carga falló.'}</div>}
       {t.estado === 'terminado' && r && (
         <>

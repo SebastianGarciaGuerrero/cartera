@@ -31,6 +31,14 @@
 
 Acordados, pero en espera hasta que se pidan:
 
+- **Optimizar tiempos de espera (marzo 2027, tercer mes de operación)**: a
+  ~15.000 gestiones por semana, en marzo habrá ~200 mil. Antes de que se
+  note: totales de Panel, Equipo, informe por ejecutivo y agenda del equipo
+  calculados en la base (GROUP BY, no fila por fila en Python) y resúmenes
+  precalculados por mes; revisar "Query Performance" de Supabase con los
+  datos reales; limpiar registros viejos que no aportan (sesiones vencidas,
+  trabajos de carga de más de 90 días, eventos de acceso antiguos). Meta: que
+  ninguna pantalla pase de 1 segundo, sin subir de plan.
 - **Colores editables**: que cada organización elija los colores de la app
   (acento, barra lateral, botones) desde Configuración, con vista previa y
   contraste revisado. Los colores ya están en variables CSS: se guardan en

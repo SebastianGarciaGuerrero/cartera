@@ -1,3 +1,4 @@
+import BarraActividad from './BarraActividad'
 import { NavLink, Outlet, Navigate, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
@@ -69,6 +70,7 @@ export default function PortalLayout() {
       </aside>
 
       <main className="contenido">
+        <BarraActividad />
         {habilitado || ubicacion.pathname === '/portal/mi-cuenta' ? <Outlet /> : (
           <section className="tarjeta">
             <h2>Portal no disponible</h2>
