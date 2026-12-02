@@ -39,6 +39,25 @@ Acordados, pero en espera hasta que se pidan:
   datos reales; limpiar registros viejos que no aportan (sesiones vencidas,
   trabajos de carga de más de 90 días, eventos de acceso antiguos). Meta: que
   ninguna pantalla pase de 1 segundo, sin subir de plan.
+- **Capacidad y costos a largo plazo (sin subir de plan)**. Medidas de
+  referencia: una gestión ocupa ~0,8 KB con sus índices (no se copia a la
+  auditoría); con pagos, acuerdos y demás, la base crece ~1 GB al año a
+  15.000 gestiones por semana. Supabase Pro incluye 8 GB de base y 100 GB de
+  archivos (Storage). En orden, cuando corresponda:
+  1. Optimizar consultas (ver "Optimizar tiempos de espera", marzo 2027): lo
+     que más posterga subir de plan.
+  2. Limpieza automática mensual: sesiones vencidas, trabajos de carga de más
+     de 90 días, eventos de acceso de más de 1 año.
+  3. Respaldo externo semanal (exportación a Google Drive), además de los
+     respaldos diarios de Supabase (7 días). Seguridad, no ahorro.
+  4. Archivo histórico (en 2–3 años): cobranzas terminadas hace más de 2–3
+     años y sus gestiones pasan a un archivo comprimido en Storage, fuera de
+     la base activa, consultable y restaurable. Mantiene la base chica.
+  5. PDF adjuntos (si se agregan): siempre en Supabase Storage, nunca en la
+     base; comprimir los escaneos al subir (~300 KB por hoja).
+  6. Subir de plan solo con métricas: memoria de Supabase sobre 80 % por días
+     (Micro → Small, +US$ 15/mes) o muchas personas a la vez (Render
+     Starter → Standard, +US$ 18/mes).
 - **Colores editables**: que cada organización elija los colores de la app
   (acento, barra lateral, botones) desde Configuración, con vista previa y
   contraste revisado. Los colores ya están en variables CSS: se guardan en
