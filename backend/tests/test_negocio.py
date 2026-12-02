@@ -202,8 +202,23 @@ def test_exportaciones_y_documentos(cliente_http, org_a):
         "instrucciones_pago": "Transferencia a Clínica de Prueba SpA\nBanco de Chile · Cta. Cte. 00-800-1"})
     assert r.status_code == 200, r.text
     r = cliente_http.get(f"/api/documentos/estado-cuenta/{cartera['cobranza_id']}", headers=h)
-    texto = "\n".join(p.text for p in Document(BytesIO(r.content)).paragraphs)
+    d = Document(BytesIO(r.content))
+    texto = "\n".join([p.text for p in d.paragraphs]
+                      + [c.text for tabla in d.tables for fila in tabla.rows for c in fila.cells])
     assert "Banco de Chile · Cta. Cte. 00-800-1" in texto
+    # Los datos del deudor van en la carta y en el nombre y las propiedades del archivo.
+    deudor = cliente_http.get(f"/api/cobranzas/{cartera['cobranza_id']}", headers=h).json()["deudor"]
+    assert deudor["nombre"].upper() in texto
+    assert d.core_properties.title.endswith(deudor["nombre"])
+    assert "filename*=UTF-8''Estado%20de%20cuenta" in r.headers["content-disposition"]
+    r = cliente_http.get(f"/api/documentos/informe-gestiones/{cartera['cobranza_id']}", headers=h)
+    assert r.status_code == 200 and r.content[:2] == b"PK"
+    import os
+    import pathlib
+    if os.environ.get("GUARDAR_DOCS"):
+        for nombre, ruta in (("estado.docx", "estado-cuenta"), ("informe.docx", "informe-gestiones")):
+            contenido = cliente_http.get(f"/api/documentos/{ruta}/{cartera['cobranza_id']}", headers=h).content
+            pathlib.Path(os.environ["GUARDAR_DOCS"], nombre).write_bytes(contenido)
 
 
 def test_auditoria_registra_cambios_con_organizacion(cliente_http, org_a, org_b):

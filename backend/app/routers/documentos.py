@@ -33,6 +33,7 @@ from app.models.acuerdo import AcuerdoPago
 from app.models.pago import Pago
 from app.models.empresa import Empresa
 from app.rut import rut_con_puntos
+from app import estilo_documentos as ed
 
 
 router = APIRouter(
@@ -189,132 +190,120 @@ def _responder_docx(doc: Document, nombre: str) -> StreamingResponse:
     )
 
 
+def _datos_deudor(cob: Cobranza) -> dict:
+    """Todo lo que se sabe del deudor y de los terceros del caso, listo para el documento."""
+    d = cob.deudor
+    activos = [c for c in (d.contactos if d else []) if c.activo]
+    telefonos = [c.valor for c in activos if c.tipo != "email"]
+    correos = [c.valor for c in activos if c.tipo == "email"]
+    direccion = None
+    if d is not None and d.direccion:
+        direccion = ", ".join(x for x in (d.direccion, d.comuna, d.ciudad) if x)
+    terceros = []
+    for v in cob.terceros:
+        extra = [x["valor"] for x in v.contactos]
+        terceros.append((v.rol.replace("_", " ").capitalize(),
+                         v.nombre + (f" · RUT {_rut_con_puntos(v.rut)}" if v.rut else "")
+                         + (f" · {', '.join(extra)}" if extra else "")))
+    return {
+        "nombre": d.nombre if d else "—",
+        "rut": _rut_con_puntos(d.rut) if d and d.rut else None,
+        "direccion": direccion,
+        "telefonos": telefonos,
+        "correos": correos,
+        "terceros": terceros,
+    }
+
+
+def _hoy_chile() -> date:
+    from app.indicadores import hoy_chile
+    return hoy_chile()
+
+
 @router.get("/informe-gestiones/{cobranza_id}")
 def informe_gestiones(cobranza_id: UUID, db: Session = Depends(get_db)):
-    """Word formal con todas las gestiones del caso a la fecha."""
+    """Word formal con los antecedentes del caso y todas sus gestiones a la fecha."""
     emp = _empresa(db)
     cob = _cargar_cobranza(db, cobranza_id)
-    gestiones = (
-        db.query(Gestion)
-        .filter(Gestion.cobranza_id == cobranza_id)
-        .order_by(Gestion.fecha_gestion)
-        .all()
-    )
+    gestiones = (db.query(Gestion).filter(Gestion.cobranza_id == cobranza_id)
+                 .order_by(Gestion.fecha_gestion).all())
     tipos = {t.id: t.nombre for t in db.query(TipoGestion).all()}
+    pagos = db.query(Pago).filter(Pago.cobranza_id == cobranza_id, Pago.anulado_at.is_(None)).all()
+    dd = _datos_deudor(cob)
+    hoy = _hoy_chile()
+    cliente = (cob.cliente.nombre_fantasia or cob.cliente.razon_social) if cob.cliente else "—"
 
-    doc = Document()
-    _membrete(doc, emp)
-    _titulo_documento(doc, "INFORME DE GESTIONES DE COBRANZA")
+    doc = ed.nuevo_documento(
+        emp, f"Informe de gestiones — {dd['nombre']}",
+        f"Cobranza N° {cob.numero}" + (f" · ID {cob.id_externo}" if cob.id_externo else "") + f" · {cliente}",
+        ", ".join(x for x in (dd["nombre"], dd["rut"], str(cob.numero), cob.id_externo) if x))
+    ed.titulo(doc, "Informe de gestiones de cobranza",
+              f"Cobranza N° {cob.numero}" + (f"  ·  ID {cob.id_externo}" if cob.id_externo else "")
+              + f"  ·  Emitido el {_fecha_larga(hoy)}")
 
-    intro = doc.add_paragraph()
-    r = intro.add_run(
-        f"En {emp.ciudad or chr(8212)}, a {_fecha_larga(date.today())}, se informa el detalle "
-        f"de las gestiones de cobranza realizadas a la fecha respecto del "
-        f"siguiente caso:"
-    )
-    r.font.size = Pt(10.5)
+    lugar = f"En {emp.ciudad}, a" if emp.ciudad else "A"
+    ed.parrafo(doc, f"{lugar} {_fecha_larga(hoy)}, {emp.razon_social} informa a {cliente} el detalle de las "
+               f"gestiones de cobranza realizadas a la fecha respecto del caso que se individualiza a continuación.",
+               alineacion=WD_ALIGN_PARAGRAPH.JUSTIFY, despues=6)
 
-    _tabla_datos(doc, [
+    ed.seccion(doc, "I. Antecedentes del caso")
+    ed.tabla_datos(doc, [
+        ("Mandante", cliente + (f" · {cob.filial.nombre}" if cob.filial else "")),
         ("N° de cobranza", cob.numero),
-        ("ID cliente", cob.id_externo or "—"),
-        ("Deudor", f"{cob.deudor.nombre} — RUT {cob.deudor.rut}" if cob.deudor else "—"),
-        ("Cliente", (cob.cliente.nombre_fantasia or cob.cliente.razon_social) if cob.cliente else "—"),
-        ("Filial", cob.filial.nombre if cob.filial else "—"),
-        ("Deuda original", _clp(cob.monto_original)),
-        ("Saldo a la fecha", _clp(cob.monto_actual)),
+        ("ID de la cuenta", cob.id_externo),
+        ("Deudor", dd["nombre"].upper()),
+        ("RUT", dd["rut"]),
+        ("Domicilio", dd["direccion"]),
+        ("Teléfonos", " · ".join(dd["telefonos"])),
+        ("Correo electrónico", " · ".join(dd["correos"])),
+        *dd["terceros"],
+        ("Fecha de asignación", _fecha_corta(cob.fecha_ingreso)),
+        ("Ejecutivo a cargo", cob.ejecutivo.nombre if cob.ejecutivo else None),
     ])
 
-    doc.add_paragraph()
-    sub = doc.add_paragraph()
-    r = sub.add_run(f"Detalle de gestiones ({len(gestiones)})")
-    r.bold = True
-    r.font.size = Pt(11)
+    ed.seccion(doc, "II. Estado de la deuda")
+    pagado = sum((p.monto for p in pagos), Decimal(0))
+    ed.tabla_listado(doc, ["Concepto", "Monto"], [
+        ["Deuda original (capital)", _clp(cob.monto_original)],
+        ["Pagado a la fecha", _clp(pagado)],
+    ], [11.0, 5.0], derecha=(1,), total=("Saldo capital a la fecha", _clp(cob.monto_actual)))
 
-    tabla = doc.add_table(rows=1, cols=3)
-    tabla.style = "Table Grid"
-    encabezados = ("Fecha", "Tipo", "Detalle de la gestión")
-    anchos = (Cm(3), Cm(3.6), Cm(9.4))
-    for i, (texto, ancho) in enumerate(zip(encabezados, anchos)):
-        celda = tabla.rows[0].cells[i]
-        celda.width = ancho
-        r = celda.paragraphs[0].add_run(texto)
-        r.bold = True
-        r.font.size = Pt(10)
-    for g in gestiones:
-        fila = tabla.add_row().cells
-        for i, ancho in enumerate(anchos):
-            fila[i].width = ancho
-        fila[0].paragraphs[0].add_run(
-            g.fecha_gestion.strftime("%d-%m-%Y")).font.size = Pt(9.5)
-        fila[1].paragraphs[0].add_run(
-            tipos.get(g.tipo_id, "Gestión")).font.size = Pt(9.5)
-        fila[2].paragraphs[0].add_run(g.descripcion).font.size = Pt(9.5)
+    ed.seccion(doc, f"III. Detalle de gestiones ({len(gestiones)})")
+    if gestiones:
+        ed.tabla_listado(doc, ["Fecha", "Tipo", "Detalle de la gestión"], [
+            [g.fecha_gestion.strftime("%d-%m-%Y"), tipos.get(g.tipo_id, "Gestión"), g.descripcion]
+            for g in gestiones
+        ], [2.4, 3.3, 10.3], tam=8.5)
+    else:
+        ed.parrafo(doc, "No hay gestiones registradas a la fecha.", tam=10, color=ed.PLOMO, cursiva=True)
 
-    _pie_firma(doc, emp)
-
-    nombre = f"informe_gestiones_cobranza_{cob.numero}_{date.today().isoformat()}.docx"
-    return _responder_docx(doc, nombre)
+    ed.parrafo(doc, "Es todo cuanto podemos informar a la fecha.", antes=12, despues=0)
+    ed.firma(doc, emp, "Departamento de cobranza")
+    return ed.responder(doc, ed.nombre_archivo("Informe de gestiones", dd["nombre"], cob.numero, hoy))
 
 
 # ------------------------------------------------------------
-# Estado de cuenta: carta formal en formato legal chileno
-# (Courier New, columnas monoespaciadas).
+# Estado de cuenta: carta formal al deudor
 # ------------------------------------------------------------
 
-ABREV_DOCUMENTO = {
-    "pagare": "PA", "factura": "FA", "letra": "LE", "cheque": "CH",
-    "contrato": "CO", "boleta": "BO", "credito": "CR", "otro": "OT",
+NOMBRE_DOCUMENTO = {
+    "pagare": "Pagaré", "factura": "Factura", "letra": "Letra de cambio", "cheque": "Cheque",
+    "contrato": "Contrato", "boleta": "Boleta", "credito": "Crédito", "otro": "Documento",
 }
 
 _rut_con_puntos = rut_con_puntos
 
 
-def _miles(valor) -> str:
-    """Monto con separador de miles y sin símbolo (como la carta)."""
-    return f"{int(valor):,}".replace(",", ".")
-
-
-def _linea(doc: Document, texto: str, tam: float = 8.5, negrita: bool = False,
-           alineacion=None, justificar: bool = False):
-    """Párrafo en Courier New (la carta usa fuente monoespaciada)."""
-    p = doc.add_paragraph()
-    p.paragraph_format.space_after = Pt(0)
-    if alineacion is not None:
-        p.alignment = alineacion
-    if justificar:
-        p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-    r = p.add_run(texto)
-    r.font.name = "Courier New"
-    r.font.size = Pt(tam)
-    r.bold = negrita
-    return p
-
-
 @router.get("/estado-cuenta/{cobranza_id}")
 def estado_cuenta(cobranza_id: UUID, db: Session = Depends(get_db)):
-    """
-    Carta de estado de cuenta con los datos actualizados del caso, en el
-    formato de carta formal que se le envía al deudor.
-    """
-    from docx.shared import Cm as _Cm
-
+    """Carta formal al deudor con el estado de su deuda y las formas de pago."""
     emp = _empresa(db)
     cob = _cargar_cobranza(db, cobranza_id)
     pagos = db.query(Pago).filter(Pago.cobranza_id == cobranza_id, Pago.anulado_at.is_(None)).all()
-
-    deudor = cob.deudor
     cliente = cob.cliente
+    dd = _datos_deudor(cob)
+    hoy = _hoy_chile()
 
-    # Celular del deudor (primer contacto activo tipo celular/teléfono).
-    celular = ""
-    if deudor is not None:
-        for c in deudor.contactos:
-            if c.activo and c.tipo in ("celular", "telefono", "whatsapp"):
-                celular = c.valor
-                break
-
-    # Cifras del cuadro resumen. El SALDO suma lo que resta de capital más
-    # honorarios/intereses/gastos informados de la cobranza.
     nominal = int(cob.monto_original)
     gastos = int(cob.gastos or 0)
     abonos = int(sum((p.capital or 0) for p in pagos))
@@ -322,88 +311,78 @@ def estado_cuenta(cobranza_id: UUID, db: Session = Depends(get_db)):
     intereses = int(cob.intereses or 0)
     saldo = int(cob.monto_actual) + honorarios + intereses + gastos
 
-    doc = Document()
-    seccion = doc.sections[0]
-    seccion.top_margin = _Cm(2.5)
-    seccion.left_margin = _Cm(3.0)
-    seccion.right_margin = _Cm(2.0)
+    doc = ed.nuevo_documento(
+        emp, f"Estado de cuenta — {dd['nombre']}",
+        f"Cobranza N° {cob.numero}" + (f" · ID {cob.id_externo}" if cob.id_externo else ""),
+        ", ".join(x for x in (dd["nombre"], dd["rut"], str(cob.numero), cob.id_externo) if x))
 
-    hoy = date.today()
     lugar = f"{emp.ciudad}, " if emp.ciudad else ""
-    _linea(doc, f"{'':>49}{lugar}{hoy.day} de {MESES[hoy.month - 1]}, {hoy.year}")
-    _linea(doc, "")
-    _linea(doc, "")
-    _linea(doc, "          Señor(es)")
-    id_texto = f" ID {cob.id_externo}" if cob.id_externo else ""
-    nombre_deudor = (deudor.nombre.upper() if deudor else "—") + id_texto
-    _linea(doc, f"         {nombre_deudor:<52}N° COB.: {cob.numero}")
-    _linea(doc, f"         R.U.T.: {_rut_con_puntos(deudor.rut if deudor else '')}")
-    for vinculo in cob.terceros:
-        rol = vinculo.rol.replace("_", " ").upper()
-        _linea(doc, f"         {rol} {vinculo.nombre.upper()}")
-    if celular:
-        _linea(doc, f"{'':>59}N° CEL.: {celular}")
-    if deudor is not None and deudor.direccion:
-        _linea(doc, f"         {deudor.direccion.upper()}")
-    ciudad = (deudor.ciudad or deudor.comuna) if deudor else None
-    if ciudad:
-        _linea(doc, f"         {ciudad.upper()}")
-    _linea(doc, "")
-    _linea(doc, "         Estimado Señor(es):")
-    _linea(doc, "")
+    ed.parrafo(doc, f"{lugar}{_fecha_larga(hoy)}", alineacion=WD_ALIGN_PARAGRAPH.RIGHT, antes=4, despues=14)
 
-    estudio = (cliente.nombre_fantasia or cliente.razon_social).upper() if cliente else "—"
-    razon = cliente.razon_social.upper() if cliente else "—"
-    rut_cliente = _rut_con_puntos(cliente.rut) if cliente else "—"
-    cuerpo = (
-        f"         Nuestro departamento legal ha recibido para su cobranza "
-        f"{cob.tipo} los documentos que se detallan a continuación, enviados "
-        f"por nuestro cliente {razon}, Rut. :{rut_cliente}, Estudio: {estudio}."
-    )
-    _linea(doc, cuerpo, justificar=True)
-    _linea(doc, "")
+    # Destinatario: los datos del deudor.
+    ed.parrafo(doc, "Señor(a)", despues=0, tam=10)
+    ed.parrafo(doc, dd["nombre"].upper(), despues=0, tam=11, negrita=True)
+    if dd["rut"]:
+        ed.parrafo(doc, f"RUT {dd['rut']}", despues=0, tam=10)
+    if dd["direccion"]:
+        ed.parrafo(doc, dd["direccion"], despues=0, tam=10)
+    contacto = " · ".join(x for x in (dd["telefonos"][0] if dd["telefonos"] else None,
+                                      dd["correos"][0] if dd["correos"] else None) if x)
+    if contacto:
+        ed.parrafo(doc, contacto, despues=0, tam=10, color=ed.PLOMO)
+    ed.parrafo(doc, "Presente", despues=12, tam=10, cursiva=True)
 
-    # Detalle del documento (columnas monoespaciadas como la carta).
-    _linea(doc, f"         {'FECHA VCTO':<19}{'TIP.DOC':<17}{'NRO.DOC':<17}{'MONTO':<15}C.P.")
-    fecha_vcto = (cob.fecha_vencimiento_documento.strftime("%d-%m-%Y")
-                  if cob.fecha_vencimiento_documento else "—")
-    tip = ABREV_DOCUMENTO.get(cob.tipo_documento or "pagare", "OT")
-    nro = cob.numero_documento or (cob.id_externo or "—")
-    _linea(doc, f"         {fecha_vcto:<19}{tip:<17}{nro:<17}{_miles(nominal):<15}0")
-    _linea(doc, "")
+    # Referencia.
+    p = ed.parrafo(doc, despues=2)
+    ed.texto(p, "Ref.: ", tam=10, negrita=True)
+    ed.texto(p, f"Estado de cuenta · Cobranza N° {cob.numero}"
+             + (f" · ID {cob.id_externo}" if cob.id_externo else ""), tam=10, negrita=True)
+    for rol, quien in dd["terceros"]:
+        ed.parrafo(doc, f"{rol}: {quien.split(' · ')[0]}", despues=0, tam=9.5, color=ed.PLOMO)
+    ed.parrafo(doc, despues=8)
 
-    # Cuadro resumen.
-    _linea(doc, f"          {'NOMINAL':<13}{'GASTOS':<12}{'ABONOS':<12}{'HONORARIOS':<15}{'INTERESES':<14}SALDO")
-    _linea(doc, f"          {_miles(nominal):<13}{_miles(gastos):<12}{_miles(abonos):<12}"
-                f"{_miles(honorarios):<15}{_miles(intereses):<14}{_miles(saldo)}")
-    _linea(doc, "")
-    _linea(doc, "")
+    ed.parrafo(doc, "De nuestra consideración:", despues=8)
+    mandante = cliente.razon_social if cliente else "nuestro mandante"
+    rut_mandante = f", RUT {_rut_con_puntos(cliente.rut)}" if cliente and cliente.rut else ""
+    ed.parrafo(doc, f"Por encargo de nuestro mandante {mandante}{rut_mandante}, ponemos en su conocimiento "
+               f"que, según sus registros, usted mantiene una obligación impaga cuya cobranza "
+               f"{cob.tipo} ha sido encomendada a {emp.razon_social}, de acuerdo con el siguiente detalle:",
+               alineacion=WD_ALIGN_PARAGRAPH.JUSTIFY, despues=10)
 
-    # Formas de pago: las del cliente (cada clínica tiene su cuenta) o, si no
-    # tiene, las del estudio (Configuración → Mi empresa). Una por línea.
-    _linea(doc, "    Formas de pago:", tam=9, negrita=True)
+    ed.tabla_listado(doc, ["Documento", "N° documento", "Vencimiento", "Monto"], [[
+        NOMBRE_DOCUMENTO.get(cob.tipo_documento or "otro", "Documento"),
+        cob.numero_documento or cob.id_externo or "—",
+        _fecha_corta(cob.fecha_vencimiento_documento),
+        _clp(nominal),
+    ]], [4.2, 4.8, 3.2, 3.8], derecha=(3,))
+    ed.parrafo(doc, despues=6)
+
+    filas = [["Capital nominal", _clp(nominal)]]
+    if gastos:
+        filas.append(["Gastos de cobranza", _clp(gastos)])
+    if abonos:
+        filas.append(["Abonos recibidos", "– " + _clp(abonos)])
+    if honorarios:
+        filas.append(["Honorarios", _clp(honorarios)])
+    if intereses:
+        filas.append(["Intereses", _clp(intereses)])
+    ed.tabla_listado(doc, ["Resumen de la deuda", "Monto"], filas, [11.0, 5.0], derecha=(1,),
+                     total=(f"Total adeudado al {_fecha_corta(hoy)}", _clp(saldo)), tam=9.5)
+    ed.parrafo(doc, despues=8)
+
+    ed.parrafo(doc, "Le solicitamos regularizar esta situación a la brevedad, mediante alguna de las "
+               "siguientes formas de pago:", alineacion=WD_ALIGN_PARAGRAPH.JUSTIFY, despues=6)
     formas = (cliente.instrucciones_pago if cliente else None) or emp.instrucciones_pago or ""
-    for forma in formas.splitlines():
-        forma = forma.strip().lstrip("-").strip()
-        if forma:
-            _linea(doc, f"    - {forma}", tam=9)
-    _linea(doc, "    * una vez pagada su deuda debe enviarnos el comprobante por esta vía "
-                "para registrarlo y terminar su cobranza", tam=9)
-    _linea(doc, "")
-    _linea(doc, "")
-    _linea(doc, "    Sin otro particular le saluda atentamente,", tam=9)
-    _linea(doc, "")
-    _linea(doc, emp.wordmark, tam=9, negrita=True,
-           alineacion=WD_ALIGN_PARAGRAPH.RIGHT)
-
-    # Pie de página con los datos de contacto de la empresa.
-    pie = seccion.footer.paragraphs[0]
-    r = pie.add_run(_pie_carta(emp))
-    r.font.name = "Courier New"
-    r.font.size = Pt(8.5)
-
-    nombre = f"estado_cuenta_cobranza_{cob.numero}_{date.today().isoformat()}.docx"
-    return _responder_docx(doc, nombre)
+    lineas = [f.strip().lstrip("-").strip() for f in formas.splitlines() if f.strip().lstrip("-").strip()]
+    ed.recuadro(doc, lineas or ["Comuníquese con nosotros para coordinar el pago."], "Formas de pago")
+    ed.parrafo(doc, despues=6)
+    ed.parrafo(doc, "Una vez efectuado el pago, le rogamos enviarnos el comprobante indicando su RUT y/o el ID "
+               "de la cuenta, para registrarlo y dar término a la cobranza. Si a la fecha de recepción de esta "
+               "carta ya hubiese pagado, le rogamos no considerarla.",
+               alineacion=WD_ALIGN_PARAGRAPH.JUSTIFY, despues=10)
+    ed.parrafo(doc, "Sin otro particular, le saluda atentamente,", despues=0)
+    ed.firma(doc, emp, "Departamento de cobranza")
+    return ed.responder(doc, ed.nombre_archivo("Estado de cuenta", dd["nombre"], cob.numero, hoy))
 
 
 # ------------------------------------------------------------

@@ -103,7 +103,9 @@ export async function descargarArchivo(ruta: string, params?: Record<string, str
   }
   const res = await api.get(ruta, { params, responseType: 'blob' })
   const disposicion: string = res.headers['content-disposition'] ?? ''
-  const nombre = /filename="?([^";]+)"?/.exec(disposicion)?.[1] ?? 'archivo'
+  // filename* trae el nombre con tildes (UTF-8); filename, el de respaldo.
+  const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(disposicion)?.[1]
+  const nombre = (utf8 && decodeURIComponent(utf8)) || /filename="?([^";]+)"?/.exec(disposicion)?.[1] || 'archivo'
   const url = URL.createObjectURL(res.data)
   const a = document.createElement('a')
   a.href = url
