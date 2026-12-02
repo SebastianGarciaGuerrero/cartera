@@ -19,7 +19,7 @@ administrador: cada cambio queda como gestión en el caso.
 
 import json
 from io import BytesIO
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 from uuid import UUID
 
@@ -171,6 +171,8 @@ async def importar_cobranzas(
     crear_filiales: bool = Form(True),
     columnas_extra: Optional[str] = Form(None, description="Lista JSON de títulos a guardar como campos adicionales"),
     ejecutivos: Optional[str] = Form(None, description="Lista JSON de ids de usuario: la cartera nueva se reparte entre ellos"),
+    simular: bool = Form(False, description="Revisar sin guardar: cuentas nuevas por filial y errores"),
+    fecha_asignacion: Optional[date] = Form(None, description="Fecha de traspaso del cliente (ingreso de las nuevas)"),
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(usuario_autorizado),
 ):
@@ -191,7 +193,7 @@ async def importar_cobranzas(
     opciones = carga_masiva.OpcionesCarga(
         cliente_id=cliente_id, hojas=_lista(hojas), actualizar=actualizar, crear_filiales=crear_filiales,
         columnas_extra=_lista(columnas_extra) or [], archivo=archivo.filename or "",
-        ejecutivo_ids=ejecutivo_ids,
+        ejecutivo_ids=ejecutivo_ids, simular=simular, fecha_asignacion=fecha_asignacion,
     )
     try:
         carga_masiva.preparar_hojas(db, contenido, opciones)  # los problemas del archivo, al tiro
@@ -286,7 +288,7 @@ class TrabajoReciente(BaseModel):
 
 # Lo que se muestra en el aviso de "terminó" (sin la lista de errores ni las filas para corregir).
 CLAVES_RESUMEN = ("cobranzas_creadas", "cobranzas_actualizadas", "ya_existian", "gestiones_creadas",
-                  "total_errores", "error", "simulacion", "deshecha")
+                  "total_errores", "error", "simulacion", "deshecha", "filas_procesadas")
 
 
 @router.get("/trabajos", response_model=List[TrabajoReciente])

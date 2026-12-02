@@ -394,6 +394,8 @@ class Resultado:
     # hoja → {"titulos": [...], "filas": [{fila, valores, marcar, agregar, error}]}
     correccion: dict = field(default_factory=dict)
     _en_correccion: int = 0
+    # filial → [cuentas nuevas, capital] (lo que el cliente informa: "5 cuentas por $42 millones en Vitacura")
+    por_filial: dict = field(default_factory=dict)
 
     def error(self, hoja: str, fila: int, mensaje: str):
         if len(self.errores) < MAX_ERRORES:
@@ -435,6 +437,7 @@ class Resultado:
             "errores": self.errores, "total_errores": self._total_errores,
             "avisos": [f"{n} × {texto_aviso}" for texto_aviso, n in self.avisos.most_common()],
             **({"correccion": self.correccion} if self.correccion else {}),
+            "nuevas_por_filial": {f: {"cuentas": n, "capital": c} for f, (n, c) in sorted(self.por_filial.items())},
         }
 
     _total_errores: int = 0
@@ -456,6 +459,10 @@ class OpcionesCarga:
     # A quién se asigna la cartera nueva (repartida por turnos); la columna "Ejecutivo" manda si viene.
     ejecutivo_ids: list = field(default_factory=list)
     turno: int = 0
+    # Revisar sin guardar: corre todo (cuentas nuevas, errores) y al final se deshace.
+    simular: bool = False
+    # Fecha en que el cliente traspasó estas cuentas (fecha de ingreso de las nuevas), si la planilla no la trae.
+    fecha_asignacion: Optional[date] = None
 
 
 def _slug(texto_: str) -> str:
@@ -505,6 +512,9 @@ def preparar_hojas(db: Session, contenido: bytes, op: "OpcionesCarga") -> list[H
 def cargar_cobranzas(db: Session, usuario: Usuario, contenido: bytes, op: OpcionesCarga,
                      avance: Avance = lambda n, total=None: None) -> dict:
     res = Resultado()
+    if op.simular:
+        # La revisión no guarda nada: sin avances intermedios (cada uno confirma la transacción).
+        avance = lambda n, total=None: None  # noqa: E731
     hojas = preparar_hojas(db, contenido, op)
 
     # ---- campos adicionales nuevos (columnas elegidas para guardar)
@@ -611,7 +621,8 @@ def cargar_cobranzas(db: Session, usuario: Usuario, contenido: bytes, op: Opcion
             # contadores y lo que agregó a los catálogos en memoria (una filial
             # nueva que no quedó no puede seguir usándose en las filas siguientes).
             deshacer: list = []
-            contadores = (len(res.filiales_creadas), res.deudores_nuevos, res.contactos_agregados)
+            contadores = (len(res.filiales_creadas), res.deudores_nuevos, res.contactos_agregados,
+                          {k: list(x) for k, x in res.por_filial.items()})
 
             def revertir():
                 punto.rollback()
@@ -619,6 +630,7 @@ def cargar_cobranzas(db: Session, usuario: Usuario, contenido: bytes, op: Opcion
                     catalogo.pop(clave, None)
                 del res.filiales_creadas[contadores[0]:]
                 res.deudores_nuevos, res.contactos_agregados = contadores[1], contadores[2]
+                res.por_filial = contadores[3]
 
             try:
                 nuevo_deudor = _fila_cobranza(db, usuario, op, res, h, m, v, varios, extras, fila,
@@ -644,12 +656,16 @@ def cargar_cobranzas(db: Session, usuario: Usuario, contenido: bytes, op: Opcion
                     mensaje = "No se pudo guardar la fila (dato inválido o repetido)."
                 res.error(h.nombre, numero_fila, mensaje)
                 res.para_corregir(h.nombre, titulos, m, numero_fila, fila, mensaje, marcar)
-            if hechas % LOTE == 0:
+            if hechas % LOTE == 0 and not op.simular:
                 avance(hechas)
                 db.commit()
-    avance(total)
-    db.commit()
-    return res.dict()
+    resultado = {**res.dict(), "simulacion": op.simular}
+    if op.simular:
+        db.rollback()
+    else:
+        avance(total)
+        db.commit()
+    return resultado
 
 
 def _partes(lista, tamano=1000):
@@ -925,6 +941,8 @@ def _fila_cobranza(db, usuario, op, res, h, m, v, varios, extras, fila,
             raise ErrorFila("Falta: " + ", ".join(etiqueta for _, etiqueta in faltan), extras=tuple(
                 (next((c.indice for c in extras if c.campo.clave == clave), None), etiqueta)
                 for clave, etiqueta in faltan))
+        if "fecha_ingreso" not in datos and op.fecha_asignacion:
+            datos["fecha_ingreso"] = op.fecha_asignacion
         if "ejecutivo_id" not in datos and op.ejecutivo_ids:
             datos["ejecutivo_id"] = op.ejecutivo_ids[op.turno % len(op.ejecutivo_ids)]
             op.turno += 1
@@ -940,6 +958,9 @@ def _fila_cobranza(db, usuario, op, res, h, m, v, varios, extras, fila,
         )
         db.add(cobranza)
         db.flush()
+        cuenta = res.por_filial.setdefault((nombre_filial or "Sin filial").strip().title(), [0, 0])
+        cuenta[0] += 1
+        cuenta[1] += int(valor_monto)
         if id_externo:
             existentes[(cliente_id, filial_id, id_externo)] = cobranza
             deshacer.append((existentes, (cliente_id, filial_id, id_externo)))

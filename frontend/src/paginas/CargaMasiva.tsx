@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ChangeEvent } from 'react'
+import type { ChangeEvent, ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, descargarArchivo, mensajeDeError } from '../api/client'
 import type { Cliente, HojaAnalizada, ResultadoCarga, Trabajo } from '../api/tipos'
 import { useAuth } from '../auth'
-import { fechaHoraLegible } from '../componentes/utiles'
+import { Plata, cierreDeFondo, fechaHoraLegible, fechaLegible, fechaLocal, soloDigitos } from '../componentes/utiles'
 import { useSearchParams } from 'react-router-dom'
 import { PESTANA_TRABAJO, enCurso, useMisTrabajos, vigilarTrabajo } from '../componentes/TrabajosEnCurso'
 import type { TrabajoReciente } from '../componentes/TrabajosEnCurso'
@@ -121,7 +121,12 @@ function AvanceCarga({ archivo, estado, procesadas, total, pct }: {
   )
 }
 
-function Progreso({ trabajoId, alTerminar }: { trabajoId: string; alTerminar?: () => void }) {
+function Progreso({ trabajoId, alTerminar, revision }: {
+  trabajoId: string
+  alTerminar?: () => void
+  /** Revisión antes de subir: se muestra el resumen con "Subir" en vez del resultado. */
+  revision?: { tipo: 'cobranzas' | 'gestiones'; informado?: Informado; alSubir?: () => void; subiendo?: boolean }
+}) {
   const qc = useQueryClient()
   const { data: t } = useTrabajo(trabajoId)
   const termino = Boolean(t) && !['en_cola', 'procesando'].includes(t!.estado)
@@ -141,7 +146,10 @@ function Progreso({ trabajoId, alTerminar }: { trabajoId: string; alTerminar?: (
     <div className="resultado-carga">
       {enCurso && <AvanceCarga archivo={t.archivo} estado={t.estado} procesadas={t.procesadas} total={t.total} pct={pct} />}
       {t.estado === 'error' && <div className="alerta-error">{r?.error ?? 'La carga falló.'}</div>}
-      {t.estado === 'terminado' && r && (
+      {t.estado === 'terminado' && r && r.simulacion && revision && (
+        <ResumenRevision r={r} trabajoId={t.id} {...revision} />
+      )}
+      {t.estado === 'terminado' && r && !(r.simulacion && revision) && (
         <>
           {r.simulacion ? (
             <div className="alerta-exito">
@@ -222,6 +230,111 @@ function nombreColumna(clave: string, rol: string | null) {
   return clave.startsWith('t_') ? `${base} ${rol ?? 'tercero'}` : base
 }
 
+/** Lo que el cliente informó al traspasar (para comparar con lo que trae el archivo). */
+interface Informado { cuentas: string; monto: string }
+
+/** Resultado de la revisión (nada guardado): resumen, comparación, errores y "Subir". */
+function ResumenRevision({ r, trabajoId, tipo, informado, alSubir, subiendo }: {
+  r: ResultadoCarga
+  trabajoId: string
+  tipo: 'cobranzas' | 'gestiones'
+  informado?: Informado
+  alSubir?: () => void
+  subiendo?: boolean
+}) {
+  const errores = r.total_errores
+  const validas = tipo === 'cobranzas' ? r.cobranzas_creadas + r.cobranzas_actualizadas : r.gestiones_creadas
+  const filiales = Object.entries(r.nuevas_por_filial ?? {})
+  const capital = filiales.reduce((s, [, f]) => s + f.capital, 0)
+  const cuentasInf = informado?.cuentas ? Number(informado.cuentas) : null
+  const montoInf = informado?.monto ? Number(soloDigitos(informado.monto)) : null
+  const cuadraCuentas = cuentasInf == null ? null : cuentasInf === r.cobranzas_creadas
+  const cuadraMonto = montoInf == null ? null : montoInf === capital
+  const que = tipo === 'cobranzas' ? (validas === 1 ? 'cuenta nueva' : 'cuentas nuevas') : (validas === 1 ? 'gestión' : 'gestiones')
+
+  return (
+    <div className="revision">
+      <div className={`revision-estado ${errores ? 'con-errores' : 'ok'}`}>
+        <span className="revision-icono" aria-hidden="true">{errores ? '!' : '✓'}</span>
+        <div>
+          <strong>{errores ? `${errores.toLocaleString('es-CL')} fila${errores === 1 ? '' : 's'} con problemas` : 'Todo listo para subir'}</strong>
+          <span>
+            {r.filas_procesadas.toLocaleString('es-CL')} filas revisadas · {validas.toLocaleString('es-CL')} {que} listas
+            {tipo === 'cobranzas' && r.ya_existian > 0 && ` · ${r.ya_existian.toLocaleString('es-CL')} ya estaban (se saltan)`}
+          </span>
+        </div>
+      </div>
+
+      {tipo === 'cobranzas' && filiales.length > 0 && (
+        <table className="tabla revision-tabla">
+          <thead><tr><th>Filial</th><th className="der">Cuentas nuevas</th><th className="der">Capital</th></tr></thead>
+          <tbody>
+            {filiales.map(([nombre, f]) => (
+              <tr key={nombre}><td>{nombre}</td><td className="der">{f.cuentas.toLocaleString('es-CL')}</td><td className="der"><Plata valor={f.capital} /></td></tr>
+            ))}
+          </tbody>
+          {filiales.length > 1 && (
+            <tfoot><tr><td>Total</td><td className="der">{r.cobranzas_creadas.toLocaleString('es-CL')}</td><td className="der"><Plata valor={capital} /></td></tr></tfoot>
+          )}
+        </table>
+      )}
+
+      {tipo === 'cobranzas' && (cuadraCuentas != null || cuadraMonto != null) && (
+        <div className={`revision-comparacion ${cuadraCuentas === false || cuadraMonto === false ? 'no-cuadra' : 'cuadra'}`}>
+          <strong>{cuadraCuentas === false || cuadraMonto === false ? 'No coincide con lo informado' : 'Coincide con lo informado'}</strong>
+          <span>
+            {cuentasInf != null && <>Cuentas: {cuentasInf} informadas · {r.cobranzas_creadas} en el archivo {cuadraCuentas ? '✓' : '✗'}</>}
+            {cuentasInf != null && montoInf != null && <br />}
+            {montoInf != null && <>Capital: <Plata valor={montoInf} /> informado · <Plata valor={capital} /> en el archivo {cuadraMonto ? '✓' : '✗'}</>}
+          </span>
+        </div>
+      )}
+
+      {r.avisos.length > 0 && <p className="nota">Avisos: {r.avisos.join(' · ')}</p>}
+
+      {errores > 0 && (
+        <ul className="revision-errores">
+          {r.errores.slice(0, 5).map((e, i) => <li key={i}><span className="mono">{e.hoja} · fila {e.fila}</span> {e.error}</li>)}
+          {errores > 5 && <li className="suave">… y {(errores - 5).toLocaleString('es-CL')} más (están en la planilla con errores).</li>}
+        </ul>
+      )}
+
+      <div className="revision-acciones">
+        {errores > 0 && r.excel_errores && (
+          <button className="btn btn-secundario" onClick={() => descargarArchivo(`/importar/trabajos/${trabajoId}/errores`)}>
+            Descargar planilla con errores marcados
+          </button>
+        )}
+        {validas === 0 ? <span className="suave">No hay nada nuevo para subir.</span>
+          : alSubir ? (
+            <button className="btn btn-primario" disabled={subiendo} onClick={alSubir}>
+              {errores ? `Subir igual las ${validas.toLocaleString('es-CL')} válidas` : `Subir ${validas.toLocaleString('es-CL')} ${que}`}
+            </button>
+          ) : <span className="suave">Vuelve a elegir el archivo para subirlo.</span>}
+      </div>
+    </div>
+  )
+}
+
+/** Confirmación antes de guardar de verdad. */
+function ConfirmarSubida({ titulo, detalle, alConfirmar, alCancelar, pendiente, error }: {
+  titulo: string; detalle: ReactNode; alConfirmar: () => void; alCancelar: () => void; pendiente: boolean; error: string
+}) {
+  return (
+    <div className="modal-fondo" {...cierreDeFondo(() => { if (!pendiente) alCancelar() })}>
+      <div className="modal" role="dialog" aria-label={titulo}>
+        <h2>{titulo}</h2>
+        {detalle}
+        {error && <div className="alerta-error">{error}</div>}
+        <div className="acciones-fila">
+          <button className="btn btn-primario" disabled={pendiente} onClick={alConfirmar}>{pendiente ? 'Subiendo…' : 'Sí, subir'}</button>
+          <button className="btn btn-secundario" disabled={pendiente} onClick={alCancelar}>Volver</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
   const { esAdmin } = useAuth()
   const qc = useQueryClient()
@@ -232,16 +345,20 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
   const [clienteId, setClienteId] = useState('')
   const [crearFiliales, setCrearFiliales] = useState(true)
   const [actualizar, setActualizar] = useState(false)
+  const [fechaAsignacion, setFechaAsignacion] = useState(fechaLocal())
+  const [informado, setInformado] = useState<Informado>({ cuentas: '', monto: '' })
   // A quién se asigna la cartera nueva (se reparte por turnos entre los elegidos).
   const [asignarA, setAsignarA] = useState<string[]>([])
+  const [revision, setRevision] = useState<{ id: string; firma: string } | null>(null)
+  const [subidaId, setSubidaId] = useState<string | null>(null)
+  const [descartado, setDescartado] = useState<string | null>(null)
+  const [confirmando, setConfirmando] = useState(false)
+  const [error, setError] = useState('')
+
   const { data: ejecutivos } = useQuery({
     queryKey: ['carga-ejecutivos'],
     queryFn: async () => (await api.get<{ id: string; nombre: string }[]>('/importar/ejecutivos')).data,
   })
-  const [trabajoId, setTrabajoId] = useState<string | null>(null)
-  const [descartado, setDescartado] = useState<string | null>(null)
-  const [error, setError] = useState('')
-
   const { data: clientes } = useQuery({
     queryKey: ['clientes'],
     queryFn: async () => (await api.get<Cliente[]>('/clientes/')).data,
@@ -264,31 +381,43 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
     onError: (e) => { setHojas(null); setError(mensajeDeError(e)) },
   })
 
-  const cargar = useMutation({
-    mutationFn: async () => {
-      const form = new FormData()
-      form.append('archivo', archivo!)
-      if (clienteId) form.append('cliente_id', clienteId)
-      form.append('hojas', JSON.stringify(elegidas))
-      form.append('columnas_extra', JSON.stringify(extras))
-      form.append('crear_filiales', String(crearFiliales))
-      form.append('actualizar', String(actualizar))
-      if (asignarA.length) form.append('ejecutivos', JSON.stringify(asignarA))
-      return (await api.post<{ trabajo_id: string }>('/importar/cobranzas', form)).data.trabajo_id
-    },
+  // Si cambia una opción después de revisar, hay que revisar de nuevo.
+  const firma = JSON.stringify([archivo?.name, archivo?.size, clienteId, elegidas, extras, crearFiliales, actualizar, fechaAsignacion, asignarA])
+
+  function formulario(simular: boolean) {
+    const form = new FormData()
+    form.append('archivo', archivo!)
+    if (clienteId) form.append('cliente_id', clienteId)
+    form.append('hojas', JSON.stringify(elegidas))
+    form.append('columnas_extra', JSON.stringify(extras))
+    form.append('crear_filiales', String(crearFiliales))
+    form.append('actualizar', String(actualizar))
+    if (fechaAsignacion) form.append('fecha_asignacion', fechaAsignacion)
+    if (asignarA.length) form.append('ejecutivos', JSON.stringify(asignarA))
+    if (simular) form.append('simular', 'true')
+    return form
+  }
+  const revisar = useMutation({
+    mutationFn: async () => (await api.post<{ trabajo_id: string }>('/importar/cobranzas', formulario(true))).data.trabajo_id,
+    onSuccess: (id) => { setRevision({ id, firma }); setError('') },
+    onError: (e) => setError(mensajeDeError(e)),
+  })
+  const subir = useMutation({
+    mutationFn: async () => (await api.post<{ trabajo_id: string }>('/importar/cobranzas', formulario(false))).data.trabajo_id,
     onSuccess: (id) => {
-      setTrabajoId(id); setError('')
+      setConfirmando(false); setSubidaId(id); setError('')
       vigilarTrabajo(qc, { id, tipo: 'carga_cobranzas', archivo: archivo?.name ?? null })
     },
     onError: (e) => setError(mensajeDeError(e)),
   })
+  const { data: revisado } = useTrabajo(revision?.firma === firma ? revision.id : null)
 
   function alElegir(e: ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0]
     e.target.value = ''
     if (!f) return
     setArchivo(f)
-    setTrabajoId(null)
+    setRevision(null)
     analizar.mutate(f)
   }
 
@@ -306,15 +435,16 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
     return [...vistas.entries()]
   }, [seleccion])
 
-  // Al volver a la pantalla se retoma la carga que sigue corriendo (o la del aviso).
-  const activo = trabajoId ?? (retomar && retomar.id !== descartado ? retomar.id : null)
+  // Al volver a la pantalla se retoma la subida que sigue corriendo (o la del aviso).
+  const retomada = retomar && retomar.id !== descartado && !retomar.resumen.simulacion ? retomar.id : null
+  const activo = subidaId ?? retomada
   if (activo) {
     return (
-      <section className="tarjeta">
-        <h2>Carga de {archivo?.name ?? retomar?.archivo ?? 'cartera'}</h2>
+      <section className="tarjeta carga-tarjeta">
+        <h2>Subiendo {archivo?.name ?? retomar?.archivo ?? 'cartera'}</h2>
         <Progreso trabajoId={activo} />
         <button className="btn btn-secundario separado" onClick={() => {
-          setTrabajoId(null); setDescartado(activo); setHojas(null); setArchivo(null)
+          setSubidaId(null); setDescartado(activo); setHojas(null); setArchivo(null); setRevision(null)
         }}>
           Cargar otro archivo
         </button>
@@ -322,52 +452,97 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
     )
   }
 
+  const nuevas = revisado?.resultado?.cobranzas_creadas ?? 0
+  const capitalNuevo = Object.values(revisado?.resultado?.nuevas_por_filial ?? {}).reduce((s, f) => s + f.capital, 0)
+  const listo = hojas && hojas.some((h) => h.sirve)
+
   return (
-    <div className="ficha-grilla">
-      <section className="tarjeta">
-        <h2>Paso 1 · El archivo</h2>
-        <p className="suave">
-          Sirve la planilla del cliente tal como viene (varias hojas, títulos en cualquier fila) o el formato
-          de Cartera. Se reconocen títulos como <em>Rut Deudor, Nombre Deudor, Mail Deudor, Teléfono 1, Saldo Capital,
-          ID, Filial, N° Pagaré, Dicom, Etapas de cobranza, Rut Paciente…</em>
+    <div className="carga-pasos">
+      <section className="tarjeta carga-tarjeta">
+        <h2><span className="paso-numero">1</span> Archivo</h2>
+        <p className="carga-descripcion">
+          Sube la planilla tal como la manda el cliente. La app reconoce las columnas, detecta qué cuentas
+          son nuevas y te muestra el resumen <strong>antes</strong> de guardar nada.
         </p>
-        <p className="nota">
-          Si a una fila le falta el RUT o el nombre del deudor, se usa el del paciente. Las filas que igual no
-          puedan entrar vuelven en un Excel para corregir, con lo que falta marcado en amarillo.
-        </p>
-        <div className="acciones-fila envoltura">
+        <div className="carga-botones">
           <label className="btn btn-primario subir-archivo">
             {analizar.isPending ? 'Leyendo…' : archivo ? 'Elegir otro archivo' : 'Elegir el Excel'}
             <input type="file" accept=".xlsx,.xlsm" onChange={alElegir} disabled={analizar.isPending} hidden />
           </label>
           <button className="btn btn-secundario" onClick={() => descargarArchivo('/importar/plantilla')}>
-            Descargar formato de Cartera
+            Descargar formato
           </button>
         </div>
-        {archivo && <p className="nota">Archivo: {archivo.name}</p>}
+        {archivo && <p className="carga-archivo">{archivo.name}</p>}
         {error && <div className="alerta-error">{error}</div>}
+      </section>
 
-        {hojas && hojas.some((h) => h.sirve) && (
-          <>
-            <h2 className="paso-titulo">Paso 2 · Qué cargar</h2>
-            {hojas.filter((h) => h.sirve).length > 1 && (
-              <p className="suave">El archivo trae varias hojas: marca las que quieres cargar.</p>
-            )}
-            <div className="hojas-carga">
-              {hojas.map((h) => (
-                <label key={h.nombre} className={`opcion ${elegidas.includes(h.nombre) ? 'elegida' : ''} ${h.sirve ? '' : 'deshabilitada'}`}>
-                  <input type="checkbox" disabled={!h.sirve} checked={elegidas.includes(h.nombre)}
-                    onChange={() => setElegidas(elegidas.includes(h.nombre)
-                      ? elegidas.filter((x) => x !== h.nombre) : [...elegidas, h.nombre])} />
-                  <span><strong>{h.nombre}</strong></span>
-                  <span className="suave">{h.sirve ? `${h.filas.toLocaleString('es-CL')} filas · títulos en la fila ${h.fila_titulos}` : 'no tiene RUT y nombre del deudor'}</span>
-                </label>
-              ))}
-            </div>
+      {listo && (
+        <section className="tarjeta carga-tarjeta">
+          <h2><span className="paso-numero">2</span> Detalles</h2>
+          {hojas!.filter((h) => h.sirve).length > 1 && (
+            <>
+              <span className="etiqueta-campo">Hojas a cargar</span>
+              <div className="hojas-carga">
+                {hojas!.map((h) => (
+                  <label key={h.nombre} className={`opcion ${elegidas.includes(h.nombre) ? 'elegida' : ''} ${h.sirve ? '' : 'deshabilitada'}`}>
+                    <input type="checkbox" disabled={!h.sirve} checked={elegidas.includes(h.nombre)}
+                      onChange={() => setElegidas(elegidas.includes(h.nombre)
+                        ? elegidas.filter((x) => x !== h.nombre) : [...elegidas, h.nombre])} />
+                    <span><strong>{h.nombre}</strong></span>
+                    <span className="suave">{h.sirve ? `${h.filas.toLocaleString('es-CL')} filas` : 'no tiene RUT y nombre del deudor'}</span>
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
+          <div className="carga-campos">
+            <label>
+              Cliente {faltaCliente ? '*' : ''}
+              <select value={clienteId} onChange={(e) => setClienteId(e.target.value)} required={faltaCliente}>
+                <option value="">{faltaCliente ? 'Elige el cliente' : 'Según la columna Cliente'}</option>
+                {clientes?.map((c) => <option key={c.id} value={c.id}>{c.nombre_fantasia ?? c.razon_social}</option>)}
+              </select>
+            </label>
+            <label>
+              Fecha de traspaso al estudio
+              <input type="date" value={fechaAsignacion} max={fechaLocal()} onChange={(e) => setFechaAsignacion(e.target.value)} />
+            </label>
+            <label>
+              Cuentas informadas <span className="suave">(opcional)</span>
+              <input inputMode="numeric" value={informado.cuentas} placeholder="Ej. 5"
+                onChange={(e) => setInformado({ ...informado, cuentas: soloDigitos(e.target.value) })} />
+            </label>
+            <label>
+              Capital informado <span className="suave">(opcional)</span>
+              <input inputMode="numeric" value={informado.monto ? Number(informado.monto).toLocaleString('es-CL') : ''} placeholder="Ej. 42.000.000"
+                onChange={(e) => setInformado({ ...informado, monto: soloDigitos(e.target.value) })} />
+            </label>
+          </div>
+          <p className="nota">Lo informado por el cliente sirve para comprobar que el archivo trae exactamente esas cuentas.</p>
 
+          <span className="etiqueta-campo separado">Asignar la cartera a</span>
+          <div className="chips">
+            {ejecutivos?.map((u) => {
+              const elegido = asignarA.includes(u.id)
+              return (
+                <button key={u.id} type="button" className={`chip ${elegido ? 'elegido' : ''}`} aria-pressed={elegido}
+                  onClick={() => setAsignarA(elegido ? asignarA.filter((x) => x !== u.id) : [...asignarA, u.id])}>
+                  {u.nombre}
+                </button>
+              )
+            })}
+          </div>
+          <p className="nota">
+            {asignarA.length === 0 ? 'Sin elegir: quedan sin asignar (o según la columna Ejecutivo).'
+              : asignarA.length === 1 ? 'Todas las cuentas nuevas a esta persona.' : `Se reparten por turnos entre ${asignarA.length} personas.`}
+          </p>
+
+          <details className="carga-mas">
+            <summary>Más opciones</summary>
             {seleccion[0] && (
               <div className="columnas-reconocidas">
-                <span className="etiqueta-campo">Columnas que se cargan</span>
+                <span className="etiqueta-campo">Columnas reconocidas</span>
                 <div className="chips">
                   {[...new Set(seleccion[0].columnas.filter((c) => c.clave || c.campo)
                     .map((c) => (c.clave ? nombreColumna(c.clave, c.rol) : c.campo!)))].map((nombre) => (
@@ -376,10 +551,9 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
                 </div>
               </div>
             )}
-
             {sinReconocer.length > 0 && (
               <div className="columnas-reconocidas">
-                <span className="etiqueta-campo">Otras columnas: marca las que quieras guardar como datos adicionales</span>
+                <span className="etiqueta-campo">Otras columnas para guardar como datos adicionales</span>
                 <div className="chips">
                   {sinReconocer.map(([titulo, llenas]) => (
                     <button key={titulo} type="button" className={`chip ${extras.includes(titulo) ? 'elegido' : ''}`}
@@ -391,68 +565,43 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
                 </div>
               </div>
             )}
-          </>
-        )}
-      </section>
+            <label className="check">
+              <input type="checkbox" checked={crearFiliales} onChange={(e) => setCrearFiliales(e.target.checked)} />
+              Crear las filiales que no existan
+            </label>
+            {esAdmin && (
+              <label className="check">
+                <input type="checkbox" checked={actualizar} onChange={(e) => setActualizar(e.target.checked)} />
+                Actualizar también las cuentas que ya existen (datos, teléfonos y correos nuevos)
+              </label>
+            )}
+          </details>
 
-      {hojas && hojas.some((h) => h.sirve) && (
-        <section className="tarjeta">
-          <h2>Paso 3 · Cargar</h2>
-          <label>
-            Cliente {faltaCliente ? '*' : '(el archivo trae la columna)'}
-            <select value={clienteId} onChange={(e) => setClienteId(e.target.value)} required={faltaCliente}>
-              <option value="">{faltaCliente ? 'Elige el cliente' : 'Según la columna Cliente'}</option>
-              {clientes?.map((c) => (
-                <option key={c.id} value={c.id}>{c.nombre_fantasia ?? c.razon_social}</option>
-              ))}
-            </select>
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={crearFiliales} onChange={(e) => setCrearFiliales(e.target.checked)} />
-            Crear las filiales que no existan (ej. Santiago, Vitacura)
-          </label>
-          <fieldset className="asignar-carga">
-            <legend>¿A quién se asigna esta cartera?</legend>
-            <p className="suave">
-              {asignarA.length === 0 ? 'Nadie: queda sin asignar (o según la columna Ejecutivo, si viene).'
-                : asignarA.length === 1 ? 'Todas las cobranzas nuevas a esta persona.'
-                  : `Se reparten por turnos entre ${asignarA.length} personas.`}
-            </p>
-            <div className="chips">
-              {ejecutivos?.map((u) => {
-                const elegido = asignarA.includes(u.id)
-                return (
-                  <button key={u.id} type="button" className={`chip ${elegido ? 'elegido' : ''}`} aria-pressed={elegido}
-                    onClick={() => setAsignarA(elegido ? asignarA.filter((x) => x !== u.id) : [...asignarA, u.id])}>
-                    {u.nombre}
-                  </button>
-                )
-              })}
-            </div>
-          </fieldset>
-          {esAdmin && (
-            <div className="opciones-cuota">
-              <label className={`opcion ${!actualizar ? 'elegida' : ''}`}>
-                <input type="radio" name="modo" checked={!actualizar} onChange={() => setActualizar(false)} />
-                <span><strong>Solo agregar las nuevas</strong></span>
-                <span className="suave">las que ya existen (mismo cliente, filial e ID) se saltan</span>
-              </label>
-              <label className={`opcion ${actualizar ? 'elegida' : ''}`}>
-                <input type="radio" name="modo" checked={actualizar} onChange={() => setActualizar(true)} />
-                <span><strong>Agregar y actualizar las existentes</strong></span>
-                <span className="suave">datos, teléfonos y correos nuevos; cada cambio queda en el historial</span>
-              </label>
-            </div>
-          )}
-          <p className="nota">
-            Puedes subir varias filiales juntas (una hoja por filial o una columna Filial). Una fila mala no frena las demás. Una cobranza que el cliente marcó como eliminada de cartera queda
-            con ese estado; las saldadas, como pagadas.
-          </p>
-          <button className="btn btn-primario" disabled={cargar.isPending || elegidas.length === 0 || (faltaCliente && !clienteId)}
-            onClick={() => cargar.mutate()}>
-            {cargar.isPending ? 'Iniciando…' : `Cargar ${filas.toLocaleString('es-CL')} filas`}
-          </button>
+          <div className="carga-botones separado">
+            <button className="btn btn-primario" disabled={revisar.isPending || elegidas.length === 0 || (faltaCliente && !clienteId)}
+              onClick={() => revisar.mutate()}>
+              {revisar.isPending ? 'Enviando…' : `Revisar ${filas.toLocaleString('es-CL')} filas`}
+            </button>
+            <span className="suave">No se guarda nada hasta que confirmes.</span>
+          </div>
         </section>
+      )}
+
+      {revision?.firma === firma && (
+        <section className="tarjeta carga-tarjeta carga-ancha">
+          <h2><span className="paso-numero">3</span> Revisión</h2>
+          <Progreso trabajoId={revision.id}
+            revision={{ tipo: 'cobranzas', informado, alSubir: () => setConfirmando(true), subiendo: subir.isPending }} />
+        </section>
+      )}
+
+      {confirmando && (
+        <ConfirmarSubida
+          titulo="¿Subir estas cuentas?"
+          detalle={<p>Se van a crear <strong>{nuevas.toLocaleString('es-CL')} cuentas nuevas</strong> por <strong><Plata valor={capitalNuevo} /></strong> de capital
+            {fechaAsignacion && <>, con fecha de traspaso {fechaLegible(fechaAsignacion)}</>}. Las que tienen errores y las que ya estaban no se suben.</p>}
+          pendiente={subir.isPending} error={error}
+          alConfirmar={() => subir.mutate()} alCancelar={() => setConfirmando(false)} />
       )}
     </div>
   )
@@ -463,17 +612,17 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
 function CargaGestiones({ retomar }: { retomar: TrabajoReciente | null }) {
   const qc = useQueryClient()
   const [clienteId, setClienteId] = useState('')
-  const [trabajoId, setTrabajoId] = useState<string | null>(null)
-  const [descartado, setDescartado] = useState<string | null>(null)
-  const [nombre, setNombre] = useState('')
-  const [error, setError] = useState('')
-  const [probar, setProbar] = useState(true)
   const [archivo, setArchivo] = useState<File | null>(null)
+  const [revisionId, setRevisionId] = useState<string | null>(null)
+  const [subidaId, setSubidaId] = useState<string | null>(null)
+  const [descartado, setDescartado] = useState<string | null>(null)
+  const [confirmando, setConfirmando] = useState(false)
+  const [error, setError] = useState('')
   const { data: clientes } = useQuery({
     queryKey: ['clientes'],
     queryFn: async () => (await api.get<Cliente[]>('/clientes/')).data,
   })
-  const subir = useMutation({
+  const enviar = useMutation({
     mutationFn: async ({ f, simular }: { f: File; simular: boolean }) => {
       const form = new FormData()
       form.append('archivo', f)
@@ -481,78 +630,89 @@ function CargaGestiones({ retomar }: { retomar: TrabajoReciente | null }) {
       if (simular) form.append('simular', 'true')
       return (await api.post<{ trabajo_id: string }>('/importar/gestiones', form)).data.trabajo_id
     },
-    onSuccess: (id, { f }) => {
-      setTrabajoId(id); setError('')
+    onSuccess: (id, { f, simular }) => {
+      setError('')
+      if (simular) { setRevisionId(id); return }
+      setConfirmando(false); setSubidaId(id)
       vigilarTrabajo(qc, { id, tipo: 'carga_gestiones', archivo: f.name })
     },
     onError: (e) => setError(mensajeDeError(e)),
   })
-  // Al volver a la pantalla se retoma la carga que sigue corriendo (o la del aviso).
-  const activo = trabajoId ?? (retomar && retomar.id !== descartado ? retomar.id : null)
-  const { data: actual } = useTrabajo(activo)
-  const pruebaLista = actual?.estado === 'terminado' && actual.resultado?.simulacion && archivo
+  const { data: revisado } = useTrabajo(revisionId)
+  const retomada = retomar && retomar.id !== descartado && !retomar.resumen.simulacion ? retomar.id : null
+  const activo = subidaId ?? retomada
 
   return (
-    <div className="ficha-grilla">
-      <section className="tarjeta">
-        <h2>Gestiones en bloque</h2>
-        <p className="suave">Cada fila es una gestión distinta, con su tipo, fecha, texto y quién la hizo:</p>
-        <ul className="lista-ayuda">
-          <li><strong>Para ubicar el caso</strong> (una basta): <em>N° cobranza</em>, <em>ID cliente</em> (con <em>Filial</em> si el ID se repite entre filiales) o <em>RUT deudor</em> (si tiene una sola cobranza abierta).</li>
-          <li><strong>Tipo</strong>: Llamada, WhatsApp, Correo, SMS, Visita, No contesta, Carta, Promesa… (opcional).</li>
-          <li><strong>Gestión</strong>: el texto. Si viene solo el tipo, se usa como texto.</li>
-          <li><strong>Persona</strong>: nombre o correo del usuario (si falta, quedas tú).</li>
-          <li><strong>Fecha</strong> y <strong>Próximo contacto</strong> (opcionales; el próximo contacto sale en la agenda).</li>
-        </ul>
-        <button className="btn btn-secundario" onClick={() => descargarArchivo('/importar/plantilla-gestiones')}>
-          Descargar formato de gestiones
-        </button>
-      </section>
-      <section className="tarjeta">
-        {activo ? (
-          <>
-            <h2>Carga de {nombre || retomar?.archivo || 'gestiones'}</h2>
-            <Progreso trabajoId={activo} />
-            <div className="acciones-fila separado">
-              {pruebaLista && (
-                <button className="btn btn-primario" disabled={subir.isPending}
-                  onClick={() => subir.mutate({ f: archivo, simular: false })}>
-                  {subir.isPending ? 'Subiendo…' : 'Ahora sí, cargar este archivo'}
-                </button>
-              )}
-              <button className="btn btn-secundario" onClick={() => { setTrabajoId(null); setDescartado(activo); setArchivo(null) }}>
-                Cargar otro archivo
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <h2>Subir</h2>
-            <label>
-              Cliente (si el archivo usa ID cliente y no trae columna Cliente)
-              <select value={clienteId} onChange={(e) => setClienteId(e.target.value)}>
+    <>
+      {activo ? (
+        <section className="tarjeta carga-tarjeta">
+          <h2>Subiendo {archivo?.name ?? retomar?.archivo ?? 'gestiones'}</h2>
+          <Progreso trabajoId={activo} />
+          <button className="btn btn-secundario separado"
+            onClick={() => { setSubidaId(null); setDescartado(activo); setArchivo(null); setRevisionId(null) }}>
+            Cargar otro archivo
+          </button>
+        </section>
+      ) : (
+        <div className="carga-pasos">
+          <section className="tarjeta carga-tarjeta">
+            <h2><span className="paso-numero">1</span> Archivo</h2>
+            <p className="carga-descripcion">
+              Un Excel con una gestión por fila. Primero se revisa completo y te muestra el resultado;
+              recién al confirmar se guarda.
+            </p>
+            <details className="carga-mas">
+              <summary>Qué columnas lleva</summary>
+              <ul className="lista-ayuda">
+                <li><strong>Para ubicar la cuenta</strong> (una basta): N° cobranza, llave (filial + ID, ej. VITACURA123456), ID cliente o RUT del deudor.</li>
+                <li><strong>Gestión</strong>: el texto. <strong>Tipo</strong>: Llamada, WhatsApp, Correo… (opcional).</li>
+                <li><strong>Fecha</strong>, <strong>Persona</strong> y <strong>Próximo contacto</strong> (opcionales).</li>
+              </ul>
+            </details>
+            <label className="carga-campo">
+              Cliente <span className="suave">(si el archivo usa ID y no trae la columna Cliente)</span>
+              <select value={clienteId} onChange={(e) => { setClienteId(e.target.value); setRevisionId(null) }}>
                 <option value="">Cualquiera</option>
                 {clientes?.map((c) => <option key={c.id} value={c.id}>{c.nombre_fantasia ?? c.razon_social}</option>)}
               </select>
             </label>
-            <label className="btn btn-primario subir-archivo separado">
-              {subir.isPending ? 'Subiendo…' : probar ? 'Probar el Excel de gestiones' : 'Subir el Excel de gestiones'}
-              <input type="file" accept=".xlsx,.xlsm" hidden disabled={subir.isPending} onChange={(e) => {
-                const f = e.target.files?.[0]
-                e.target.value = ''
-                if (f) { setNombre(f.name); setArchivo(f); subir.mutate({ f, simular: probar }) }
-              }} />
-            </label>
-            <label className="check separado">
-              <input type="checkbox" checked={probar} onChange={(e) => setProbar(e.target.checked)} />
-              Primero probar: revisa la planilla (cuentas, tipos, personas) sin guardar nada
-            </label>
+            <div className="carga-botones">
+              <label className="btn btn-primario subir-archivo">
+                {enviar.isPending && !confirmando ? 'Enviando…' : archivo ? 'Elegir otro archivo' : 'Elegir el Excel'}
+                <input type="file" accept=".xlsx,.xlsm" hidden disabled={enviar.isPending} onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  e.target.value = ''
+                  if (f) { setArchivo(f); setRevisionId(null); enviar.mutate({ f, simular: true }) }
+                }} />
+              </label>
+              <button className="btn btn-secundario" onClick={() => descargarArchivo('/importar/plantilla-gestiones')}>
+                Descargar formato
+              </button>
+            </div>
+            {archivo && <p className="carga-archivo">{archivo.name}</p>}
             {error && <div className="alerta-error">{error}</div>}
-          </>
-        )}
-      </section>
+          </section>
+
+          {revisionId && (
+            <section className="tarjeta carga-tarjeta">
+              <h2><span className="paso-numero">2</span> Revisión</h2>
+              <Progreso trabajoId={revisionId}
+                revision={{ tipo: 'gestiones', alSubir: archivo ? () => setConfirmando(true) : undefined, subiendo: enviar.isPending }} />
+            </section>
+          )}
+        </div>
+      )}
+
+      {confirmando && archivo && (
+        <ConfirmarSubida
+          titulo="¿Subir estas gestiones?"
+          detalle={<p>Se van a registrar <strong>{(revisado?.resultado?.gestiones_creadas ?? 0).toLocaleString('es-CL')} gestiones</strong> como masivas.
+            Las filas con errores no se suben. Si algo sale mal, el administrador puede deshacer la carga completa.</p>}
+          pendiente={enviar.isPending} error={error}
+          alConfirmar={() => enviar.mutate({ f: archivo, simular: false })} alCancelar={() => setConfirmando(false)} />
+      )}
       <CargasAnteriores />
-    </div>
+    </>
   )
 }
 

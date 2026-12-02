@@ -660,6 +660,8 @@ export interface ResultadoCarga {
   simulacion?: boolean
   /** Se deshizo la carga: cuántas gestiones se borraron. */
   deshecha?: number
+  /** Cuentas nuevas por filial (carga de cobranzas): para comparar con lo que informó el cliente. */
+  nuevas_por_filial?: Record<string, { cuentas: number; capital: number }>
 }
 
 export interface Trabajo {

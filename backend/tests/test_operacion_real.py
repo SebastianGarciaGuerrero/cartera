@@ -738,3 +738,26 @@ def test_el_nombre_de_mi_empresa_es_el_que_se_ve(cliente_http, org_a):
     cliente_http.put("/api/empresa", headers=h, json={"nombre_fantasia": ""})
     me = cliente_http.get("/api/auth/me", headers=h).json()
     assert (me.get("usuario") or me)["organizacion"]["nombre"] == "Estudio Jurídico Prueba SpA"
+
+
+def test_revisar_carga_de_cobranzas_antes_de_subir(cliente_http, org_a):
+    h = login(cliente_http, org_a["email"])
+    cliente = _cliente(cliente_http, h, 630)
+    contenido = _libro({"Vitacura": [_fila("Vitacura", f"800{i}", 631 + i, monto=1000000 * (i + 1)) for i in range(3)],
+                        "Santiago": [_fila("SANTIAGO", "8100", 640, monto=500000)]})
+    # Revisar: dice cuántas cuentas nuevas y por cuánto en cada filial, sin guardar nada.
+    res = cargar(cliente_http, h, "/api/importar/cobranzas", contenido,
+                 {"cliente_id": cliente, "simular": "true", "fecha_asignacion": "2026-11-20"})
+    assert res["simulacion"] is True and res["cobranzas_creadas"] == 4
+    assert res["nuevas_por_filial"] == {"Santiago": {"cuentas": 1, "capital": 500000},
+                                        "Vitacura": {"cuentas": 3, "capital": 6000000}}
+    assert cliente_http.get("/api/cobranzas/", headers=h, params={"cliente_id": cliente}).json() == []
+    # Subir de verdad: la fecha de asignación queda como fecha de ingreso.
+    res = cargar(cliente_http, h, "/api/importar/cobranzas", contenido,
+                 {"cliente_id": cliente, "fecha_asignacion": "2026-11-20"})
+    assert res["cobranzas_creadas"] == 4 and not res["simulacion"]
+    cobs = cliente_http.get("/api/cobranzas/", headers=h, params={"cliente_id": cliente}).json()
+    assert {c["fecha_ingreso"] for c in cobs} == {"2026-11-20"}
+    # Con la misma planilla otra vez: nada nuevo, todo "ya existía".
+    res = cargar(cliente_http, h, "/api/importar/cobranzas", contenido, {"cliente_id": cliente, "simular": "true"})
+    assert res["cobranzas_creadas"] == 0 and res["ya_existian"] == 4 and res["nuevas_por_filial"] == {}
