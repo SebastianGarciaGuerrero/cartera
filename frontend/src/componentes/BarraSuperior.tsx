@@ -237,14 +237,14 @@ function MenuPerfil() {
       {ayudaInstalar && (
         <div className="modal-fondo" {...cierreDeFondo(() => setAyudaInstalar(false))}>
           <div className="modal" role="dialog" aria-label="Instalar la app">
-            <h2>Instalar Cartera en tu computador</h2>
+            <h2>Instalar la Plataforma en tu computador</h2>
             <p>La app se instala desde el navegador y queda con su ícono en el escritorio y la barra de tareas, en su propia ventana.</p>
             <ul className="lista-ayuda">
               <li><strong>Chrome o Edge:</strong> en la barra de direcciones aparece un ícono de instalar (un monitor con una flecha). Haz clic y elige <em>Instalar</em>. También: menú ⋮ → <em>Transmitir, guardar y compartir</em> → <em>Instalar página como app</em>.</li>
               <li><strong>Safari (Mac):</strong> menú <em>Archivo</em> → <em>Agregar al Dock</em>.</li>
               <li><strong>Firefox:</strong> no permite instalar apps; usa Chrome o Edge.</li>
             </ul>
-            <p className="nota">Si ya la instalaste, ábrela desde el ícono de Cartera en tu escritorio o menú inicio.</p>
+            <p className="nota">Si ya la instalaste, ábrela desde el ícono de la Plataforma en tu escritorio o menú inicio.</p>
             <div className="acciones-fila">
               <button className="btn btn-primario" onClick={() => setAyudaInstalar(false)}>Entendido</button>
             </div>

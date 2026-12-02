@@ -82,7 +82,7 @@ function tituloFinal(t: TrabajoReciente): string {
 function notificar(t: TrabajoReciente) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification(`Cartera · ${tituloFinal(t)}`, { body: `${t.archivo ?? ''}\n${resumenFinal(t)}`.trim(), tag: t.id })
+      new Notification(`Plataforma · ${tituloFinal(t)}`, { body: `${t.archivo ?? ''}\n${resumenFinal(t)}`.trim(), tag: t.id })
     }
   } catch { /* algunos navegadores no permiten notificaciones aquí */ }
 }
