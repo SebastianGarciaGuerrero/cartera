@@ -80,10 +80,14 @@ export default function Abonos() {
   }
 
   return (
-    <>
+    <div className="pagina-ancha">
       <header className="pagina-cabecera">
-        <h1>Ingreso de abonos</h1>
+        <h1>Pagos y abonos</h1>
       </header>
+      {/* En pantalla ancha: registrar a la izquierda, lo ingresado a la derecha */}
+      <div className="abonos-grilla">
+      <div className="abonos-registro">
+      <h2 className="abonos-titulo">Registrar un pago</h2>
 
       {!seleccionada && (
         <>
@@ -214,8 +218,10 @@ export default function Abonos() {
           )}
         </>
       )}
+      </div>
       <PagosIngresados />
-    </>
+      </div>
+    </div>
   )
 }
 
@@ -225,7 +231,7 @@ function PagosIngresados() {
   const [hasta, setHasta] = useState(fechaLocal())
   const [soloMios, setSoloMios] = useState(false)
   return (
-    <section className="tarjeta separado">
+    <section className="tarjeta abonos-ingresados">
       <h2>Pagos ingresados</h2>
       <div className="filtros">
         <label>Desde <input type="date" value={desde} max={hasta} onChange={(e) => setDesde(e.target.value)} /></label>

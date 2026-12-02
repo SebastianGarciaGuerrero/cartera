@@ -55,7 +55,7 @@ export default function Seguimiento() {
         </div>
       ) : !s || !p ? <div className="pantalla-carga">Cargando…</div> : (
         <>
-          <section className="kpis">
+          <section className="kpis kpis-seguimiento">
             <div className="kpi kpi-hero">
               <span className="kpi-titulo">Hoy</span>
               <span className="kpi-valor">{s.hoy.gestiones} gestiones</span>
@@ -88,6 +88,7 @@ export default function Seguimiento() {
             </div>
           </section>
 
+          <div className="seg-fila">
           <section className="tarjeta">
             <h2>Gestiones por día</h2>
             <div className="barras-dia" role="img" aria-label="Gestiones por día">
@@ -99,8 +100,16 @@ export default function Seguimiento() {
             </div>
             <p className="nota">{fechaLegible(s.desde)} al {fechaLegible(s.hasta)} · máximo {maximo} en un día</p>
           </section>
+            <section className="tarjeta">
+              <h2>En qué se fue el tiempo</h2>
+              <ul className="lista-simple">
+                {s.por_tipo.map((t) => <li key={t.tipo}><span>{t.tipo}</span><strong>{t.cantidad}</strong></li>)}
+                {s.por_tipo.length === 0 && <li className="suave">Sin gestiones en el período.</li>}
+              </ul>
+            </section>
+          </div>
 
-          <div className="panel-grilla">
+          <div className="panel-grilla seg-grilla">
             <section className="tarjeta">
               <h2>Mis acuerdos</h2>
               <p>{s.acuerdos_vigentes} vigentes · {s.acuerdos_al_dia} al día · por cobrar <Plata valor={s.por_cobrar} /></p>
@@ -124,13 +133,6 @@ export default function Seguimiento() {
                     <span>{fechaLegible(c.fecha)} · {clp(Number(c.monto))}</span>
                   </li>
                 ))}
-              </ul>
-            </section>
-            <section className="tarjeta">
-              <h2>En qué se fue el tiempo</h2>
-              <ul className="lista-simple">
-                {s.por_tipo.map((t) => <li key={t.tipo}><span>{t.tipo}</span><strong>{t.cantidad}</strong></li>)}
-                {s.por_tipo.length === 0 && <li className="suave">Sin gestiones en el período.</li>}
               </ul>
             </section>
             <section className="tarjeta">

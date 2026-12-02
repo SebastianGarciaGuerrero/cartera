@@ -5,11 +5,11 @@ import NuevaCobranza from '../componentes/NuevaCobranza'
 
 export default function NuevaCobranzaPagina() {
   return (
-    <>
+    <div className="pagina-centrada">
       <header className="pagina-cabecera">
         <h1>Ingreso de cobranza</h1>
       </header>
       <NuevaCobranza enPagina />
-    </>
+    </div>
   )
 }

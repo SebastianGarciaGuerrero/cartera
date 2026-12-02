@@ -390,7 +390,7 @@
 
 /* ---------- Cartera: "Ver ficha" siempre a la vista ---------- */
 /* La lista usa el ancho de la pantalla (las demás páginas siguen en 1200 px). */
-.contenido:has(> .pagina-ancha) { max-width: 1640px; }
+.contenido:has(> .pagina-ancha) { max-width: 1760px; }
 /* Toda la fila abre la ficha. */
 .tabla .fila-enlace { cursor: pointer; }
 .enlace-fila { color: inherit; text-decoration: none; }
@@ -746,3 +746,65 @@ button.copiable:hover { filter: brightness(0.95); text-decoration: underline dot
   border: 2px solid var(--borde, #e5e7eb); border-top-color: var(--acento); animation: girar 0.8s linear infinite; }
 .avance-carga-nombre { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
 .avance-carga-nombre strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Usuarios: tabla a todo el ancho, fecha en una línea y botones a la derecha */
+.tabla-usuarios { width: 100%; }
+.tabla .col-fecha { white-space: nowrap; min-width: 150px; }
+.tabla-usuarios .col-acciones { width: 1%; white-space: nowrap; }
+.tabla-usuarios .col-acciones .acciones-fila { justify-content: flex-end; flex-wrap: nowrap; }
+
+/* Calculadora en pantalla ancha: deuda, pie y cuotas lado a lado; el plan, fijo a la derecha */
+@media (min-width: 1300px) {
+  .calc-grilla { grid-template-columns: minmax(0, 1.7fr) minmax(340px, 1fr); }
+  .calc-datos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 20px; align-items: start; }
+  .calc-datos .calc-grupo { border-bottom: none; padding: 0; }
+  .calc-datos .calc-grupo + .calc-grupo { border-left: 1px solid var(--borde); padding-left: 20px; }
+  .calc-datos > :not(.calc-grupo) { grid-column: 1 / -1; }
+  .calc-resultado { position: sticky; top: 16px; }
+}
+
+/* Pagos y abonos: registrar | pagos ingresados */
+.abonos-grilla { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.abonos-titulo { font-size: 13px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--texto-suave); margin: 0 0 10px; }
+.abonos-ingresados { margin: 0; position: sticky; top: 16px; max-height: calc(100vh - 120px); overflow: auto; }
+@media (max-width: 1100px) { .abonos-grilla { grid-template-columns: 1fr; } .abonos-ingresados { position: static; max-height: none; } }
+
+/* Mis números: las 6 cifras en una fila, gráfico junto a "en qué se fue el tiempo", y 3 columnas abajo */
+@media (min-width: 1300px) {
+  .kpis-seguimiento { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .seg-grilla { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.seg-fila { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 20px; align-items: stretch; }
+.seg-fila > .tarjeta { margin: 0; }
+.seg-fila .barras-dia { height: 150px; }
+@media (max-width: 1000px) { .seg-fila { grid-template-columns: 1fr; } }
+
+/* Agenda: mes completo a la vista (celdas altas que llenan la pantalla) y, al lado, el día */
+.agenda-amplia { grid-template-columns: minmax(0, 2.1fr) minmax(320px, 1fr); margin-top: 8px; }
+.agenda-amplia > .tarjeta, .agenda-lateral > .tarjeta { margin: 0; }
+.agenda-calendario .calendario { grid-template-rows: auto; grid-auto-rows: max(64px, calc((100vh - 370px) / 6)); }
+.agenda-calendario .calendario-dia-semana { grid-row: auto; }
+.agenda-calendario .calendario-celda { min-height: 0; justify-content: flex-start; gap: 2px; overflow: hidden; }
+.calendario-numero { font-weight: 600; }
+.calendario-evento { display: flex; align-items: center; gap: 4px; font-size: 11.5px; line-height: 1.25;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.calendario-evento i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.calendario-evento.atrasado { color: var(--rojo); }
+.calendario-mas { font-size: 11px; color: var(--texto-suave); }
+.calendario-celda.elegido .calendario-evento, .calendario-celda.elegido .calendario-mas { color: #fff; }
+.agenda-calendario .calendario-puntos { display: none; }
+.agenda-lateral { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 16px;
+  max-height: calc(100vh - 32px); overflow: auto; }
+.agenda-dia-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.agenda-dia-cabecera h2 { margin: 0; }
+.agenda-dia-cabecera form { flex-basis: 100%; }
+@media (max-width: 1000px) {
+  .agenda-amplia { grid-template-columns: 1fr; }
+  .agenda-calendario .calendario { grid-auto-rows: auto; }
+  .agenda-calendario .calendario-evento, .agenda-calendario .calendario-mas { display: none; }
+  .agenda-calendario .calendario-puntos { display: flex; }
+  .agenda-lateral { position: static; max-height: none; }
+}
+
+/* Formularios (Mi cuenta, Mi empresa, Nueva cobranza): centrados y de un ancho cómodo de leer */
+.pagina-centrada { width: 100%; max-width: 1040px; margin: 0 auto; }

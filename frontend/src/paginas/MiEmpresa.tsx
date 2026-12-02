@@ -72,7 +72,7 @@ export default function MiEmpresa() {
   if (isLoading) return <div className="pantalla-carga">Cargando datos de la empresa…</div>
 
   return (
-    <>
+    <div className="pagina-centrada">
       <header className="pagina-cabecera">
         <h1>Mi empresa</h1>
       </header>
@@ -182,7 +182,7 @@ export default function MiEmpresa() {
           </button>
         </div>
       </form>
-    </>
+    </div>
   )
 }
 

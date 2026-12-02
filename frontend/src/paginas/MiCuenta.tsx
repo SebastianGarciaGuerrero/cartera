@@ -13,7 +13,7 @@ export default function MiCuenta() {
   const { usuario } = useAuth()
   if (!usuario) return null
   return (
-    <>
+    <div className="pagina-centrada">
       <header className="pagina-cabecera">
         <h1>Mi cuenta</h1>
       </header>
@@ -25,7 +25,7 @@ export default function MiCuenta() {
       <CambiarPassword />
       {!ES_DEMO && <SegundoFactor />}
       {!ES_DEMO && <Sesiones />}
-    </>
+    </div>
   )
 }
 

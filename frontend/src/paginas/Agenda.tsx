@@ -174,7 +174,7 @@ export default function Agenda() {
   }
 
   return (
-    <>
+    <div className="pagina-ancha">
       <header className="pagina-cabecera">
         <h1>Agenda</h1>
         {puedeVerEquipo && (
@@ -188,15 +188,9 @@ export default function Agenda() {
         )}
       </header>
 
-      {atrasados.length > 0 && (
-        <section className="tarjeta">
-          <h2>Atrasado ({atrasados.length})</h2>
-          <Secciones lista={atrasados} vacio="" />
-        </section>
-      )}
-
-      <div className="agenda-grilla">
-        <section className="tarjeta">
+      {/* El mes completo a la izquierda (sin scroll); a la derecha agregar, el día y lo atrasado */}
+      <div className="agenda-grilla agenda-amplia">
+        <section className="tarjeta agenda-calendario">
           <div className="agenda-mes">
             <button className="btn btn-chico btn-secundario"
               onClick={() => setMes(new Date(mes.getFullYear(), mes.getMonth() - 1, 1))}>←</button>
@@ -215,7 +209,13 @@ export default function Agenda() {
                   className={['calendario-celda',
                     d.getMonth() !== mes.getMonth() ? 'fuera' : '',
                     clave === hoy ? 'hoy' : '', clave === dia ? 'elegido' : ''].join(' ')}>
-                  <span>{d.getDate()}</span>
+                  <span className="calendario-numero">{d.getDate()}</span>
+                  {lista.slice(0, 2).map((i, n) => (
+                    <span key={n} className={`calendario-evento${i.atrasado ? ' atrasado' : ''}`}>
+                      <i style={{ background: ESTILO_TIPO[i.tipo].color }} />{i.deudor ?? i.titulo}
+                    </span>
+                  ))}
+                  {lista.length > 2 && <span className="calendario-mas">+{lista.length - 2} más</span>}
                   {lista.length > 0 && (
                     <span className="calendario-puntos">
                       {tipos.map((t) => <i key={t} style={{ background: ESTILO_TIPO[t].color }} />)}
@@ -233,13 +233,23 @@ export default function Agenda() {
           </div>
         </section>
 
-        <section className="tarjeta">
-          <h2>{dia === hoy ? 'Hoy' : fechaLegible(dia)}</h2>
-          <Secciones lista={delDia} vacio="Nada agendado para este día." />
-          <NuevoRecordatorio fecha={dia} />
-        </section>
+        <div className="agenda-lateral">
+          <section className="tarjeta">
+            <div className="agenda-dia-cabecera">
+              <h2>{dia === hoy ? 'Hoy' : fechaLegible(dia)}</h2>
+              <NuevoRecordatorio fecha={dia} />
+            </div>
+            <Secciones lista={delDia} vacio="Nada agendado para este día." />
+          </section>
+          {atrasados.length > 0 && (
+            <section className="tarjeta agenda-atrasados">
+              <h2>Atrasado ({atrasados.length})</h2>
+              <Secciones lista={atrasados} vacio="" />
+            </section>
+          )}
+        </div>
       </div>
-    </>
+    </div>
   )
 }
 

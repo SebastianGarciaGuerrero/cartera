@@ -64,11 +64,11 @@ export default function Usuarios() {
       {isLoading ? (
         <div className="pantalla-carga">Cargando usuarios…</div>
       ) : (
-        <table className="tabla">
+        <table className="tabla tabla-usuarios">
           <thead>
             <tr>
               <th>Nombre</th><th>Email</th><th>Rol</th>
-              <th>Estado</th><th>Último acceso</th><th></th>
+              <th>Estado</th><th className="col-fecha">Último acceso</th><th className="col-acciones"><span className="sr-only">Acciones</span></th>
             </tr>
           </thead>
           <tbody>
@@ -84,8 +84,8 @@ export default function Usuarios() {
                   {u.bloqueado && <span className="etiqueta etiqueta-castigo">Bloqueado</span>}
                   {u.mfa_activo && <span className="etiqueta etiqueta-activa">2FA</span>}
                 </td>
-                <td className="suave">{u.ultimo_acceso ? fechaHoraLegible(u.ultimo_acceso) : '—'}</td>
-                <td className="acciones-fila">
+                <td className="suave col-fecha">{u.ultimo_acceso ? fechaHoraLegible(u.ultimo_acceso) : '—'}</td>
+                <td className="col-acciones"><div className="acciones-fila">
                   <button className="btn btn-chico btn-secundario" onClick={() => setEditando(u)}>
                     Editar
                   </button>
@@ -110,7 +110,7 @@ export default function Usuarios() {
                       Reiniciar 2FA
                     </button>
                   )}
-                </td>
+                </div></td>
               </tr>
             ))}
           </tbody>

@@ -50,7 +50,7 @@ body {
 .contenido {
   flex: 1;
   padding: 28px 36px;
-  max-width: 1200px;
+  max-width: 1760px;
   display: flex;
   flex-direction: column;
 }
