@@ -32,7 +32,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.models.agenda import Recordatorio
+from app.models.agenda import AgendaHecho, Recordatorio
 from app.operaciones import MESES_SIN_PAGO_BAJA, sumar_meses
 
 ESTADOS_ABIERTOS = ("activa", "acuerdo_pago", "judicial")
@@ -63,6 +63,8 @@ class ItemAgenda:
     cuota_id: Optional[UUID] = None
     causa_id: Optional[UUID] = None
     acuerdo_id: Optional[UUID] = None
+    clave: Optional[str] = None     # identifica el ítem para marcarlo como hecho
+    hecho: bool = False
     seccion: str = "tareas"         # bajas / cuotas_vencidas / cuotas / promesas / llamadas / whatsapp / …
 
     def dict(self):
@@ -74,7 +76,8 @@ def _clp(v) -> str:
 
 
 def items_agenda(db: Session, organizacion_id: UUID, desde: date, hasta: date,
-                 usuario_id: Optional[UUID], hoy: date) -> List[ItemAgenda]:
+                 usuario_id: Optional[UUID], hoy: date, con_hechos: bool = False) -> List[ItemAgenda]:
+    """con_hechos: incluye lo ya marcado como hecho (el calendario lo muestra con su check)."""
     params = {"org": organizacion_id, "desde": desde, "hasta": hasta, "usuario": usuario_id}
     filtro_contacto = ""
     filtro_cuota = ""
@@ -88,7 +91,7 @@ def items_agenda(db: Session, organizacion_id: UUID, desde: date, hasta: date,
     # fecha_proximo_contacto) y se queda con las que siguen siendo la última
     # gestión de su cobranza: no recorre ni el historial ni toda la cartera.
     contactos = db.execute(text(f"""
-        SELECT c.id AS cobranza_id, u.fecha_proximo_contacto, u.usuario_id, u.descripcion,
+        SELECT u.id AS gestion_id, c.id AS cobranza_id, u.fecha_proximo_contacto, u.usuario_id, u.descripcion,
                t.codigo AS tipo_codigo, c.numero, c.monto_actual, c.ejecutivo_id,
                d.nombre AS deudor
         FROM gestiones u
@@ -115,6 +118,7 @@ def items_agenda(db: Session, organizacion_id: UUID, desde: date, hasta: date,
             atrasado=r["fecha_proximo_contacto"] < hoy,
             cobranza_id=r["cobranza_id"], numero_cobranza=r["numero"], deudor=r["deudor"],
             monto=r["monto_actual"], responsable_id=r["ejecutivo_id"] or r["usuario_id"],
+            clave=f"contacto:{r['gestion_id']}:{r['fecha_proximo_contacto']}",
             seccion="promesas" if es_promesa else SECCION_CANAL.get(r["tipo_codigo"] or "", "llamadas"),
         ))
 
@@ -144,11 +148,12 @@ def items_agenda(db: Session, organizacion_id: UUID, desde: date, hasta: date,
             atrasado=r["fecha_vencimiento"] < hoy,
             cobranza_id=r["cobranza_id"], numero_cobranza=r["numero"], deudor=r["deudor"],
             monto=saldo, responsable_id=r["ejecutivo_id"] or r["usuario_id"], cuota_id=r["id"],
+            clave=f"cuota:{r['id']}",
             seccion="cuotas_vencidas" if r["fecha_vencimiento"] < hoy else "cuotas",
         ))
 
     q = db.query(Recordatorio).filter(
-        Recordatorio.estado == "pendiente",
+        Recordatorio.estado.in_(("pendiente", "hecho") if con_hechos else ("pendiente",)),
         Recordatorio.fecha >= desde, Recordatorio.fecha <= hasta,
     )
     if usuario_id is not None:
@@ -159,7 +164,7 @@ def items_agenda(db: Session, organizacion_id: UUID, desde: date, hasta: date,
             atrasado=r.fecha < hoy, cobranza_id=r.cobranza_id,
             numero_cobranza=r.cobranza.numero if r.cobranza else None,
             deudor=r.cobranza.deudor.nombre if r.cobranza and r.cobranza.deudor else None,
-            responsable_id=r.usuario_id, recordatorio_id=r.id,
+            responsable_id=r.usuario_id, recordatorio_id=r.id, hecho=r.estado == "hecho",
             seccion=SECCION_CANAL.get(r.tipo or "tarea", "tareas"),
         ))
 
@@ -177,6 +182,7 @@ def items_agenda(db: Session, organizacion_id: UUID, desde: date, hasta: date,
             atrasado=p["plazo_fecha"] < hoy,
             cobranza_id=p["cobranza_id"], numero_cobranza=p["numero_cobranza"], deudor=p["deudor"],
             responsable_id=p["responsable_id"], causa_id=p["causa_id"], seccion="plazos",
+            clave=f"plazo:{p['causa_id']}:{p['plazo_fecha']}",
         ))
 
     # Acuerdos para dar de baja: es una tarea de HOY (sale solo en el día de hoy).
@@ -214,7 +220,20 @@ def items_agenda(db: Session, organizacion_id: UUID, desde: date, hasta: date,
                 atrasado=False, cobranza_id=r["cobranza_id"], numero_cobranza=r["numero"], deudor=r["deudor"],
                 monto=r["atrasado"], responsable_id=r["ejecutivo_id"] or r["usuario_id"],
                 acuerdo_id=r["acuerdo_id"], seccion="bajas",
+                clave=f"baja:{r['acuerdo_id']}:{hoy}",
             ))
+
+    claves = [i.clave for i in items if i.clave]
+    if claves:
+        hechas = {c for (c,) in db.query(AgendaHecho.clave)
+                  .filter(AgendaHecho.clave.in_(claves), AgendaHecho.hecho.is_(True))}
+        for i in items:
+            i.hecho = i.hecho or i.clave in hechas
+    if not con_hechos:
+        items = [i for i in items if not i.hecho]
+    for i in items:
+        if i.hecho:
+            i.atrasado = False
 
     orden_tipo = {"baja": 0, "recordatorio": 1, "plazo": 2, "promesa": 3, "cuota": 4, "contacto": 5}
     items.sort(key=lambda i: (i.fecha, i.hora or time.min, orden_tipo[i.tipo], i.titulo))

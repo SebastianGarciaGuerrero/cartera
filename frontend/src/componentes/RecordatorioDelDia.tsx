@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { Avisos } from '../api/tipos'
-import { cierreDeFondo, fechaLocal } from './utiles'
+import { BotonCerrar, cierreDeFondo, fechaLocal } from './utiles'
 import { ListaItems } from './BarraSuperior'
 
 // Al entrar, una vez al día: lo que la persona tiene para hoy (promesas de
@@ -37,7 +37,7 @@ export default function RecordatorioDelDia({ usuarioId, nombre, avisos }: {
   return (
     <div className="modal-fondo" {...cierreDeFondo(cerrar)}>
       <div className="modal modal-ancho recordatorio-dia" role="dialog" aria-label="Tus pendientes de hoy"
-        onClick={(e) => e.stopPropagation()}>
+        onClick={(e) => e.stopPropagation()}><BotonCerrar alCerrar={cerrar} />
         <h3>Hola, {primerNombre}. Esto tienes para hoy</h3>
         {hoy.length > 0 ? <ListaItems items={hoy} vacio="" alElegir={cerrar} />
           : <p className="suave">Nada agendado para hoy.</p>}

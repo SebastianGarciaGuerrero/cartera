@@ -59,6 +59,13 @@ class GestionResponse(GestionBase):
     ediciones: int = 0
     editada_at: Optional[datetime] = None
     editada_por_nombre: Optional[str] = None
+    # La gestión de un abono: su pago y, si se anuló, cuándo y por qué.
+    pago_id: Optional[UUID] = None
+    pago_anulado_at: Optional[datetime] = None
+    pago_motivo_anulacion: Optional[str] = None
+    # La gestión de un acuerdo que después se renegoció (quedó sin efecto) y por qué.
+    acuerdo_renegociado: bool = False
+    acuerdo_motivo: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -101,6 +108,9 @@ class PromesaEntrada(BaseModel):
 
 class TerminosAcuerdo(BaseModel):
     """Los términos de un acuerdo, sin la cobranza (va en la gestión)."""
+    # Renegociar: el acuerdo vigente que este reemplaza y por qué.
+    renegocia_id: Optional[UUID] = None
+    motivo_renegociacion: Optional[str] = Field(None, max_length=1000)
     # Acuerdo antiguo: el día en que se hizo (hoy si no se indica). Sus cuotas
     # quedan impagas y las ya pagadas se marcan después en Acuerdo y pagos.
     fecha_acuerdo: Optional[date] = None

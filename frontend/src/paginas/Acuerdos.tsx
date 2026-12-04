@@ -3,15 +3,18 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { useAuth } from '../auth'
+import type { Acuerdo } from '../api/tipos'
+import { etapaActual } from '../componentes/EtapasAcuerdo'
 import { fechaLegible, Plata, rutConPuntos } from '../componentes/utiles'
 
 // Acuerdos de pago de toda la cartera, en cuatro grupos:
 //  - Activos: vigentes y al día.
 //  - En proceso: vigentes con alguna cuota vencida sin pagar (en riesgo de caerse).
-//  - Dados de baja: incumplidos o renegociados.
+//  - Renegociados: reemplazados por otro (no cuentan como incumplidos), con su motivo.
+//  - Dados de baja: incumplidos.
 //  - Cumplidos: pagados completos.
 
-type Grupo = 'activos' | 'en_proceso' | 'baja' | 'cumplidos'
+type Grupo = 'activos' | 'en_proceso' | 'renegociados' | 'baja' | 'cumplidos'
 
 interface FilaAcuerdo {
   id: string
@@ -23,6 +26,8 @@ interface FilaAcuerdo {
   cliente: string | null
   ejecutivo: string | null
   estado: string
+  motivo_termino?: string | null
+  etapas?: Acuerdo['etapas']
   fecha_acuerdo: string | null
   fecha_termino: string | null
   monto_total: string
@@ -39,7 +44,8 @@ interface FilaAcuerdo {
 const GRUPOS: [Grupo, string, string][] = [
   ['activos', 'Activos', 'Vigentes y al día'],
   ['en_proceso', 'En proceso', 'Vigentes con cuotas atrasadas'],
-  ['baja', 'Dados de baja', 'Incumplidos o renegociados'],
+  ['renegociados', 'Renegociados', 'Reemplazados por otro acuerdo'],
+  ['baja', 'Dados de baja', 'Incumplidos'],
   ['cumplidos', 'Cumplidos', 'Pagados completos'],
 ]
 
@@ -69,7 +75,7 @@ export default function Acuerdos() {
           <button key={g} className={grupo === g ? 'pestana activa' : 'pestana'} title={ayuda}
             onClick={() => setParams({ grupo: g }, { replace: true })}>
             {nombre}
-            {data && <span className="pestana-cuenta"> · {data.conteos[g].toLocaleString('es-CL')}</span>}
+            {data && <span className="pestana-cuenta"> · {(data.conteos[g] ?? 0).toLocaleString('es-CL')}</span>}
           </button>
         ))}
       </div>
@@ -104,7 +110,8 @@ export default function Acuerdos() {
                 <th>Cuotas</th>
                 {grupo === 'en_proceso' && <th className="der">Atrasado</th>}
                 {(grupo === 'activos' || grupo === 'en_proceso') && <th>Próxima cuota</th>}
-                {grupo === 'baja' && <th>Estado</th>}
+                {(grupo === 'activos' || grupo === 'en_proceso') && <th>En qué va</th>}
+                {grupo === 'renegociados' && <th>Motivo</th>}
                 {grupo === 'cumplidos' && <th>Última cuota</th>}
               </tr>
             </thead>
@@ -128,12 +135,13 @@ export default function Acuerdos() {
                   {(grupo === 'activos' || grupo === 'en_proceso') && (
                     <td>{f.proxima_fecha ? <>{fechaLegible(f.proxima_fecha)} · <Plata valor={f.proxima_monto ?? 0} /></> : '—'}</td>
                   )}
-                  {grupo === 'baja' && <td>{f.estado === 'renegociado' ? 'Renegociado' : 'Incumplido'}</td>}
+                  {(grupo === 'activos' || grupo === 'en_proceso') && <td>{etapaActual(f.etapas, etiqueta('cliente', 'cliente').toLowerCase())}</td>}
+                  {grupo === 'renegociados' && <td>{f.motivo_termino ?? '—'}</td>}
                   {grupo === 'cumplidos' && <td>{fechaLegible(f.fecha_termino)}</td>}
                 </tr>
               ))}
               {data?.filas.length === 0 && (
-                <tr><td colSpan={10} className="vacio">No hay acuerdos en este grupo.</td></tr>
+                <tr><td colSpan={12} className="vacio">No hay acuerdos en este grupo.</td></tr>
               )}
             </tbody>
           </table>

@@ -3,7 +3,7 @@ Modelos de la agenda: recordatorios que cada persona se anota e
 indicadores económicos (UF) por fecha.
 """
 
-from sqlalchemy import Column, String, Text, Date, Time, Numeric, TIMESTAMP, ForeignKey, text
+from sqlalchemy import Column, Boolean, String, Text, Date, Time, Numeric, TIMESTAMP, ForeignKey, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -35,6 +35,18 @@ class Recordatorio(TenantMixin, Base):
     updated_at = Column(TIMESTAMP(timezone=True), server_default=text("NOW()"))
 
     cobranza = relationship("Cobranza")
+
+
+class AgendaHecho(TenantMixin, Base):
+    """Un ítem de la agenda marcado como hecho (los recordatorios tienen su propio estado)."""
+
+    __tablename__ = "agenda_hechos"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    clave = Column(String(120), nullable=False)
+    hecho = Column(Boolean, nullable=False, server_default=text("true"))
+    usuario_id = Column(UUID(as_uuid=True), ForeignKey("usuarios.id"), nullable=False)
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=text("NOW()"))
 
 
 class Indicador(Base):

@@ -77,8 +77,27 @@ class PagoResponse(PagoBase):
     anulado_at: Optional[datetime] = None
     anulado_por_nombre: Optional[str] = None
     motivo_anulacion: Optional[str] = None
+    # Correcciones (la versión anterior queda guardada).
+    ediciones: int = 0
+    editado_at: Optional[datetime] = None
+    editado_por_nombre: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class CorreccionPago(BaseModel):
+    """Corregir un pago: solo lo que se envía cambia; la cobranza y la cuota, no."""
+    fecha_pago: Optional[date] = None
+    monto: Optional[Decimal] = Field(None, gt=0, max_digits=15, decimal_places=2)
+    capital: Optional[Decimal] = Field(None, ge=0, max_digits=15, decimal_places=2)
+    honorarios: Optional[Decimal] = Field(None, ge=0, max_digits=15, decimal_places=2)
+    intereses: Optional[Decimal] = Field(None, ge=0, max_digits=15, decimal_places=2)
+    gastos_judiciales: Optional[Decimal] = Field(None, ge=0, max_digits=15, decimal_places=2)
+    comision: Optional[Decimal] = Field(None, ge=0, max_digits=15, decimal_places=2)
+    forma_pago: Optional[FormaPago] = None
+    numero_comprobante: Optional[str] = Field(None, max_length=100)
+    observaciones: Optional[str] = Field(None, max_length=2000)
+    motivo: str = Field(..., min_length=3, max_length=500)
 
 
 class CambioFechaPago(BaseModel):

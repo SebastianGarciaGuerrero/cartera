@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.agenda import items_agenda
 from app.database import get_db
 from app.indicadores import hoy_chile
-from app.models.agenda import Recordatorio
+from app.models.agenda import AgendaHecho, Recordatorio
 from app.models.cobranza import Cobranza
 from app.models.usuario import Usuario
 from app.security import get_current_user, usuario_autorizado
@@ -48,6 +48,8 @@ class ItemVista(BaseModel):
     cuota_id: Optional[UUID] = None
     causa_id: Optional[UUID] = None
     acuerdo_id: Optional[UUID] = None
+    clave: Optional[str] = None
+    hecho: bool = False
     seccion: str = "tareas"
 
 
@@ -80,7 +82,8 @@ def ver_agenda(
     if hasta < desde or (hasta - desde).days > 100:
         raise HTTPException(status_code=422, detail="El rango debe ser de hasta 100 días.")
     objetivo = _usuario_objetivo(usuario, usuario_id, todos)
-    return [i.dict() for i in items_agenda(db, usuario.organizacion_id, desde, hasta, objetivo, hoy)]
+    return [i.dict() for i in items_agenda(db, usuario.organizacion_id, desde, hasta, objetivo, hoy,
+                                           con_hechos=True)]
 
 
 @router.get("/api/agenda/hoy", response_model=List[ItemVista])
@@ -95,6 +98,26 @@ def agenda_de_hoy(
     objetivo = _usuario_objetivo(usuario, usuario_id, todos)
     return [i.dict() for i in items_agenda(db, usuario.organizacion_id,
                                            hoy - timedelta(days=60), hoy, objetivo, hoy)]
+
+
+class MarcaHecho(BaseModel):
+    clave: str = Field(..., pattern=r"^(contacto|cuota|plazo|baja):[0-9a-f-]{36}(:\d{4}-\d{2}-\d{2})?$")
+    hecho: bool = True
+
+
+@router.post("/api/agenda/hecho", status_code=204)
+def marcar_hecho(datos: MarcaHecho, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+    """
+    Marca (o desmarca) un ítem de la agenda como hecho: sale de los pendientes
+    y de los avisos, y en el calendario queda con su check. No registra una
+    gestión ni un pago.
+    """
+    marca = db.query(AgendaHecho).filter(AgendaHecho.clave == datos.clave).first()
+    if marca is None:
+        marca = AgendaHecho(clave=datos.clave)
+        db.add(marca)
+    marca.hecho, marca.usuario_id, marca.updated_at = datos.hecho, usuario.id, datetime.now(timezone.utc)
+    db.commit()
 
 
 class Avisos(BaseModel):

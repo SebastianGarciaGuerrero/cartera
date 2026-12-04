@@ -22,6 +22,43 @@ export function fijarToken(token: string | null) {
   accessToken = token
 }
 
+// La cookie de sesión es UNA por navegador: la app instalada y las pestañas la
+// comparten. Si en otra ventana entra otra cuenta, al renovar el token aquí
+// llegaría el de esa otra cuenta y lo que se guardara quedaría a su nombre.
+// Por eso se compara con la persona que se ve en pantalla: si cambió, no se
+// envía nada más y la ventana se recarga mostrando la cuenta real.
+let usuarioEnPantalla: string | null = null
+const CLAVE_CAMBIO = 'cartera.cuenta-cambiada'
+const canal = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('cartera-sesion') : null
+
+function cambioDeCuenta(nombre: string) {
+  accessToken = null
+  try {
+    sessionStorage.setItem(CLAVE_CAMBIO, nombre)
+  } catch { /* sin almacenamiento: se recarga igual */ }
+  window.location.reload()
+}
+
+/** La persona que se ve en esta ventana; con `avisar`, las demás ventanas se enteran de que entró. */
+export function fijarUsuario(u: { id: string; nombre: string } | null, avisar = false) {
+  usuarioEnPantalla = u?.id ?? null
+  if (u && avisar) canal?.postMessage({ id: u.id, nombre: u.nombre })
+}
+
+canal?.addEventListener('message', (e: MessageEvent<{ id: string; nombre: string }>) => {
+  if (usuarioEnPantalla && e.data.id !== usuarioEnPantalla) cambioDeCuenta(e.data.nombre)
+})
+
+/** Después de recargar por un cambio de cuenta: explica qué pasó. */
+export function avisarCambioDeCuenta() {
+  try {
+    const nombre = sessionStorage.getItem(CLAVE_CAMBIO)
+    if (!nombre) return
+    sessionStorage.removeItem(CLAVE_CAMBIO)
+    avisoDescarga(`En otra ventana de este navegador se entró como ${nombre}: esta quedó con esa misma cuenta.`, 9000)
+  } catch { /* nada que avisar */ }
+}
+
 export const api = axios.create({
   baseURL: '/api',
   withCredentials: true,
@@ -64,6 +101,10 @@ export function refrescarSesion(): Promise<RespuestaToken | null> {
     refrescoEnCurso = api
       .post<RespuestaToken>('/auth/refresh')
       .then((r) => {
+        if (usuarioEnPantalla && r.data.usuario.id !== usuarioEnPantalla) {
+          cambioDeCuenta(r.data.usuario.nombre)
+          return new Promise<never>(() => {})  // la ventana se está recargando: no se reintenta nada
+        }
         fijarToken(r.data.access_token)
         return r.data
       })

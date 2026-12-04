@@ -5,9 +5,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, mensajeDeError } from '../api/client'
 import type { Gestion, GestionVersion, TipoGestion } from '../api/tipos'
 import { useAuth } from '../auth'
-import { cierreDeFondo, fechaHoraLegible, fechaLegible, fechaLocal } from './utiles'
+import { BotonCerrar, cierreDeFondo, fechaHoraLegible, fechaLegible, fechaLocal } from './utiles'
 import { TIPOS_AUTOMATICOS } from './RegistrarGestion'
 import { useConfirmacion } from './ConfirmarGestion'
+import { PagoModal } from './DetallePago'
 
 // Historial de gestiones (de la más reciente a la más antigua) en una caja
 // de alto fijo con su propio scroll, para que no estire la pantalla.
@@ -27,6 +28,7 @@ export default function LineaTiempo({ gestiones, cobranzas }: {
   const { usuario, puede } = useAuth()
   const [editando, setEditando] = useState<string | null>(null)
   const [versiones, setVersiones] = useState<Gestion | null>(null)
+  const [pago, setPago] = useState<string | null>(null)
   const { data: tipos } = useQuery({
     queryKey: ['tipos-gestion'],
     queryFn: async () => (await api.get<TipoGestion[]>('/gestiones/tipos')).data,
@@ -53,14 +55,14 @@ export default function LineaTiempo({ gestiones, cobranzas }: {
     <>
       <ul className="linea-tiempo linea-tiempo-scroll">
         {gestiones?.map((g) => (
-          <li key={g.id} className={destacada(g.tipo_id) ? 'gestion-destacada' : ''}>
+          <li key={g.id} className={g.pago_anulado_at || g.acuerdo_renegociado ? 'gestion-anulada' : destacada(g.tipo_id) ? 'gestion-destacada' : ''}>
             {editando === g.id ? (
               <EditarGestion gestion={g} tipos={tipos ?? []} alTerminar={() => setEditando(null)} />
             ) : (
               <>
                 <div className="gestion-cabecera">
                   <span className="gestion-tipo">
-                    {tipo(g.tipo_id)?.nombre ?? 'Gestión'}
+                    {g.pago_anulado_at ? 'Abono anulado' : g.acuerdo_renegociado ? 'Acuerdo renegociado' : tipo(g.tipo_id)?.nombre ?? 'Gestión'}
                     {cobranzas?.has(g.cobranza_id) && (
                       <Link className="gestion-cobranza" to={`/cobranzas/${g.cobranza_id}`}>N° {cobranzas.get(g.cobranza_id)}</Link>
                     )}
@@ -83,7 +85,12 @@ export default function LineaTiempo({ gestiones, cobranzas }: {
                         editado
                       </button>
                     )}
-                    {puedeEditar(g) && (
+                    {g.pago_id && (
+                      <button type="button" className="gestion-editar siempre" onClick={() => setPago(g.pago_id!)}>
+                        {g.pago_anulado_at ? 'Ver pago' : 'Ver o corregir pago'}
+                      </button>
+                    )}
+                    {puedeEditar(g) && !g.pago_id && (
                       <button type="button" className="gestion-editar" onClick={() => setEditando(g.id)}
                         aria-label="Editar esta gestión">
                         Editar
@@ -97,6 +104,12 @@ export default function LineaTiempo({ gestiones, cobranzas }: {
                     )}
                   </span>
                 </div>
+                {g.pago_anulado_at && (
+                  <div className="motivo-anulacion">Motivo: {g.pago_motivo_anulacion ?? 'sin indicar'}</div>
+                )}
+                {g.acuerdo_renegociado && (
+                  <div className="motivo-anulacion">Quedó sin efecto{g.acuerdo_motivo ? `: ${g.acuerdo_motivo}` : ''}</div>
+                )}
                 <p>{g.descripcion}</p>
                 {g.fecha_proximo_contacto && (
                   <div className="proximo-aviso">Próximo contacto: {fechaLegible(g.fecha_proximo_contacto)}</div>
@@ -108,6 +121,7 @@ export default function LineaTiempo({ gestiones, cobranzas }: {
         {gestiones?.length === 0 && <li className="vacio">Aún no hay gestiones registradas.</li>}
       </ul>
       {modal}
+      {pago && <PagoModal pagoId={pago} alCerrar={() => setPago(null)} />}
       {versiones && <VersionesGestion gestion={versiones} alCerrar={() => setVersiones(null)} />}
     </>
   )
@@ -233,7 +247,7 @@ function VersionesGestion({ gestion, alCerrar }: { gestion: Gestion; alCerrar: (
   return (
     <div className="modal-fondo" {...cierreDeFondo(alCerrar)}>
       <div className="modal modal-versiones" role="dialog" aria-modal="true" aria-labelledby="versiones-titulo"
-        onClick={(e) => e.stopPropagation()}>
+        onClick={(e) => e.stopPropagation()}><BotonCerrar alCerrar={alCerrar} />
         <h3 id="versiones-titulo">Historial de la gestión</h3>
         <p className="suave">Registrada por {gestion.usuario_nombre ?? '—'}. Se editó {gestion.ediciones} {gestion.ediciones === 1 ? 'vez' : 'veces'}; de la más nueva a la original.</p>
         {isLoading && <p className="suave">Cargando…</p>}

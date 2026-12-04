@@ -12,6 +12,7 @@
   --fondo: #f5f5f6;
   --tarjeta: #ffffff;
   --borde: #e2e2e6;
+  --borde-campo: #9a9aa6;   /* casillas: que se distingan del fondo */
   --texto: #212126;
   --texto-suave: #71717a;
   --rojo: #b42318;
@@ -31,6 +32,15 @@ body {
 }
 
 #root { min-height: 100vh; }
+
+/* Enlaces sobrios: el color de la plataforma, subrayado fino; nunca azul ni morado del navegador. */
+:where(a, a:visited) {
+  color: var(--texto); font-weight: 600;
+  text-decoration: underline; text-decoration-color: #c4c4cb; text-decoration-thickness: 1px; text-underline-offset: 3px;
+  transition: text-decoration-color 0.15s;
+}
+:where(a:hover) { text-decoration-color: currentColor; }
+:where(a:focus-visible) { outline: 2px solid var(--acento); outline-offset: 2px; border-radius: 3px; }
 
 /* ---------- Estructura ---------- */
 
@@ -132,16 +142,18 @@ a.usuario-nombre:hover { text-decoration: underline; }
 input, select, textarea {
   font: inherit;
   padding: 9px 12px;
-  border: 1px solid var(--borde);
+  border: 1px solid var(--borde-campo);
   border-radius: 8px;
   background: #fff;
   color: var(--texto);
 }
 
 input:focus, select:focus, textarea:focus {
-  outline: 2px solid var(--acento-claro);
+  outline: 2px solid var(--acento);
   outline-offset: -1px;
 }
+input::placeholder, textarea::placeholder { color: #85858f; font-weight: 400; }
+input:disabled, select:disabled { background: var(--fondo); border-color: var(--borde); }
 
 textarea { width: 100%; resize: vertical; }
 

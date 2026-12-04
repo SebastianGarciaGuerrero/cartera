@@ -1,4 +1,5 @@
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
+import Volver from '../componentes/Volver'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, descargarArchivo, mensajeDeError } from '../api/client'
@@ -81,7 +82,7 @@ export default function EquipoUsuario() {
 
   return (
     <div className="pagina-ancha">
-      <Link to="/equipo" className="volver">← Equipo</Link>
+      <Volver a="/equipo" nombre="Equipo" />
       <header className="pagina-cabecera equipo-usuario-cabecera">
         <div>
           <h1>{d.usuario.nombre}</h1>

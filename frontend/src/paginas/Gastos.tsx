@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, mensajeDeError } from '../api/client'
 import type { Gasto, Rendicion, RendicionDetalle, ResumenGastosCliente } from '../api/judicial'
-import { cierreDeFondo, clp, fechaLegible, fechaLocal, Plata } from '../componentes/utiles'
+import { BotonCerrar, cierreDeFondo, clp, fechaLegible, fechaLocal, Plata } from '../componentes/utiles'
 import { useCatalogos } from '../componentes/usarJudicial'
 
 // Gastos que pone el estudio (receptor, notificaciones, embargos…) y que el
@@ -237,7 +237,7 @@ function DetalleRendicion({ id, alCerrar }: { id: string; alCerrar: () => void }
   })
   return (
     <div className="modal-fondo" {...cierreDeFondo(alCerrar)}>
-      <div className="modal modal-ancho rendicion-imprimible" onClick={(e) => e.stopPropagation()}>
+      <div className="modal modal-ancho rendicion-imprimible" onClick={(e) => e.stopPropagation()}><BotonCerrar alCerrar={alCerrar} />
         {!r ? <p className="suave">Cargando…</p> : (
           <>
             <h3>Rendición de gastos N° {r.numero}</h3>

@@ -32,7 +32,7 @@ from app.models.cobranza import Cobranza
 from app.models.usuario import Usuario
 from app.planes import requiere_funcion
 from app.operaciones import (
-    cuota_pie, gestion_automatica, momento_del_acuerdo, nota_acuerdo_antiguo, validar_fecha_acuerdo,
+    cuota_pie, dejar_sin_efecto, gestion_automatica, texto_renegociacion, momento_del_acuerdo, nota_acuerdo_antiguo, validar_fecha_acuerdo,
     validar_sin_acuerdo_vigente,
 )
 from app.schemas.acuerdo import AcuerdoDetalle
@@ -262,6 +262,9 @@ class AcuerdoCrear(AcuerdoEntrada):
     observaciones: Optional[str] = Field(None, max_length=2000)
     # Acuerdo antiguo: el día en que se hizo (hoy si no se indica).
     fecha_acuerdo: Optional[date] = None
+    # Renegociar: el acuerdo vigente que este reemplaza y por qué.
+    renegocia_id: Optional[UUID] = None
+    motivo_renegociacion: Optional[str] = Field(None, max_length=1000)
 
 
 @router.post("/api/calculadora/acuerdo/crear", response_model=AcuerdoDetalle,
@@ -279,8 +282,9 @@ def crear_acuerdo_asistido(
     cobranza = db.get(Cobranza, datos.cobranza_id)
     if cobranza is None:
         raise HTTPException(status_code=404, detail="Cobranza no encontrada")
-    validar_sin_acuerdo_vigente(db, cobranza.id)
     validar_fecha_acuerdo(datos.fecha_acuerdo)
+    anterior = dejar_sin_efecto(db, cobranza, datos.renegocia_id, datos.motivo_renegociacion)
+    validar_sin_acuerdo_vigente(db, cobranza.id)
 
     plan = _plan(datos, request, db)
     texto = calculos.texto_acuerdo(plan, datos.fecha_pie, datos.dia_siguientes)
@@ -318,12 +322,16 @@ def crear_acuerdo_asistido(
     db.add(acuerdo)
     cobranza.estado = "acuerdo_pago"
 
-    detalle = f"{nombre}: {texto}"
+    db.flush()  # el acuerdo primero: su gestión nace vinculada
+    if anterior is not None:
+        anterior.reemplazado_por = acuerdo.id
+    detalle = f"{texto_renegociacion(anterior)}{nombre}: {texto}"
     if plan.modalidad == "extrajudicial" and plan.uf:
         detalle += f" Calculado con UF {plan.uf} y tasa {plan.tasa_mensual} % mensual."
     detalle += nota_acuerdo_antiguo(datos.fecha_acuerdo)
-    gestion_automatica(db, cobranza.id, usuario.id, "acuerdo", detalle,
-                       fecha_gestion=momento_del_acuerdo(datos.fecha_acuerdo))
+    gestion = gestion_automatica(db, cobranza.id, usuario.id, "acuerdo", detalle,
+                                 fecha_gestion=momento_del_acuerdo(datos.fecha_acuerdo))
+    gestion.acuerdo_id = acuerdo.id
     db.commit()
     db.refresh(acuerdo)
     return acuerdo

@@ -3,9 +3,10 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { useAuth } from '../auth'
-import { EtiquetaEstado, fechaLegible, fechaLocal, nombreCuota, Plata, rutConPuntos } from '../componentes/utiles'
+import { EtiquetaEstado, fechaLegible, fechaLocal, nombreCuota, NOMBRE_FORMA, Plata, rutConPuntos } from '../componentes/utiles'
 import { FormPago } from '../componentes/Finanzas'
-import { ListaPagos } from '../componentes/HistorialPagos'
+import { ListaPagos, usePagos } from '../componentes/HistorialPagos'
+import { PagoModal, RendicionPago } from '../componentes/DetallePago'
 import type { PagoRegistrado } from '../componentes/Finanzas'
 import type { Acuerdo, AcuerdoDetalle, Cobranza, CobranzaDetalle, Cuota, Pago } from '../api/tipos'
 
@@ -20,7 +21,9 @@ export default function Abonos() {
   const qc = useQueryClient()
   const { etiqueta } = useAuth()
   // Desde la ficha del deudor: ?cobranza=<id> abre esa cobranza; ?q= deja la búsqueda hecha.
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
+  const verTodos = params.get('ver') === 'todos'
+  const [rendir, setRendir] = useState(false)
   const [busqueda, setBusqueda] = useState(params.get('q') ?? '')
   const [seleccionada, setSeleccionada] = useState<string | null>(params.get('cobranza'))
   const [cuotaElegida, setCuotaElegida] = useState<string | 'libre' | null>(null)
@@ -59,7 +62,7 @@ export default function Abonos() {
   // Por defecto: la cuota pendiente más antigua (si hay acuerdo).
   const idCuota = cuotaElegida ?? (pendientes[0]?.id ?? 'libre')
   const cuota: Cuota | null = idCuota === 'libre' ? null : pendientes.find((c) => c.id === idCuota) ?? null
-  const totalAbonado = pagos?.reduce((s, p) => s + Number(p.monto), 0) ?? 0
+  const totalAbonado = pagos?.filter((p) => !p.anulado_at).reduce((s, p) => s + Number(p.monto), 0) ?? 0
   const hoy = fechaLocal()
 
   function elegir(id: string) {
@@ -72,6 +75,7 @@ export default function Abonos() {
   }
   function alRegistrar(pago: PagoRegistrado) {
     setComprobante(pago)
+    setRendir(false)
     setCuotaElegida(null)
     for (const k of [['cobranza', seleccionada], ['pagos', seleccionada], ['acuerdos', seleccionada],
       ['acuerdo'], ['cobranzas'], ['agenda'], ['agenda-hoy'], ['panel'], ['pagos-deudor'], ['avisos']]) {
@@ -84,7 +88,12 @@ export default function Abonos() {
       <header className="pagina-cabecera">
         <h1>Pagos y abonos</h1>
       </header>
+      <div className="pestanas">
+        <button className={`pestana ${verTodos ? '' : 'activa'}`} onClick={() => setParams({}, { replace: true })}>Registrar</button>
+        <button className={`pestana ${verTodos ? 'activa' : ''}`} onClick={() => setParams({ ver: 'todos' }, { replace: true })}>Todos los pagos</button>
+      </div>
       {/* En pantalla ancha: registrar a la izquierda, lo ingresado a la derecha */}
+      {verTodos ? <TodosLosPagos /> : (
       <div className="abonos-grilla">
       <div className="abonos-registro">
       <h2 className="abonos-titulo">Registrar un pago</h2>
@@ -158,9 +167,11 @@ export default function Abonos() {
               </dl>
               <div className="acciones">
                 <button className="btn btn-primario" onClick={() => setComprobante(null)}>Registrar otro pago</button>
+                {comprobante.id && <button className="btn btn-secundario" onClick={() => setRendir(true)}>Rendición</button>}
                 <button className="btn btn-secundario" onClick={otraBusqueda}>Buscar otra cobranza</button>
                 <Link className="btn btn-secundario" to={`/cobranzas/${cob.id}`}>Ver cobranza</Link>
               </div>
+              {rendir && comprobante.id && <RendicionPago pagoId={comprobante.id} cobranzaId={cob.id} alCerrar={() => setRendir(false)} />}
             </section>
           ) : (
             <section className="tarjeta">
@@ -221,6 +232,7 @@ export default function Abonos() {
       </div>
       <PagosIngresados />
       </div>
+      )}
     </div>
   )
 }
@@ -241,8 +253,77 @@ function PagosIngresados() {
           Solo los que ingresé yo
         </label>
       </div>
-      <p className="suave">Toca un pago para ver su detalle. Si lo ingresaste tú, puedes corregir su fecha.</p>
+      <p className="suave">Toca un pago para ver su detalle, corregirlo o copiar la rendición.</p>
       {desde && hasta && <ListaPagos filtro={{ desde, hasta, solo_mios: soloMios }} />}
+    </section>
+  )
+}
+
+/** Todos los pagos en una tabla: filtrar, ver totales y abrir uno para corregirlo, anularlo o rendirlo. */
+function TodosLosPagos() {
+  const [desde, setDesde] = useState(() => fechaLocal(new Date(new Date().getFullYear(), new Date().getMonth(), 1)))
+  const [hasta, setHasta] = useState(fechaLocal())
+  const [texto, setTexto] = useState('')
+  const [persona, setPersona] = useState('')
+  const [estado, setEstado] = useState<'' | 'vigentes' | 'anulados'>('')
+  const [abierto, setAbierto] = useState<string | null>(null)
+  const { data: pagos, isLoading } = usePagos({ desde, hasta })
+  const personas = [...new Set((pagos ?? []).map((p) => p.usuario_nombre).filter(Boolean))].sort() as string[]
+  const q = texto.trim().toLowerCase()
+  const lista = (pagos ?? []).filter((p) => (!persona || p.usuario_nombre === persona)
+    && (!estado || (estado === 'anulados') === Boolean(p.anulado_at))
+    && (!q || [p.deudor_nombre, String(p.numero_cobranza ?? ''), p.numero_comprobante].some((v) => v?.toLowerCase().includes(q))))
+  const validos = lista.filter((p) => !p.anulado_at)
+  const suma = (campo: 'monto' | 'capital' | 'honorarios') => validos.reduce((t, p) => t + Number(p[campo]), 0)
+  return (
+    <section className="tarjeta">
+      <div className="filtros filtros-pagos">
+        <input className="buscador" placeholder="Deudor, N° de cobranza o comprobante…" value={texto} onChange={(e) => setTexto(e.target.value)} />
+        <label>Desde <input type="date" value={desde} max={hasta} onChange={(e) => setDesde(e.target.value)} /></label>
+        <label>Hasta <input type="date" value={hasta} min={desde} onChange={(e) => setHasta(e.target.value)} /></label>
+        <select value={persona} onChange={(e) => setPersona(e.target.value)} aria-label="Quién lo registró">
+          <option value="">Todas las personas</option>
+          {personas.map((n) => <option key={n}>{n}</option>)}
+        </select>
+        <select value={estado} onChange={(e) => setEstado(e.target.value as typeof estado)} aria-label="Estado">
+          <option value="">Vigentes y anulados</option><option value="vigentes">Solo vigentes</option><option value="anulados">Solo anulados</option>
+        </select>
+      </div>
+      {isLoading ? <p className="suave">Cargando…</p> : (
+        <div className="tabla-desplazable">
+          <table className="tabla tabla-pagos">
+            <thead><tr>
+              <th>Fecha</th><th>Deudor</th><th>Concepto</th><th>Forma</th>
+              <th className="der">Total</th><th className="der">Capital</th><th className="der">Honorarios</th><th>Registró</th>
+            </tr></thead>
+            <tbody>
+              {lista.map((p) => (
+                <tr key={p.id} className={`fila-abrible ${p.anulado_at ? 'fila-anulada' : ''}`} onClick={() => setAbierto(p.id)}>
+                  <td><button className="enlace-boton" onClick={(e) => { e.stopPropagation(); setAbierto(p.id) }}>{fechaLegible(p.fecha_pago)}</button></td>
+                  <td>{p.deudor_nombre}<div className="suave mono">N° {p.numero_cobranza}</div></td>
+                  <td>{p.numero_cuota != null ? nombreCuota(p.numero_cuota, null, 'Cuota ') : 'Abono'}
+                    {p.anulado_at && <div className="suave">Anulado: {p.motivo_anulacion}</div>}</td>
+                  <td>{p.forma_pago ? NOMBRE_FORMA[p.forma_pago] ?? p.forma_pago : '—'}</td>
+                  <td className="der negrita"><Plata valor={p.monto} /></td>
+                  <td className="der"><Plata valor={p.capital} /></td>
+                  <td className="der"><Plata valor={p.honorarios} /></td>
+                  <td className="suave">{p.usuario_nombre}</td>
+                </tr>
+              ))}
+              {lista.length === 0 && <tr><td colSpan={8} className="vacio">No hay pagos con esos filtros.</td></tr>}
+            </tbody>
+            {validos.length > 0 && (
+              <tfoot><tr>
+                <td colSpan={4}>{validos.length} pago{validos.length === 1 ? '' : 's'} vigente{validos.length === 1 ? '' : 's'}</td>
+                <td className="der"><Plata valor={suma('monto')} /></td><td className="der"><Plata valor={suma('capital')} /></td>
+                <td className="der"><Plata valor={suma('honorarios')} /></td><td></td>
+              </tr></tfoot>
+            )}
+          </table>
+        </div>
+      )}
+      {(pagos?.length ?? 0) >= 500 && <p className="nota">Se muestran los 500 más recientes de estas fechas: acota el rango para ver el resto y que los totales estén completos.</p>}
+      {abierto && <PagoModal pagoId={abierto} conCobranza alCerrar={() => setAbierto(null)} />}
     </section>
   )
 }

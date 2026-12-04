@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
+import Volver from '../componentes/Volver'
 import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, mensajeDeError } from '../api/client'
 import type { CausaDetalle, Embargo, EtapaProcesal, TipoTramite, TramiteRegistrado } from '../api/judicial'
-import { cierreDeFondo, clp, describirCambios, fechaHoraLegible, fechaLegible, fechaLocal, Plata, rutConPuntos } from '../componentes/utiles'
+import { BotonCerrar, cierreDeFondo, clp, describirCambios, fechaHoraLegible, fechaLegible, fechaLocal, Plata, rutConPuntos } from '../componentes/utiles'
 import { useConfirmacion } from '../componentes/ConfirmarGestion'
 import { useAuth } from '../auth'
 import {
@@ -46,7 +47,7 @@ export default function Causa() {
     <>
       <header className="pagina-cabecera">
         <div>
-          <Link to="/judicial" className="volver">← Bandeja judicial</Link>
+          <Volver a="/judicial" nombre="Bandeja judicial" />
           <h1>
             {causa.rol ? `Causa rol ${causa.rol}` : 'Causa sin rol'}{' '}
             <span className={`etiqueta ${vigente ? 'etiqueta-judicial' : 'etiqueta-archivada'}`}>
@@ -549,7 +550,7 @@ function Embargos({ causa, alCambiar }: { causa: CausaDetalle; alCambiar: () => 
       {causa.embargos.length === 0 && !nuevo && <p className="suave">Sin embargos registrados.</p>}
       {editando && (
         <div className="modal-fondo" {...cierreDeFondo(() => setEditando(null))}>
-          <div className="modal modal-ancho" onClick={(ev) => ev.stopPropagation()}>
+          <div className="modal modal-ancho" onClick={(ev) => ev.stopPropagation()}><BotonCerrar alCerrar={() => setEditando(null)} />
             <h3>Actualizar embargo</h3>
             <FormEmbargo causaId={causa.id} embargo={editando} alTerminar={() => { setEditando(null); alCambiar() }} />
           </div>

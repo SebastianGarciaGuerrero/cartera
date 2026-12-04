@@ -155,6 +155,63 @@ def cuota_pie(monto: Decimal, fecha: date, **desglose) -> Cuota:
     return Cuota(numero_cuota=0, monto=monto, fecha_vencimiento=fecha, **desglose)
 
 
+# Camino de un acuerdo hasta quedar andando. (código, texto de la gestión, opcional)
+ETAPAS_ACUERDO = {
+    "enviado": ("enviado al cliente", False),
+    "aceptado": ("aceptado por el cliente", False),
+    "tarjeta": ("tarjeta enrolada por el deudor", True),
+    "notaria": ("trámite realizado en notaría", True),
+    "legalizado": ("entregado legalizado al cliente", True),
+    "en_marcha": ("acuerdo en marcha", False),
+}
+
+
+def marcar_etapa(db: Session, acuerdo: AcuerdoPago, usuario: Usuario, etapa: str, estado: str) -> None:
+    """estado: lista, no_aplica (solo las opcionales) o pendiente. Queda como gestión."""
+    if acuerdo.estado != "vigente":
+        raise HTTPException(status_code=400, detail="Solo se avanzan las etapas de un acuerdo vigente.")
+    texto, opcional = ETAPAS_ACUERDO[etapa]
+    if estado == "no_aplica" and not opcional:
+        raise HTTPException(status_code=422, detail="Esa etapa es parte de todos los acuerdos.")
+    etapas = dict(acuerdo.etapas or {})
+    if (etapas.get(etapa) or {}).get("estado", "pendiente") == estado:
+        return
+    if estado == "pendiente":
+        etapas.pop(etapa, None)
+    else:
+        etapas[etapa] = {"estado": estado, "fecha": hoy_chile().isoformat(), "por": usuario.nombre}
+    acuerdo.etapas = etapas
+    nombre = {"lista": "", "no_aplica": " (no aplica)", "pendiente": " (vuelve a pendiente)"}[estado]
+    gestion_automatica(db, acuerdo.cobranza_id, usuario.id, "cambio_datos", f"ETAPA DEL ACUERDO: {texto}{nombre}.")
+
+
+def dejar_sin_efecto(db: Session, cobranza: Cobranza, renegocia_id, motivo: Optional[str]) -> Optional[AcuerdoPago]:
+    """
+    Renegociar: el acuerdo vigente queda 'renegociado' con su motivo, en la
+    misma transacción que crea el nuevo (si algo falla, sigue vigente).
+    """
+    if renegocia_id is None:
+        return None
+    anterior = db.get(AcuerdoPago, renegocia_id)
+    if anterior is None or anterior.cobranza_id != cobranza.id or anterior.estado != "vigente":
+        raise HTTPException(status_code=400, detail="El acuerdo a renegociar ya no está vigente en esta cobranza.")
+    motivo = (motivo or "").strip()
+    if len(motivo) < 3:
+        raise HTTPException(status_code=422, detail="Indica por qué se renegocia el acuerdo.")
+    anterior.estado = "renegociado"
+    anterior.motivo_termino = motivo
+    db.flush()
+    return anterior
+
+
+def texto_renegociacion(anterior: Optional[AcuerdoPago]) -> str:
+    if anterior is None:
+        return ""
+    punto = "" if anterior.motivo_termino.endswith(".") else "."
+    return (f"ACUERDO RENEGOCIADO: el del {anterior.fecha_acuerdo.strftime('%d-%m-%Y')} queda sin efecto. "
+            f"Motivo: {anterior.motivo_termino}{punto}\n")
+
+
 def crear_acuerdo(db: Session, cobranza: Cobranza, datos: AcuerdoCreate, usuario: Usuario, *,
                   nota: Optional[str] = None, canal: Optional[TipoGestion] = None,
                   fecha_proximo_contacto: Optional[date] = None) -> tuple[AcuerdoPago, Gestion]:
@@ -164,10 +221,12 @@ def crear_acuerdo(db: Session, cobranza: Cobranza, datos: AcuerdoCreate, usuario
     comentario de quien lo registró. Quien lo registra recibe los avisos de
     las cuotas en su agenda.
     """
-    validar_sin_acuerdo_vigente(db, cobranza.id)
     validar_fecha_acuerdo(datos.fecha_acuerdo)
+    anterior = dejar_sin_efecto(db, cobranza, datos.renegocia_id, datos.motivo_renegociacion)
+    validar_sin_acuerdo_vigente(db, cobranza.id)
 
-    acuerdo = AcuerdoPago(**datos.model_dump(exclude={"cuotas", "fecha_pie"}, exclude_none=True),
+    acuerdo = AcuerdoPago(**datos.model_dump(exclude={"cuotas", "fecha_pie", "renegocia_id", "motivo_renegociacion"},
+                                             exclude_none=True),
                           usuario_id=usuario.id)
     if datos.cuotas:
         cuotas = [Cuota(numero_cuota=i, monto=c.monto, fecha_vencimiento=c.fecha_vencimiento)
@@ -190,9 +249,14 @@ def crear_acuerdo(db: Session, cobranza: Cobranza, datos: AcuerdoCreate, usuario
         f", última el {acuerdo.fecha_termino.strftime('%d-%m-%Y')}."
     )
     texto += nota_acuerdo_antiguo(datos.fecha_acuerdo)
-    gestion = gestion_automatica(db, cobranza.id, usuario.id, "acuerdo", con_nota(texto, nota, canal),
-                                 fecha_proximo_contacto, momento_del_acuerdo(datos.fecha_acuerdo))
     db.add(acuerdo)
+    db.flush()  # el acuerdo primero: su gestión nace vinculada
+    if anterior is not None:
+        anterior.reemplazado_por = acuerdo.id
+    gestion = gestion_automatica(db, cobranza.id, usuario.id, "acuerdo",
+                                 con_nota(texto_renegociacion(anterior) + texto, nota, canal),
+                                 fecha_proximo_contacto, momento_del_acuerdo(datos.fecha_acuerdo))
+    gestion.acuerdo_id = acuerdo.id
     return acuerdo, gestion
 
 
@@ -279,11 +343,13 @@ def registrar_pago(db: Session, cobranza: Cobranza, datos: PagoCreate, usuario: 
         else f"Se realizó un abono por un total de {clp(monto)}"
     )
     detalle = f" Desglose: {' · '.join(desglose)}." if desglose else ""
+    db.flush()  # el pago primero: su gestión nace vinculada (después no se puede tocar)
     gestion = gestion_automatica(
         db, cobranza.id, usuario.id, "abono",
         con_nota(f"{encabezado}.{detalle} Saldo capital restante: {clp(cobranza.monto_actual)}.",
                  datos.observaciones),
     )
+    gestion.pago_id = pago.id
     if cobranza.estado == "pagada":
         texto = "CUENTA SALDADA. La cobranza queda en estado pagada."
         if acuerdo_liquidado is not None:
@@ -372,6 +438,95 @@ def cambiar_fecha_pago(db: Session, pago: Pago, usuario: Usuario, fecha: date,
              f"{anterior.strftime('%d-%m-%Y')} al {fecha.strftime('%d-%m-%Y')}."
              + (f" Motivo: {motivo}." if motivo else ""))
     return gestion_automatica(db, pago.cobranza_id, usuario.id, "nota", texto)
+
+
+# ------------------------------------------------------------ corregir un pago
+
+NOMBRES_PAGO = {
+    "fecha_pago": "Fecha", "monto": "Monto", "capital": "Capital", "honorarios": "Honorarios",
+    "intereses": "Interés", "gastos_judiciales": "Gastos judiciales", "comision": "Comisión",
+    "forma_pago": "Forma de pago", "numero_comprobante": "Comprobante", "observaciones": "Comentario",
+}
+MONTOS_PAGO = ("capital", "honorarios", "intereses", "gastos_judiciales", "comision")
+
+
+def corregir_pago(db: Session, pago: Pago, usuario: Usuario, cambios: dict, motivo: str) -> Optional[Gestion]:
+    """
+    Corrige un pago vigente y deja todo como si se hubiera ingresado bien: el
+    saldo, la cuota, el acuerdo y el estado de la cobranza se recalculan. La
+    base guarda la versión anterior (pagos_versiones).
+    """
+    if pago.anulado_at is not None:
+        raise HTTPException(status_code=400, detail="El pago está anulado: no se puede corregir.")
+    motivo = (motivo or "").strip()
+    if len(motivo) < 3:
+        raise HTTPException(status_code=422, detail="Indica el motivo de la corrección.")
+    for campo in ("fecha_pago", "monto", *MONTOS_PAGO):
+        if campo in cambios and cambios[campo] is None:
+            raise HTTPException(status_code=422, detail=f"{NOMBRES_PAGO[campo]} no puede quedar vacío.")
+    cambios = {k: v for k, v in cambios.items() if getattr(pago, k) != v}
+    if not cambios:
+        return None
+    if cambios.get("fecha_pago") and cambios["fecha_pago"] > hoy_chile():
+        raise HTTPException(status_code=422, detail="La fecha del pago no puede ser futura.")
+
+    antes = {k: getattr(pago, k) for k in cambios}
+    monto_antes, capital_antes = Decimal(pago.monto), Decimal(pago.capital or 0)
+    nuevo = {k: Decimal(cambios.get(k, getattr(pago, k)) or 0) for k in ("monto", *MONTOS_PAGO)}
+    suma = sum((nuevo[k] for k in MONTOS_PAGO), Decimal(0))
+    if any(k in cambios for k in nuevo) and suma != nuevo["monto"]:
+        raise HTTPException(status_code=422,
+                            detail=f"El desglose suma {clp(suma)} y el monto del pago es {clp(nuevo['monto'])}.")
+    cobranza = pago.cobranza
+    saldo = Decimal(cobranza.monto_actual) + capital_antes - nuevo["capital"]
+    if saldo < 0:
+        raise HTTPException(status_code=400, detail=f"El capital supera la deuda por {clp(-saldo)}.")
+
+    for campo, valor in cambios.items():
+        setattr(pago, campo, valor)
+    pago.editado_por = usuario.id
+    pago.ediciones = (pago.ediciones or 0) + 1
+
+    if nuevo["capital"] != capital_antes or nuevo["monto"] != monto_antes:
+        _recalcular_tras_correccion(cobranza, pago, saldo, nuevo["monto"] - monto_antes)
+
+    texto = (f"PAGO CORREGIDO: {describir_cambios(antes, cambios, NOMBRES_PAGO)}. Motivo: {motivo}. "
+             f"Saldo capital: {clp(cobranza.monto_actual)}.")
+    return gestion_automatica(db, pago.cobranza_id, usuario.id, "cambio_datos", texto)
+
+
+def _recalcular_tras_correccion(cobranza: Cobranza, pago: Pago, saldo: Decimal, diferencia: Decimal) -> None:
+    """Saldo, cuota, acuerdo y estado de la cobranza con el pago ya corregido."""
+    cobranza.monto_actual = saldo
+    cuota = pago.cuota
+    completo = False
+    if cuota is not None:
+        cuota.monto_pagado = max(Decimal(0), Decimal(cuota.monto_pagado) + diferencia)
+        cuota.estado = ("pagada" if cuota.monto_pagado >= Decimal(cuota.monto)
+                        else "pagada_parcial" if cuota.monto_pagado > 0 else "pendiente")
+        completo = all(c.estado == "pagada" for c in cuota.acuerdo.cuotas)
+        if completo and cuota.acuerdo.estado == "vigente":
+            cuota.acuerdo.estado = "cumplido"
+    if saldo == 0 or completo:
+        if cuota is None:
+            for a in cobranza.acuerdos:
+                if a.estado == "vigente":
+                    a.estado = "cumplido"
+        if cobranza.estado in ABIERTAS:
+            cobranza.estado = "pagada"
+            cobranza.motivo_cierre = cobranza.motivo_cierre or "pagada"
+            cobranza.fecha_cierre = cobranza.fecha_cierre or pago.fecha_pago
+    elif cobranza.estado == "pagada":
+        # Ya no alcanza a saldarla: vuelve a gestión, con el acuerdo que este pago había cerrado.
+        if not any(a.estado == "vigente" for a in cobranza.acuerdos):
+            for a in cobranza.acuerdos:
+                if a.estado == "cumplido" and any(c.estado != "pagada" for c in a.cuotas):
+                    a.estado = "vigente"
+                    break
+        vigente = any(a.estado == "vigente" for a in cobranza.acuerdos)
+        cobranza.estado = "acuerdo_pago" if vigente else ("judicial" if cobranza.etapa == "judicial" else "activa")
+        cobranza.motivo_cierre = None
+        cobranza.fecha_cierre = None
 
 
 # ------------------------------------------------------------ acuerdo sin pagos: baja

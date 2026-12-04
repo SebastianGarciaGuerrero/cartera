@@ -4,8 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, descargarArchivo, mensajeDeError } from '../api/client'
 import type { Cliente, HojaAnalizada, ResultadoCarga, Trabajo } from '../api/tipos'
 import { useAuth } from '../auth'
-import { Plata, cierreDeFondo, fechaHoraLegible, fechaLegible, fechaLocal, soloDigitos } from '../componentes/utiles'
+import { BotonCerrar, Plata, cierreDeFondo, fechaHoraLegible, fechaLegible, fechaLocal, soloDigitos } from '../componentes/utiles'
 import { useSearchParams } from 'react-router-dom'
+import { useEnMemoria } from '../componentes/enMemoria'
 import { PESTANA_TRABAJO, enCurso, useMisTrabajos, vigilarTrabajo } from '../componentes/TrabajosEnCurso'
 import type { TrabajoReciente } from '../componentes/TrabajosEnCurso'
 
@@ -68,6 +69,16 @@ export function useTrabajo(id: string | null) {
     queryFn: async () => (await api.get<Trabajo>(`/importar/trabajos/${id}`)).data,
     refetchInterval: (q) => (q.state.data && ['terminado', 'error'].includes(q.state.data.estado) ? false : 1500),
   })
+}
+
+/** Mientras el archivo viaja al servidor, cerrar o recargar lo cortaría: el navegador pregunta antes. */
+function useAvisoAlSalir(enviando: boolean) {
+  useEffect(() => {
+    if (!enviando) return
+    const avisar = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', avisar)
+    return () => window.removeEventListener('beforeunload', avisar)
+  }, [enviando])
 }
 
 function descargarErrores(r: ResultadoCarga) {
@@ -322,7 +333,7 @@ function ConfirmarSubida({ titulo, detalle, alConfirmar, alCancelar, pendiente, 
 }) {
   return (
     <div className="modal-fondo" {...cierreDeFondo(() => { if (!pendiente) alCancelar() })}>
-      <div className="modal" role="dialog" aria-label={titulo}>
+      <div className="modal" role="dialog" aria-label={titulo}><BotonCerrar alCerrar={() => { if (!pendiente) alCancelar() }} />
         <h2>{titulo}</h2>
         {detalle}
         {error && <div className="alerta-error">{error}</div>}
@@ -336,22 +347,23 @@ function ConfirmarSubida({ titulo, detalle, alConfirmar, alCancelar, pendiente, 
 }
 
 function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
+  const yo = useAuth().usuario?.id
   const { esAdmin } = useAuth()
   const qc = useQueryClient()
-  const [archivo, setArchivo] = useState<File | null>(null)
-  const [hojas, setHojas] = useState<HojaAnalizada[] | null>(null)
-  const [elegidas, setElegidas] = useState<string[]>([])
-  const [extras, setExtras] = useState<string[]>([])
-  const [clienteId, setClienteId] = useState('')
-  const [crearFiliales, setCrearFiliales] = useState(true)
-  const [actualizar, setActualizar] = useState(false)
-  const [fechaAsignacion, setFechaAsignacion] = useState(fechaLocal())
-  const [informado, setInformado] = useState<Informado>({ cuentas: '', monto: '' })
+  const [archivo, setArchivo] = useEnMemoria<File | null>(`${yo}.cobranzas.archivo`, null)
+  const [hojas, setHojas] = useEnMemoria<HojaAnalizada[] | null>(`${yo}.cobranzas.hojas`, null)
+  const [elegidas, setElegidas] = useEnMemoria<string[]>(`${yo}.cobranzas.elegidas`, [])
+  const [extras, setExtras] = useEnMemoria<string[]>(`${yo}.cobranzas.extras`, [])
+  const [clienteId, setClienteId] = useEnMemoria(`${yo}.cobranzas.clienteId`, '')
+  const [crearFiliales, setCrearFiliales] = useEnMemoria(`${yo}.cobranzas.crearFiliales`, true)
+  const [actualizar, setActualizar] = useEnMemoria(`${yo}.cobranzas.actualizar`, false)
+  const [fechaAsignacion, setFechaAsignacion] = useEnMemoria(`${yo}.cobranzas.fechaAsignacion`, fechaLocal())
+  const [informado, setInformado] = useEnMemoria<Informado>(`${yo}.cobranzas.informado`, { cuentas: '', monto: '' })
   // A quién se asigna la cartera nueva (se reparte por turnos entre los elegidos).
-  const [asignarA, setAsignarA] = useState<string[]>([])
-  const [revision, setRevision] = useState<{ id: string; firma: string } | null>(null)
-  const [subidaId, setSubidaId] = useState<string | null>(null)
-  const [descartado, setDescartado] = useState<string | null>(null)
+  const [asignarA, setAsignarA] = useEnMemoria<string[]>(`${yo}.cobranzas.asignarA`, [])
+  const [revision, setRevision] = useEnMemoria<{ id: string; firma: string } | null>(`${yo}.cobranzas.revision`, null)
+  const [subidaId, setSubidaId] = useEnMemoria<string | null>(`${yo}.cobranzas.subidaId`, null)
+  const [descartado, setDescartado] = useEnMemoria<string | null>(`${yo}.cobranzas.descartado`, null)
   const [confirmando, setConfirmando] = useState(false)
   const [error, setError] = useState('')
 
@@ -399,7 +411,10 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
   }
   const revisar = useMutation({
     mutationFn: async () => (await api.post<{ trabajo_id: string }>('/importar/cobranzas', formulario(true))).data.trabajo_id,
-    onSuccess: (id) => { setRevision({ id, firma }); setError('') },
+    onSuccess: (id) => {
+      setRevision({ id, firma }); setError('')
+      vigilarTrabajo(qc, { id, tipo: 'carga_cobranzas', archivo: archivo?.name ?? null })
+    },
     onError: (e) => setError(mensajeDeError(e)),
   })
   const subir = useMutation({
@@ -410,6 +425,7 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
     },
     onError: (e) => setError(mensajeDeError(e)),
   })
+  useAvisoAlSalir(analizar.isPending || revisar.isPending || subir.isPending)
   const { data: revisado } = useTrabajo(revision?.firma === firma ? revision.id : null)
 
   function alElegir(e: ChangeEvent<HTMLInputElement>) {
@@ -436,7 +452,7 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
   }, [seleccion])
 
   // Al volver a la pantalla se retoma la subida que sigue corriendo (o la del aviso).
-  const retomada = retomar && retomar.id !== descartado && !retomar.resumen.simulacion ? retomar.id : null
+  const retomada = retomar && retomar.id !== descartado && retomar.id !== revision?.id && !retomar.resumen.simulacion ? retomar.id : null
   const activo = subidaId ?? retomada
   if (activo) {
     return (
@@ -610,12 +626,13 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
 // ------------------------------------------------------------ gestiones
 
 function CargaGestiones({ retomar }: { retomar: TrabajoReciente | null }) {
+  const yo = useAuth().usuario?.id
   const qc = useQueryClient()
-  const [clienteId, setClienteId] = useState('')
-  const [archivo, setArchivo] = useState<File | null>(null)
-  const [revisionId, setRevisionId] = useState<string | null>(null)
-  const [subidaId, setSubidaId] = useState<string | null>(null)
-  const [descartado, setDescartado] = useState<string | null>(null)
+  const [clienteId, setClienteId] = useEnMemoria(`${yo}.gestiones.clienteId`, '')
+  const [archivo, setArchivo] = useEnMemoria<File | null>(`${yo}.gestiones.archivo`, null)
+  const [revisionId, setRevisionId] = useEnMemoria<string | null>(`${yo}.gestiones.revisionId`, null)
+  const [subidaId, setSubidaId] = useEnMemoria<string | null>(`${yo}.gestiones.subidaId`, null)
+  const [descartado, setDescartado] = useEnMemoria<string | null>(`${yo}.gestiones.descartado`, null)
   const [confirmando, setConfirmando] = useState(false)
   const [error, setError] = useState('')
   const { data: clientes } = useQuery({
@@ -632,14 +649,15 @@ function CargaGestiones({ retomar }: { retomar: TrabajoReciente | null }) {
     },
     onSuccess: (id, { f, simular }) => {
       setError('')
+      vigilarTrabajo(qc, { id, tipo: 'carga_gestiones', archivo: f.name })
       if (simular) { setRevisionId(id); return }
       setConfirmando(false); setSubidaId(id)
-      vigilarTrabajo(qc, { id, tipo: 'carga_gestiones', archivo: f.name })
     },
     onError: (e) => setError(mensajeDeError(e)),
   })
+  useAvisoAlSalir(enviar.isPending)
   const { data: revisado } = useTrabajo(revisionId)
-  const retomada = retomar && retomar.id !== descartado && !retomar.resumen.simulacion ? retomar.id : null
+  const retomada = retomar && retomar.id !== descartado && retomar.id !== revisionId && !retomar.resumen.simulacion ? retomar.id : null
   const activo = subidaId ?? retomada
 
   return (

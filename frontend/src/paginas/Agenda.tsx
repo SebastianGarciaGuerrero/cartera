@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, mensajeDeError } from '../api/client'
 import { useAuth } from '../auth'
-import type { ItemAgenda, SeccionAgenda, TipoItemAgenda, TipoRecordatorio, Usuario } from '../api/tipos'
+import type { Cobranza, ItemAgenda, SeccionAgenda, TipoItemAgenda, TipoRecordatorio, Usuario } from '../api/tipos'
 import { Plata, fechaLegible } from '../componentes/utiles'
 
 // Agenda: lo que hay que hacer cada día, armado solo con lo que ya está en
@@ -52,9 +52,14 @@ export default function Agenda() {
   const qc = useQueryClient()
   const puedeVerEquipo = usuario?.rol === 'admin' || usuario?.rol === 'supervisor'
   const hoy = iso(new Date())
-  const [mes, setMes] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1) })
-  const [dia, setDia] = useState<string>(hoy)
-  const [quien, setQuien] = useState<string>('yo')   // 'yo' | 'todos' | id de usuario
+  // El día y la persona van en la dirección: al volver desde una cobranza se retoma donde estaba.
+  const [params, setParams] = useSearchParams()
+  const dia = params.get('dia') ?? hoy
+  const quien = params.get('quien') ?? 'yo'   // 'yo' | 'todos' | id de usuario
+  const poner = (clave: string, valor: string) => setParams((p) => { const n = new URLSearchParams(p); n.set(clave, valor); return n }, { replace: true })
+  const setDia = (d: string) => poner('dia', d)
+  const setQuien = (q: string) => poner('quien', q)
+  const [mes, setMes] = useState(() => { const [a, m] = dia.split('-').map(Number); return new Date(a, m - 1, 1) })
 
   const filtro = quien === 'todos' ? { todos: true } : quien === 'yo' ? {} : { usuario_id: quien }
 
@@ -100,10 +105,18 @@ export default function Agenda() {
     for (const queryKey of [['agenda'], ['agenda-hoy'], ['avisos'], ['seguimiento']]) qc.invalidateQueries({ queryKey })
   }
   const cerrar = useMutation({
-    mutationFn: ({ id, estado }: { id: string; estado: 'hecho' | 'descartado' }) =>
+    mutationFn: ({ id, estado }: { id: string; estado: 'hecho' | 'descartado' | 'pendiente' }) =>
       api.put(`/recordatorios/${id}`, { estado }),
     onSuccess: refrescar,
+    onError: (e) => alert(mensajeDeError(e)),
   })
+  const marcar = useMutation({
+    mutationFn: (i: ItemAgenda) => api.post('/agenda/hecho', { clave: i.clave, hecho: !i.hecho }),
+    onSuccess: refrescar,
+    onError: (e) => alert(mensajeDeError(e)),
+  })
+  const alternar = (i: ItemAgenda) => (i.recordatorio_id
+    ? cerrar.mutate({ id: i.recordatorio_id, estado: i.hecho ? 'pendiente' : 'hecho' }) : marcar.mutate(i))
   const darDeBaja = useMutation({
     mutationFn: (acuerdoId: string) => api.post(`/acuerdos/${acuerdoId}/baja`, {}),
     onSuccess: refrescar,
@@ -119,11 +132,21 @@ export default function Agenda() {
 
   function Item({ i }: { i: ItemAgenda }) {
     return (
-      <li className={i.atrasado ? 'atrasado' : ''}>
-        <span className="agenda-punto" style={{ background: ESTILO_TIPO[i.tipo].color }} />
+      <li className={i.hecho ? 'hecho' : i.atrasado ? 'atrasado' : ''}>
+        <button type="button" role="checkbox" aria-checked={Boolean(i.hecho)} className="agenda-check"
+          style={{ borderColor: ESTILO_TIPO[i.tipo].color, background: i.hecho ? ESTILO_TIPO[i.tipo].color : undefined }}
+          disabled={marcar.isPending || cerrar.isPending} onClick={() => alternar(i)}
+          aria-label={`${i.hecho ? 'Marcar como pendiente' : 'Marcar como hecho'}: ${i.titulo}`}
+          title={i.hecho ? 'Marcar como pendiente' : 'Marcar como hecho'}>
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor"
+            strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5l3.2 3.2L13 5" /></svg>
+        </button>
         <div className="agenda-item">
           <div>
-            <strong>{i.titulo}</strong>
+            {i.causa_id || i.cobranza_id
+              ? <Link className="agenda-titulo" to={i.causa_id ? `/judicial/causas/${i.causa_id}`
+                : `/cobranzas/${i.cobranza_id}${i.tipo === 'cuota' || i.tipo === 'baja' ? '?ver=pagos' : ''}`}>{i.titulo}</Link>
+              : <strong>{i.titulo}</strong>}
             {i.hora && <span className="suave"> · {i.hora.slice(0, 5)}</span>}
             {i.atrasado && <span className="etiqueta etiqueta-castigo">{fechaLegible(i.fecha)}</span>}
           </div>
@@ -132,21 +155,19 @@ export default function Agenda() {
             {i.causa_id && <Link to={`/judicial/causas/${i.causa_id}`}>Ver causa</Link>}
             {i.cobranza_id && (
               <Link to={`/cobranzas/${i.cobranza_id}${i.tipo === 'cuota' || i.tipo === 'baja' ? '?ver=pagos' : ''}`}>
-                Cobranza N° {i.numero_cobranza}
+                N° {i.numero_cobranza}{i.tipo === 'recordatorio' && i.deudor ? ` · ${i.deudor}` : ''}
               </Link>
             )}
             {i.monto != null && i.tipo !== 'recordatorio' && <span className="suave"><Plata valor={i.monto} /></span>}
-            {i.tipo === 'baja' && i.acuerdo_id && (
+            {i.tipo === 'baja' && i.acuerdo_id && !i.hecho && (
               <button className="btn btn-chico btn-peligro" disabled={darDeBaja.isPending} onClick={() => {
                 if (confirm(`¿Dar de baja el acuerdo de ${i.deudor}? Pasa a incumplido y la cobranza vuelve a gestión.`)) {
                   darDeBaja.mutate(i.acuerdo_id!)
                 }
               }}>Dar de baja</button>
             )}
-            {i.recordatorio_id && (
+            {i.recordatorio_id && !i.hecho && (
               <>
-                <button className="btn btn-chico btn-secundario"
-                  onClick={() => cerrar.mutate({ id: i.recordatorio_id!, estado: 'hecho' })}>Hecho</button>
                 <button className="btn btn-chico btn-secundario"
                   onClick={() => cerrar.mutate({ id: i.recordatorio_id!, estado: 'descartado' })}>Descartar</button>
               </>
@@ -211,7 +232,7 @@ export default function Agenda() {
                     clave === hoy ? 'hoy' : '', clave === dia ? 'elegido' : ''].join(' ')}>
                   <span className="calendario-numero">{d.getDate()}</span>
                   {lista.slice(0, 2).map((i, n) => (
-                    <span key={n} className={`calendario-evento${i.atrasado ? ' atrasado' : ''}`}>
+                    <span key={n} className={`calendario-evento${i.hecho ? ' hecho' : i.atrasado ? ' atrasado' : ''}`}>
                       <i style={{ background: ESTILO_TIPO[i.tipo].color }} />{i.deudor ?? i.titulo}
                     </span>
                   ))}
@@ -264,13 +285,21 @@ export function NuevoRecordatorio({ fecha, cobranzaId, alCrear }: {
   const [hora, setHora] = useState('')
   const [nota, setNota] = useState('')
   const [error, setError] = useState('')
+  // Desde la agenda se busca la cobranza; desde su ficha ya viene.
+  const [busca, setBusca] = useState('')
+  const [elegida, setElegida] = useState<Cobranza | null>(null)
+  const { data: encontradas } = useQuery({
+    queryKey: ['buscar-global', busca.trim()],
+    enabled: !cobranzaId && !elegida && busca.trim().length >= 2,
+    queryFn: async () => (await api.get<Cobranza[]>('/cobranzas/buscar', { params: { q: busca.trim(), limit: 8 } })).data,
+  })
 
   const crear = useMutation({
     mutationFn: () => api.post('/recordatorios', {
-      tipo, titulo, fecha: dia || fecha, hora: hora || null, nota: nota || null, cobranza_id: cobranzaId ?? null,
+      tipo, titulo, fecha: dia || fecha, hora: hora || null, nota: nota || null, cobranza_id: cobranzaId ?? elegida?.id ?? null,
     }),
     onSuccess: () => {
-      setTitulo(''); setHora(''); setNota(''); setError(''); setAbierto(false)
+      setTitulo(''); setHora(''); setNota(''); setError(''); setAbierto(false); setBusca(''); setElegida(null)
       for (const queryKey of [['agenda'], ['agenda-hoy'], ['avisos']]) qc.invalidateQueries({ queryKey })
       alCrear?.()
     },
@@ -299,6 +328,26 @@ export function NuevoRecordatorio({ fecha, cobranzaId, alCrear }: {
         <input value={titulo} onChange={(e) => setTitulo(e.target.value)} maxLength={200} required autoFocus
           placeholder="Ej. Llamar para confirmar la transferencia" />
       </label>
+      {!cobranzaId && (elegida ? (
+        <div className="cobranza-elegida">
+          <span><strong>{elegida.deudor_nombre}</strong> <span className="suave mono">N° {elegida.numero}</span></span>
+          <button type="button" className="btn-texto" onClick={() => { setElegida(null); setBusca('') }}>Cambiar</button>
+        </div>
+      ) : (
+        <label>Cobranza del caso
+          <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Opcional: N°, ID, RUT o nombre" />
+          {busca.trim().length >= 2 && (
+            <span className="sugerencias">
+              {encontradas?.map((c) => (
+                <button key={c.id} type="button" onClick={() => setElegida(c)}>
+                  {c.deudor_nombre} <span className="suave mono">N° {c.numero}</span>
+                </button>
+              ))}
+              {encontradas?.length === 0 && <span className="suave">Sin resultados.</span>}
+            </span>
+          )}
+        </label>
+      ))}
       <div className="fila">
         <label>Fecha *
           <input type="date" value={dia} onChange={(e) => setDia(e.target.value)} required />

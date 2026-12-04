@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, mensajeDeError } from '../api/client'
 import { useAuth } from '../auth'
 import type { Cobranza, Cliente, EstadoCobranza, ResultadoMasivo } from '../api/tipos'
-import { cierreDeFondo, compacto, EtiquetaEstado, fechaLegible, NOMBRE_ESTADO, Plata } from '../componentes/utiles'
+import { BotonCerrar, cierreDeFondo, compacto, EtiquetaEstado, fechaLegible, NOMBRE_ESTADO, Plata } from '../componentes/utiles'
 
 const ESTADOS: EstadoCobranza[] = [
   'activa', 'acuerdo_pago', 'judicial', 'pagada', 'archivada', 'castigo', 'eliminada',
@@ -335,7 +335,7 @@ function AccionMasiva({ accion, cantidad, seleccion, ejecutivos, alCerrar, alTer
   return (
     <div className="modal-fondo" {...cierreDeFondo(resultado ? alTerminar : alCerrar)}>
       <form className="modal modal-ancho" role="dialog" onClick={(e) => e.stopPropagation()}
-        onSubmit={(e: FormEvent) => { e.preventDefault(); setError(''); ejecutar.mutate() }}>
+        onSubmit={(e: FormEvent) => { e.preventDefault(); setError(''); ejecutar.mutate() }}><BotonCerrar alCerrar={resultado ? alTerminar : alCerrar} />
         <h3>{accion === 'asignar' ? 'Asignar o repartir cartera' : 'Eliminar de cartera'}</h3>
         {resultado ? (
           <>

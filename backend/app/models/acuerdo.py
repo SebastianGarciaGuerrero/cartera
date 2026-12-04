@@ -14,7 +14,7 @@ from sqlalchemy import (
     Column, String, Text, Integer, Numeric, Date, TIMESTAMP,
     ForeignKey, UniqueConstraint, text
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import relationship
 from app.database import Base
 from app.tenancy import TenantMixin
@@ -59,6 +59,12 @@ class AcuerdoPago(TenantMixin, Base):
     observaciones = Column(Text)
     created_at = Column(TIMESTAMP(timezone=True), server_default=text("NOW()"))
     # Sin updated_at por diseño.
+
+    # Renegociado: por qué quedó sin efecto y cuál lo reemplazó (0021).
+    motivo_termino = Column(Text)
+    reemplazado_por = Column(UUID(as_uuid=True), ForeignKey("acuerdos_pago.id"))
+    # {código: {estado: lista / no_aplica, fecha, por}} (ver ETAPAS_ACUERDO en operaciones).
+    etapas = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
 
     # Relaciones
     cobranza = relationship("Cobranza", backref="acuerdos")
