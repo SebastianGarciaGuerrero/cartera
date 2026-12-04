@@ -107,6 +107,9 @@ class AcuerdoCreate(AcuerdoBase):
     - lo crea en estado 'vigente'.
     """
     cuotas: Optional[List[CuotaManual]] = Field(None, min_length=1, max_length=120)
+    # Renegociar: el acuerdo vigente que este reemplaza y por qué.
+    renegocia_id: Optional[UUID] = None
+    motivo_renegociacion: Optional[str] = Field(None, max_length=1000)
 
     _cuotas = model_validator(mode="after")(validar_cuotas_manuales)
 
@@ -129,6 +132,9 @@ class AcuerdoResponse(AcuerdoBase):
     estado: EstadoAcuerdo
     fecha_termino: Optional[date] = None
     created_at: datetime
+    motivo_termino: Optional[str] = None
+    reemplazado_por: Optional[UUID] = None
+    etapas: dict = Field(default_factory=dict)
 
     model_config = ConfigDict(from_attributes=True)
 

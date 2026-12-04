@@ -911,3 +911,70 @@ button.volver:hover { background: var(--borde); }
 .sugerencias > * { padding: 8px 12px; text-align: left; }
 .sugerencias button { font: inherit; background: var(--tarjeta); border: none; border-bottom: 1px solid var(--borde); cursor: pointer; }
 .sugerencias button:hover { background: var(--fondo); }
+
+/* ---------- Formularios de acuerdo y de pago: casillas alineadas en grilla ---------- */
+.form-pago, .acuerdo-calculado, .acuerdo-manual { background: #f1f1f4; border: 1px solid var(--borde); border-radius: 12px; padding: 18px; }
+.acuerdo-calculado, .acuerdo-manual { display: flex; flex-direction: column; gap: 16px; }
+.form-pago { gap: 16px; }
+.acuerdo-calculado .fila, .acuerdo-manual .fila, .form-pago > .fila:has(> label) {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 14px; align-items: start;
+}
+.acuerdo-calculado .fila label, .acuerdo-manual .fila label, .form-pago > .fila label { min-width: 0; }
+.acuerdo-calculado .fila input, .acuerdo-manual .fila input, .form-pago .fila input, .form-pago .fila select { width: 100%; height: 42px; }
+.acuerdo-calculado .fila .atajos { align-self: end; min-height: 42px; align-items: center; }
+.form-pago .campo-destacado input { font-size: 18px; }
+.form-pago .desglose { background: var(--tarjeta); border: 1px solid var(--borde); margin: 0; }
+.plan-calculado { background: var(--tarjeta); border: 1px solid var(--borde); padding: 16px; gap: 14px; }
+.plan-calculado .tabla td, .plan-calculado .tabla th { white-space: nowrap; padding-left: 10px; padding-right: 10px; }
+.fila-pie td { background: #f7f7f8; }
+.campo-redondeo { display: flex; flex-direction: column; gap: 5px; }
+.flechas { display: flex; gap: 6px; }
+.flechas button {
+  width: 42px; height: 42px; display: grid; place-items: center; cursor: pointer;
+  background: #fff; color: var(--texto); border: 1px solid var(--borde-campo); border-radius: 8px;
+}
+.flechas button:hover { border-color: var(--acento); }
+.flechas button[aria-pressed="true"] { background: var(--acento); border-color: var(--acento); color: #fff; }
+.ver-borrador { align-self: flex-start; }
+.modal.modal-borrador { width: 620px; max-height: 92vh; overflow: auto; }
+.modal-borrador img { width: 100%; border: 1px solid var(--borde); border-radius: 8px; }
+.aviso-renegocia { display: grid; grid-template-columns: 1fr auto; gap: 12px; border: 1px solid var(--borde-campo); border-radius: 12px; padding: 14px 16px; }
+.aviso-renegocia > div { display: flex; flex-direction: column; gap: 2px; }
+.aviso-renegocia > label { grid-column: 1 / -1; }
+.pago-titulo h3 .plata, .pago-titulo h3 > * { font-size: inherit; }
+
+/* ---------- Etapas de un acuerdo ---------- */
+.etapas-acuerdo { margin: 14px 0; }
+.etapas-acuerdo ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.etapas-acuerdo li { display: flex; flex-direction: column; gap: 2px; border-top: 3px solid var(--borde); padding-top: 10px; font-size: 13px; }
+.etapas-acuerdo li.lista { border-top-color: var(--verde); }
+.etapas-acuerdo li.siguiente { border-top-color: var(--acento); }
+.etapa-marca { display: flex; gap: 8px; align-items: flex-start; font: inherit; font-weight: 600; text-align: left; background: none; border: none; padding: 0; color: var(--texto); cursor: pointer; }
+.etapa-marca:disabled { cursor: default; }
+.etapa-circulo { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid var(--borde-campo); color: transparent; background: #fff; }
+.etapa-marca:hover:not(:disabled) .etapa-circulo { border-color: var(--acento); }
+.etapas-acuerdo .lista .etapa-circulo { background: var(--verde); border-color: var(--verde); color: #fff; }
+.etapas-acuerdo .no_aplica .etapa-circulo { color: var(--texto-suave); background: var(--fondo); }
+.etapas-acuerdo .no_aplica .etapa-nombre { color: var(--texto-suave); text-decoration: line-through; }
+.etapas-acuerdo li > .suave, .etapa-no-aplica { margin-left: 28px; font-size: 12px; text-align: left; }
+.etapa-no-aplica { font-family: inherit; background: none; border: none; padding: 0; color: var(--texto-suave); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.acuerdos-pasados { border-top: 1px solid var(--borde); margin-top: 14px; padding-top: 12px; font-size: 14px; }
+.acuerdos-pasados summary { cursor: pointer; font-weight: 600; }
+.acuerdos-pasados ul { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.acuerdos-pasados li > div:first-child { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+/* Los campos del acuerdo calculado siguen una sola grilla de tres columnas; el pago, de dos. */
+.acuerdo-calculado { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 14px; align-items: start; }
+.acuerdo-calculado > .fila { display: contents; }
+.acuerdo-calculado > :not(.fila) { grid-column: 1 / -1; }
+.form-pago > .fila:has(> label) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 640px) {
+  .acuerdo-calculado { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; }
+  .form-pago, .acuerdo-manual { padding: 12px; }
+  .etapas-acuerdo ol { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 900px) {
+  .ficha-gestiones { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .acuerdo-calculado > .fila > .atajos { grid-column: 1 / -1; min-height: 0; }
+}

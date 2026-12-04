@@ -140,7 +140,7 @@ def listar_gestiones(
     deudor (las de todas sus cobranzas, para su ficha).
     Ordena de la más reciente a la más antigua.
     """
-    query = db.query(Gestion).options(joinedload(Gestion.pago))
+    query = db.query(Gestion).options(joinedload(Gestion.pago), joinedload(Gestion.acuerdo))
     if cobranza_id is not None:
         query = query.filter(Gestion.cobranza_id == cobranza_id)
     if deudor_id is not None:

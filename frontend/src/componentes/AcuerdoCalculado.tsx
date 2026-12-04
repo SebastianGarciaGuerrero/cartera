@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, mensajeDeError } from '../api/client'
-import type { CobranzaDetalle, PlanAcuerdo } from '../api/tipos'
+import type { AcuerdoDetalle, CobranzaDetalle, PlanAcuerdo } from '../api/tipos'
 import { Plata, fechaLegible, fechaLocal, sumarMeses } from './utiles'
 import { formatoUF, useUF } from './UF'
 
@@ -24,10 +24,12 @@ export interface CuerpoAcuerdo {
   fecha_pie: string | null
 }
 
-export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, alCambiar }: {
+export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, parteDe, alCambiar }: {
   cobranza: CobranzaDetalle
   /** Día del acuerdo (uno antiguo se calcula con la UF de ese día). Por defecto, hoy. */
   fechaAcuerdo?: string
+  /** Al renegociar: se parte de estos términos. */
+  parteDe?: AcuerdoDetalle | null
   /** Avisa el cuerpo listo para crear (o null si falta algo). */
   alCambiar: (cuerpo: CuerpoAcuerdo | null, plan?: PlanAcuerdo | null) => void
 }) {
@@ -35,13 +37,15 @@ export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, alCambiar }: 
   const hoy = fechaLocal()
   const dia = fechaAcuerdo && fechaAcuerdo < hoy ? fechaAcuerdo : undefined
   const { data: ufHoy, isError: sinUF } = useUF(dia)
+  // Al renegociar se conserva la fecha que tenía, salvo que ya haya pasado.
+  const vigenteAun = (f?: string | null) => (f && f >= hoy ? f : undefined)
   const [uf, setUf] = useState('')
   const [capital, setCapital] = useState(String(Math.round(Number(cobranza.monto_actual))))
-  const [cuotas, setCuotas] = useState('6')
+  const [cuotas, setCuotas] = useState(String(parteDe?.numero_cuotas ?? 6))
   const [tasa, setTasa] = useState('0')
-  const [pie, setPie] = useState('')
-  const [fechaPie, setFechaPie] = useState(dia ?? hoy)
-  const [primera, setPrimera] = useState(() => sumarMeses(dia ?? hoy, 1))
+  const [pie, setPie] = useState(Number(parteDe?.pie) > 0 ? String(Math.round(Number(parteDe!.pie))) : '')
+  const [fechaPie, setFechaPie] = useState(() => vigenteAun(parteDe?.cuotas.find((c) => c.numero_cuota === 0)?.fecha_vencimiento) ?? dia ?? hoy)
+  const [primera, setPrimera] = useState(() => vigenteAun(parteDe?.fecha_primera_cuota) ?? sumarMeses(dia ?? hoy, 1))
   const [diaPago, setDiaPago] = useState('')
   const [redondeo, setRedondeo] = useState<'' | 'arriba' | 'abajo'>('')
   const [gastos, setGastos] = useState('')
@@ -53,7 +57,10 @@ export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, alCambiar }: 
   // La UF del día del acuerdo (hoy, o el de un acuerdo antiguo).
   useEffect(() => { if (ufHoy) setUf(ufHoy.valor) }, [ufHoy])
   // Al cambiar la fecha del acuerdo, el pie y la primera cuota la siguen.
+  const diaAnterior = useRef(dia)
   useEffect(() => {
+    if (diaAnterior.current === dia) return
+    diaAnterior.current = dia
     setFechaPie(dia ?? hoy)
     setPrimera(sumarMeses(dia ?? hoy, 1))
   }, [dia, hoy])
@@ -120,25 +127,32 @@ export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, alCambiar }: 
             <input type="date" value={fechaPie} onChange={(e) => setFechaPie(e.target.value)} />
           </label>
         )}
+        {!(Number(pie) > 0) && (
         <div className="chips atajos">
           {[20, 30, 50].map((p) => (
             <button key={p} type="button" className="chip" disabled={!(Number(capital) > 0)}
               onClick={() => setPie(String(Math.round(Number(capital) * p / 100)))}>Pie {p} %</button>
           ))}
         </div>
+        )}
         <label>Primera cuota *
           <input type="date" value={primera} min={dia ?? hoy} onChange={(e) => setPrimera(e.target.value)} />
         </label>
         <label>Día de pago siguientes
           <input type="number" min="1" max="31" value={diaPago} placeholder="igual" onChange={(e) => setDiaPago(e.target.value)} />
         </label>
-        <label>Redondear
-          <select value={redondeo} onChange={(e) => setRedondeo(e.target.value as '' | 'arriba' | 'abajo')}>
-            <option value="">No</option>
-            <option value="arriba">Al mil, arriba</option>
-            <option value="abajo">Al mil, abajo</option>
-          </select>
-        </label>
+        <div className="campo-redondeo">
+          <span className="etiqueta-campo">Redondear al mil</span>
+          <div className="flechas" role="group" aria-label="Redondear la cuota al mil">
+            {([['arriba', 'M8 13V3M3.5 7.5L8 3l4.5 4.5', 'Hacia arriba'], ['abajo', 'M8 3v10M3.5 8.5L8 13l4.5-4.5', 'Hacia abajo']] as const).map(([v, d, nombre]) => (
+              <button key={v} type="button" aria-pressed={redondeo === v} aria-label={nombre} title={nombre}
+                onClick={() => setRedondeo(redondeo === v ? '' : v)}>
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor"
+                  strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
       <label className="check">
         <input type="checkbox" checked={comision} onChange={(e) => setComision(e.target.checked)} />
@@ -156,9 +170,19 @@ export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, alCambiar }: 
             <div><span className="suave">Intereses</span><strong><Plata valor={plan.total_intereses} /></strong></div>
             <div><span className="suave">Total a pagar</span><strong><Plata valor={plan.gran_total} /></strong></div>
           </div>
-          <table className="tabla tabla-cuotas">
+          <div className="tabla-desplazable"><table className="tabla tabla-cuotas">
             <thead><tr><th>N°</th><th>Vence</th><th className="der">Capital</th><th className="der">Honorarios</th><th className="der">Interés</th><th className="der">Cuota</th></tr></thead>
             <tbody>
+              {Number(plan.abono_inicial) > 0 && (
+                <tr className="fila-pie">
+                  <td className="negrita">Pie</td>
+                  <td>{fechaLegible(fechaPie)}</td>
+                  <td className="der"><Plata valor={plan.capital_pie} /></td>
+                  <td className="der"><Plata valor={plan.honorarios_pie} /></td>
+                  <td className="der"><Plata valor={0} /></td>
+                  <td className="der negrita"><Plata valor={plan.abono_inicial} /></td>
+                </tr>
+              )}
               {filas.map((f) => (
                 <tr key={f.numero}>
                   <td className="mono">{f.numero}</td>
@@ -170,7 +194,7 @@ export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, alCambiar }: 
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           {plan.cuotas.length > 4 && (
             <button type="button" className="btn-texto" onClick={() => setVerTodas(!verTodas)}>
               {verTodas ? 'Ver menos' : `Ver las ${plan.cuotas.length} cuotas`}

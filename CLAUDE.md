@@ -35,7 +35,7 @@ FastAPI con capas por dominio: `backend/app/{models,schemas,routers}/<entidad>.p
 
 - Todo modelo de negocio hereda `TenantMixin` (`app/tenancy.py`). Catálogos mixtos (filas de sistema con `organizacion_id NULL` + propias) usan `TenantGlobalMixin` (ej. `TipoGestion`).
 - **Capa ORM**: un evento `do_orm_execute` agrega `organizacion_id = <org de la sesión>` a toda consulta y `before_flush` asigna la organización a todo objeto nuevo. Los routers NO filtran por organización a mano; usar `db.get(Modelo, id)` y dejar que un id ajeno dé 404.
-- **Capa base de datos (RLS)**: `get_current_user` (`app/security.py`) llama a `activar_organizacion(db, org)`, que hace `SET LOCAL ROLE cartera_app` + `set_config('app.organizacion_id', ...)` en cada transacción. `cartera_app` no tiene DELETE en ninguna tabla ni UPDATE en `pagos`/`audit_log`; en `gestiones` solo UPDATE de las columnas editables (migración 0017).
+- **Capa base de datos (RLS)**: `get_current_user` (`app/security.py`) llama a `activar_organizacion(db, org)`, que hace `SET LOCAL ROLE cartera_app` + `set_config('app.organizacion_id', ...)` en cada transacción. `cartera_app` no tiene DELETE en ninguna tabla ni UPDATE en `audit_log`; en `gestiones` y `pagos` solo UPDATE de las columnas corregibles (migraciones 0017 y 0020).
 - Sesión sin organización ni modo sistema = ve tablas vacías y no puede insertar (falla cerrado). `modo_sistema(db)` / `sesion_sistema()` solo para login, validación de token, tablas internas (`sesiones`, `tokens_un_uso`) y CLI/tareas.
 - SQL crudo (vistas en `exportar.py`): filtrar igual por `organizacion_id = :org` (doble capa).
 - FKs compuestas `(organizacion_id, x_id)` en la base: una fila no puede apuntar a otra organización.
@@ -53,7 +53,7 @@ FastAPI con capas por dominio: `backend/app/{models,schemas,routers}/<entidad>.p
 - `get_current_user` valida que la sesión siga viva en la base en cada petición (logout/cambio de clave cortan al instante).
 - Contraseñas Argon2id (`validar_password`: mín. 12, no comunes); bcrypt heredado se re-hashea al entrar. 2FA TOTP (`app/mfa.py`), semilla cifrada con Fernet.
 - Dependencias de autorización: `usuario_autorizado` (usuarios internos; `viewer` solo lectura; `mandante` excluido), `require_admin`, `requiere_roles(...)`, `requiere_funcion("judicial")` (plan).
-- Frontend: el access token vive solo en memoria (`api/client.ts`); al cargar se pide con `/auth/refresh`. Nunca guardar tokens en localStorage.
+- Frontend: el access token vive solo en memoria (`api/client.ts`); al cargar se pide con `/auth/refresh`. Nunca guardar tokens en localStorage. La cookie es una por navegador (la app instalada y las pestañas la comparten): `refrescarSesion` compara la cuenta que llega con la que está en pantalla (`fijarUsuario`) y, si cambió, recarga sin reenviar nada, para que nada se guarde a nombre de otra persona.
 
 ### Agenda y calculadora (Fase 2)
 
@@ -110,10 +110,19 @@ FastAPI con capas por dominio: `backend/app/{models,schemas,routers}/<entidad>.p
 - **Búsqueda por cualquier dato** (`app/busqueda.py`): desde 3 caracteres, contactos (teléfono por dígitos), dirección, trabajo, contacto alternativo, terceros (paciente, aval) y campos personalizados; `coincide` en la respuesta dice dónde. Lo directo (N°, ID, RUT, nombre) va primero.
 - **Pasar el trabajo de una cuenta a otra** (`app/transferencia.py`, `POST /api/usuarios/{id}/transferir`, solo admin): gestiones no masivas, acuerdos, pagos y recordatorios; como dueño de las tablas con triggers apagados SOLO en esa transacción (igual que pasar a producción), deja constancia en `audit_log`.
 
+### Pagos corregibles, agenda con check, renegociar y etapas (migraciones 0020 y 0021)
+
+- **Corregir un pago** (`PUT /api/pagos/{id}`, `operaciones.corregir_pago`): monto, desglose, fecha, forma, comprobante y comentario, con motivo; quien lo registró o quien tiene `pagos_anular`. Recalcula saldo, cuota, acuerdo y estado. La base exige `editado_por` y `ediciones + 1` y guarda la versión anterior. Frontend: `DetallePago.tsx` es el único lugar (ver, corregir, anular, rendición) y lo usan Pagos y abonos, la ficha y `LineaTiempo`.
+- **Vínculos de la gestión**: `gestiones.pago_id` y `gestiones.acuerdo_id` se fijan al crearla (después el trigger no deja): primero `db.flush()` del pago o acuerdo. Con eso la gestión de un abono anulado o de un acuerdo renegociado se ve en gris con su motivo.
+- **Renegociar**: el nuevo acuerdo se crea con `renegocia_id` + `motivo_renegociacion` (en `/gestiones/completa`, `/acuerdos` o la calculadora); en la misma transacción el anterior queda `renegociado` con `motivo_termino` y `reemplazado_por`. No cuenta como baja.
+- **Etapas del acuerdo** (`acuerdos_pago.etapas`, `POST /api/acuerdos/{id}/etapa`, `ETAPAS_ACUERDO`): enviado, aceptado, tarjeta, notaría, legalizado (estas tres pueden "no aplicar") y en marcha.
+- **Agenda con check** (`agenda_hechos`, `POST /api/agenda/hecho`): por `clave` del ítem; lo hecho sale de pendientes y avisos y queda tachado en el calendario. Los recordatorios usan su propio `estado`.
+- **Carga masiva**: lo elegido y la revisión viven en `componentes/enMemoria.ts` (sobreviven al cambiar de pantalla, no al recargar).
+
 ## Reglas de negocio (no negociables)
 
 - **Nunca DELETE físico.** Soft delete con `activo`. La base lo impone (sin permiso DELETE para `cartera_app`).
-- **Pagos, audit_log y eventos_acceso son inmutables** (trigger en la base). Un pago mal ingresado se anula. **Las gestiones no se borran y nada de ellas se pierde**: solo se editan fecha, tipo, texto y próximo contacto, y la base guarda cada versión anterior (`gestiones_versiones`). Acuerdos: solo cambia estado/firma; renegociar = acuerdo nuevo.
+- **audit_log y eventos_acceso son inmutables** (trigger en la base). **Los pagos no se borran**: se corrigen guardando la versión anterior (`pagos_versiones`) o se anulan con motivo; uno anulado no se toca. **Las gestiones no se borran y nada de ellas se pierde**: solo se editan fecha, tipo, texto y próximo contacto, y la base guarda cada versión anterior (`gestiones_versiones`). Acuerdos: solo cambia estado/firma; renegociar = acuerdo nuevo.
 - **RUT**: se valida (módulo 11) y se guarda normalizado `12345678-5` (`app/rut.py`, tipo `Rut` en schemas de entrada). Único por organización.
 - **Montos `NUMERIC(15,2)`**, nunca FLOAT. Solo el **capital** descuenta el saldo de la cobranza.
 - **`cobranzas.numero`**: correlativo por organización asignado por trigger (`organizaciones.numero_cobranza_siguiente`); no cambia nunca.

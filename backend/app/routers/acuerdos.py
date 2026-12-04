@@ -16,7 +16,7 @@ Reglas de negocio implementadas aquí:
 """
 
 from uuid import UUID
-from typing import List, Optional
+from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from decimal import Decimal
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -30,7 +30,7 @@ from app.indicadores import hoy_chile
 from app.operaciones import crear_acuerdo as crear_acuerdo_en
 from app.operaciones import validar_sin_acuerdo_vigente  # noqa: F401 (lo importan otros módulos)
 from app.models.usuario import Usuario
-from app.operaciones import dar_de_baja_acuerdo, describir_cambios, registrar_cambio
+from app.operaciones import dar_de_baja_acuerdo, marcar_etapa, describir_cambios, registrar_cambio
 from pydantic import BaseModel, Field
 from app.schemas.acuerdo import (
     AcuerdoCreate,
@@ -69,13 +69,15 @@ def listar_acuerdos(
     )
 
 
-GRUPOS = ("activos", "en_proceso", "baja", "cumplidos")
+GRUPOS = ("activos", "en_proceso", "renegociados", "baja", "cumplidos")
 
 
 def _grupo(a: AcuerdoPago, hoy) -> str:
     if a.estado == "cumplido":
         return "cumplidos"
-    if a.estado in ("incumplido", "renegociado"):
+    if a.estado == "renegociado":
+        return "renegociados"
+    if a.estado == "incumplido":
         return "baja"
     return "en_proceso" if any(c.estado != "pagada" and c.fecha_vencimiento < hoy for c in a.cuotas) else "activos"
 
@@ -90,7 +92,7 @@ def seguimiento_acuerdos(
 ):
     """
     Sección Acuerdos: activos (al día), en proceso (con cuotas atrasadas),
-    dados de baja (incumplidos o renegociados) y cumplidos, con cuánto se
+    renegociados (reemplazados por otro), dados de baja (incumplidos) y cumplidos, con cuánto se
     pagó, lo atrasado y la próxima cuota. solo_mios: los de mi cartera.
     """
     if grupo not in GRUPOS:
@@ -125,7 +127,7 @@ def seguimiento_acuerdos(
             "deudor": cob.deudor.nombre, "rut": cob.deudor.rut,
             "cliente": cob.cliente.nombre_fantasia or cob.cliente.razon_social if cob.cliente else None,
             "ejecutivo": cob.ejecutivo.nombre if cob.ejecutivo else None,
-            "estado": a.estado, "fecha_acuerdo": a.fecha_acuerdo.isoformat() if a.fecha_acuerdo else None,
+            "estado": a.estado, "motivo_termino": a.motivo_termino, "etapas": a.etapas or {}, "fecha_acuerdo": a.fecha_acuerdo.isoformat() if a.fecha_acuerdo else None,
             "fecha_termino": a.fecha_termino.isoformat() if a.fecha_termino else None,
             "monto_total": str(a.monto_total_acordado), "pagado": str(pagado),
             "cuotas": len([c for c in a.cuotas if c.numero_cuota > 0]),
@@ -213,6 +215,24 @@ def actualizar_estado_acuerdo(
         registrar_cambio(db, [acuerdo.cobranza_id], usuario.id, "cambio_datos",
                          f"ACUERDO DE PAGO MODIFICADO: {detalle}.")
 
+    db.commit()
+    db.refresh(acuerdo)
+    return acuerdo
+
+
+class EtapaAcuerdo(BaseModel):
+    etapa: Literal["enviado", "aceptado", "tarjeta", "notaria", "legalizado", "en_marcha"]
+    estado: Literal["lista", "no_aplica", "pendiente"] = "lista"
+
+
+@router.post("/{acuerdo_id}/etapa", response_model=AcuerdoResponse)
+def cambiar_etapa(acuerdo_id: UUID, datos: EtapaAcuerdo, db: Session = Depends(get_db),
+                  usuario: Usuario = Depends(get_current_user)):
+    """Avanza (o devuelve) una etapa del acuerdo: enviado, aceptado, tarjeta, notaría, legalizado, en marcha."""
+    acuerdo = db.get(AcuerdoPago, acuerdo_id)
+    if acuerdo is None:
+        raise HTTPException(status_code=404, detail="Acuerdo no encontrado")
+    marcar_etapa(db, acuerdo, usuario, datos.etapa, datos.estado)
     db.commit()
     db.refresh(acuerdo)
     return acuerdo

@@ -210,34 +210,44 @@ agregados precalculados por mes).
 Marcar con [x] lo que se va terminando.
 
 Pagos
-- [ ] Lugar central para pagos: ver todos (admin), corregir desglose y fecha, anular.
-- [ ] Editar el desglose o anular el abono también desde su gestión.
-- [ ] Abono anulado: su gestión en gris, con "Abono anulado" y el motivo.
-- [ ] Registro de pago: más contraste, limpio y alineado.
-- [ ] Rendición de un pago: correo listo para copiar, al ingresarlo y en el historial.
+- [x] Lugar central para pagos: ver todos (admin), corregir desglose y fecha, anular.
+- [x] Editar el desglose o anular el abono también desde su gestión.
+- [x] Abono anulado: su gestión en gris, con "Abono anulado" y el motivo.
+- [x] Registro de pago: más contraste, limpio y alineado.
+- [x] Rendición de un pago: correo listo para copiar, al ingresarlo y en el historial.
 
 Acuerdos
-- [ ] Etapas: enviado a la clínica, aceptado, tarjeta enrolada (si aplica), notaría
+- [x] Etapas: enviado a la clínica, aceptado, tarjeta enrolada (si aplica), notaría
       (si aplica), entregado legalizado (si aplica), en marcha.
-- [ ] Renegociar: el anterior queda en acuerdos pasados con su motivo (no como dado de
+- [x] Renegociar: el anterior queda en acuerdos pasados con su motivo (no como dado de
       baja) y el nuevo queda activo; coherente en la base y en la gestión.
-- [ ] Formulario: más contraste, alineado; redondeo con flechas arriba / abajo.
-- [ ] Vista previa con el pie y "copiar imagen" para el deudor (fecha, cantidad y monto
+- [x] Formulario: más contraste, alineado; redondeo con flechas arriba / abajo.
+- [x] Vista previa con el pie y "copiar imagen" para el deudor (fecha, cantidad y monto
       de cuotas, sin desglose), marcada como borrador no oficial.
 
 Agenda y navegación
-- [ ] Marcar como hecho lo que se realizó en la agenda.
-- [ ] Recordatorios con la cobranza del caso, que lleven a su ficha.
-- [ ] Botón para volver al lugar anterior (ej. agenda → ficha → agenda).
-- [ ] Historial de gestiones con su propio scroll.
-- [ ] Equis para cerrar en todos los cuadros.
-- [ ] Links con un diseño sobrio (sin azul ni morado del navegador).
+- [x] Marcar como hecho lo que se realizó en la agenda.
+- [x] Recordatorios con la cobranza del caso, que lleven a su ficha.
+- [x] Botón para volver al lugar anterior (ej. agenda → ficha → agenda).
+- [x] Historial de gestiones con su propio scroll.
+- [x] Equis para cerrar en todos los cuadros.
+- [x] Links con un diseño sobrio (sin azul ni morado del navegador).
 
 Sistema
-- [ ] Carga masiva: que siga al cambiar de pantalla y avise al terminar.
-- [ ] App instalada y navegador con cuentas distintas: lo hecho en una quedó a nombre
+- [x] Carga masiva: que siga al cambiar de pantalla y avise al terminar.
+- [x] App instalada y navegador con cuentas distintas: lo hecho en una quedó a nombre
       de la otra.
 
 Por deliberar
 - [ ] Cómo no perder deudores entre el acuerdo y el enrolamiento de la tarjeta.
 - [ ] IA especializada en UX/UI para revisar las pantallas.
+
+Ideas para el enrolamiento de la tarjeta (elegir cuáles probar)
+- Enrolar en la misma llamada: pedir el link a la clínica antes y quedarse en línea hasta
+  que el deudor termine.
+- Pie pequeño al cerrar el acuerdo: quien ya pagó algo, sigue.
+- Link el mismo día y con plazo corto (24 a 48 horas), avisado por quien negoció.
+- Recordatorios automáticos desde la etapa "tarjeta enrolada" pendiente: 1 hora, 1 día y
+  3 días, y al cuarto, llamada en la agenda.
+- Alternativa si no quiere tarjeta: transferencia mensual con recordatorio o cupón de pago.
+- Medir: cuántos acuerdos se caen en esa etapa y cuánto demora la clínica en enviar el link.

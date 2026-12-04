@@ -12,6 +12,7 @@ import { ListaPagos, usePagos } from './HistorialPagos'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { useUF } from './UF'
+import EtapasAcuerdo from './EtapasAcuerdo'
 import type { Modalidad, ResultadoHonorarios } from '../api/tipos'
 
 // Pestaña "Acuerdo y pagos" de la ficha: el acuerdo con sus cuotas y los
@@ -48,7 +49,7 @@ const ddmmaaaa = (iso: string) => iso.slice(0, 10).split('-').reverse().join('-'
 export default function Finanzas({ cobranza, alPedirAcuerdo, alPagar }: {
   cobranza: Cobranza
   /** Abre "Registrar gestión" en modo acuerdo (gestión + acuerdo en un paso). */
-  alPedirAcuerdo?: () => void
+  alPedirAcuerdo?: (renegocia?: AcuerdoDetalle) => void
   /** Abre "Registrar gestión" en modo pago, con esa cuota elegida. */
   alPagar?: (cuotaId?: string) => void
 }) {
@@ -109,24 +110,7 @@ export default function Finanzas({ cobranza, alPedirAcuerdo, alPagar }: {
     })
   }
 
-  function pedirRenegociar(a: AcuerdoDetalle) {
-    pedir({
-      titulo: 'Renegociar el acuerdo',
-      gestion: 'ACUERDO DE PAGO MODIFICADO: Estado: vigente → renegociado.',
-      detalle: (
-        <p className="suave">
-          Este acuerdo queda como renegociado (no cuenta como incumplido) y se abre el formulario para
-          registrar el nuevo.
-        </p>
-      ),
-      confirmar: 'Sí, renegociar',
-      accion: async () => {
-        await api.put(`/acuerdos/${a.id}`, { estado: 'renegociado' })
-        refrescarTodo()
-        alPedirAcuerdo?.()
-      },
-    })
-  }
+  const anteriores = (acuerdos ?? []).filter((a) => a.id !== acuerdo?.id)
 
   return (
     <div className="finanzas">
@@ -141,7 +125,7 @@ export default function Finanzas({ cobranza, alPedirAcuerdo, alPagar }: {
                   ? 'etiqueta-activa'
                   : acuerdoDetalle.estado === 'cumplido'
                     ? 'etiqueta-pagada'
-                    : 'etiqueta-castigo'}`}>
+                    : acuerdoDetalle.estado === 'renegociado' ? 'etiqueta-archivada' : 'etiqueta-castigo'}`}>
                   {acuerdoDetalle.estado}
                 </span>
               </div>
@@ -158,7 +142,7 @@ export default function Finanzas({ cobranza, alPedirAcuerdo, alPagar }: {
                   {cobranza.tipo === 'judicial' ? 'Avenimiento' : 'Acuerdo'}
                 </button>
                 {acuerdoDetalle.estado === 'vigente' && alPedirAcuerdo && (
-                  <button className="btn btn-chico btn-secundario" onClick={() => pedirRenegociar(acuerdoDetalle)}>
+                  <button className="btn btn-chico btn-secundario" onClick={() => alPedirAcuerdo(acuerdoDetalle)}>
                     Renegociar
                   </button>
                 )}
@@ -169,6 +153,9 @@ export default function Finanzas({ cobranza, alPedirAcuerdo, alPagar }: {
                 )}
               </div>
             </div>
+
+            {acuerdoDetalle.estado === 'vigente' && <EtapasAcuerdo acuerdo={acuerdoDetalle} alCambiar={refrescarTodo} />}
+            {acuerdoDetalle.motivo_termino && <p className="nota">Quedó sin efecto: {acuerdoDetalle.motivo_termino}</p>}
 
             <div className="tabla-desplazable">
               <table className="tabla tabla-cuotas">
@@ -219,18 +206,29 @@ export default function Finanzas({ cobranza, alPedirAcuerdo, alPagar }: {
             {acuerdoDetalle.estado === 'cumplido' && acuerdoDetalle.cuotas.some((c) => c.estado !== 'pagada') && (
               <p className="nota">Cumplido por adelantado: el deudor pagó el total antes de terminar las cuotas.</p>
             )}
-            {acuerdos && acuerdos.length > 1 && (
-              <p className="nota">
-                Acuerdos anteriores: {acuerdos.filter((a) => a.id !== acuerdoDetalle.id)
-                  .map((a) => `${fechaLegible(a.fecha_acuerdo)} (${a.estado})`).join(' · ')}.
-              </p>
+            {anteriores.length > 0 && (
+              <details className="acuerdos-pasados" open={anteriores.length < 3}>
+                <summary>Acuerdos pasados ({anteriores.length})</summary>
+                <ul>
+                  {anteriores.map((a) => (
+                    <li key={a.id}>
+                      <div>
+                        <strong>{fechaLegible(a.fecha_acuerdo)}</strong>
+                        <span className={`etiqueta ${a.estado === 'cumplido' ? 'etiqueta-pagada' : a.estado === 'renegociado' ? 'etiqueta-archivada' : 'etiqueta-castigo'}`}>{a.estado}</span>
+                        <span><Plata valor={a.monto_total_acordado} /> en {a.numero_cuotas} cuota(s) desde el {fechaLegible(a.fecha_primera_cuota)}</span>
+                      </div>
+                      {a.motivo_termino && <div className="suave">Motivo: {a.motivo_termino}</div>}
+                    </li>
+                  ))}
+                </ul>
+              </details>
             )}
           </>
         ) : (
           <div className="sin-acuerdo">
             <p className="suave">Esta cobranza no tiene un acuerdo de pago.</p>
             {alPedirAcuerdo && (
-              <button className="btn btn-secundario" onClick={alPedirAcuerdo}>+ Registrar acuerdo de pago</button>
+              <button className="btn btn-secundario" onClick={() => alPedirAcuerdo()}>+ Registrar acuerdo de pago</button>
             )}
             <LinkCalculadora cobranzaId={cobranzaId} />
           </div>

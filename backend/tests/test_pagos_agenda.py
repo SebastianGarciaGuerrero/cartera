@@ -98,3 +98,69 @@ def test_marcar_hecho_en_la_agenda(cliente_http, org_a):
     cliente_http.post("/api/agenda/hecho", headers=h, json={"clave": item["clave"], "hecho": False})
     assert len(cliente_http.get("/api/agenda/hoy", headers=h).json()) == 1
     assert cliente_http.post("/api/agenda/hecho", headers=h, json={"clave": "x"}).status_code == 422
+
+
+# ------------------------------------------------------------ renegociar y etapas
+
+def _acuerdo(c, h, i, **extra):
+    return c.post("/api/gestiones/completa", headers=h, json={
+        "cobranza_id": i, "resultado": "acuerdo",
+        "acuerdo": {"monto_total_acordado": 100000, "numero_cuotas": 2, "fecha_primera_cuota": hoy_chile().isoformat(),
+                    **extra}})
+
+
+def test_renegociar_reemplaza_el_acuerdo_con_su_motivo(cliente_http, org_a):
+    h = login(cliente_http, org_a["email"])
+    i = crear_cartera(cliente_http, h, monto=100_000, n=904)["cobranza_id"]
+    assert _acuerdo(cliente_http, h, i).status_code == 201
+    viejo = cliente_http.get("/api/acuerdos/", params={"cobranza_id": i}, headers=h).json()[0]
+
+    # Sin motivo, o con términos malos, no cambia nada: el anterior sigue vigente.
+    assert _acuerdo(cliente_http, h, i, renegocia_id=viejo["id"]).status_code == 422
+    assert _acuerdo(cliente_http, h, i, renegocia_id=viejo["id"], motivo_renegociacion="fecha mala",
+                    pie=200000).status_code == 400
+    assert cliente_http.get(f"/api/acuerdos/{viejo['id']}", headers=h).json()["estado"] == "vigente"
+
+    r = _acuerdo(cliente_http, h, i, renegocia_id=viejo["id"], motivo_renegociacion="Me equivoqué en la primera fecha")
+    assert r.status_code == 201, r.text
+    assert "queda sin efecto. Motivo: Me equivoqué en la primera fecha." in r.json()["descripcion"]
+    acuerdos = {a["id"]: a for a in cliente_http.get("/api/acuerdos/", params={"cobranza_id": i}, headers=h).json()}
+    nuevo = next(a for a in acuerdos.values() if a["estado"] == "vigente")
+    assert acuerdos[viejo["id"]]["estado"] == "renegociado"
+    assert acuerdos[viejo["id"]]["reemplazado_por"] == nuevo["id"]
+    assert acuerdos[viejo["id"]]["motivo_termino"] == "Me equivoqué en la primera fecha"
+    assert _cob(cliente_http, h, i)["estado"] == "acuerdo_pago"
+    # La gestión del anterior se ve sin efecto; la del nuevo, no.
+    marcas = [g["acuerdo_renegociado"] for g in _gestiones(cliente_http, h, i)]
+    assert sorted(marcas) == [False, True]
+    grupos = cliente_http.get("/api/acuerdos/seguimiento", headers=h).json()["conteos"]
+    assert grupos["renegociados"] == 1 and grupos["baja"] == 0 and grupos["activos"] == 1
+
+
+def test_renegociar_con_la_calculadora(cliente_http, org_a):
+    h = login(cliente_http, org_a["email"])
+    i = crear_cartera(cliente_http, h, monto=600_000, n=905)["cobranza_id"]
+    base = {"cobranza_id": i, "capital": 600000, "numero_cuotas": 3, "uf": 39000,
+            "fecha_primera_cuota": hoy_chile().isoformat()}
+    a = cliente_http.post("/api/calculadora/acuerdo/crear", headers=h, json=base).json()
+    assert cliente_http.post("/api/calculadora/acuerdo/crear", headers=h, json=base).status_code == 400
+    b = cliente_http.post("/api/calculadora/acuerdo/crear", headers=h, json={
+        **base, "renegocia_id": a["id"], "motivo_renegociacion": "pidió otra fecha"})
+    assert b.status_code == 201, b.text
+    viejo = cliente_http.get(f"/api/acuerdos/{a['id']}", headers=h).json()
+    assert viejo["estado"] == "renegociado" and viejo["reemplazado_por"] == b.json()["id"]
+
+
+def test_etapas_del_acuerdo(cliente_http, org_a):
+    h = login(cliente_http, org_a["email"])
+    i = crear_cartera(cliente_http, h, monto=100_000, n=906)["cobranza_id"]
+    _acuerdo(cliente_http, h, i)
+    a = cliente_http.get("/api/acuerdos/", params={"cobranza_id": i}, headers=h).json()[0]
+    url = f"/api/acuerdos/{a['id']}/etapa"
+    r = cliente_http.post(url, headers=h, json={"etapa": "enviado"})
+    assert r.status_code == 200 and r.json()["etapas"]["enviado"]["estado"] == "lista"
+    assert cliente_http.post(url, headers=h, json={"etapa": "aceptado", "estado": "no_aplica"}).status_code == 422
+    assert cliente_http.post(url, headers=h, json={"etapa": "notaria", "estado": "no_aplica"}).status_code == 200
+    r = cliente_http.post(url, headers=h, json={"etapa": "enviado", "estado": "pendiente"})
+    assert set(r.json()["etapas"]) == {"notaria"}
+    assert sum("ETAPA DEL ACUERDO" in g["descripcion"] for g in _gestiones(cliente_http, h, i)) == 3

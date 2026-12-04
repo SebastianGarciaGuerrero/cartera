@@ -227,6 +227,9 @@ export interface Gestion {
   pago_id?: string | null
   pago_anulado_at?: string | null
   pago_motivo_anulacion?: string | null
+  /** La gestión de un acuerdo que después se renegoció (quedó sin efecto). */
+  acuerdo_renegociado?: boolean
+  acuerdo_motivo?: string | null
 }
 
 /** Una versión de una gestión: la original (0), cada edición y la actual. */
@@ -272,7 +275,13 @@ export interface Acuerdo {
   numero_cuotas: number
   dia_pago: number | null
   fecha_primera_cuota: string
+  /** Renegociado: por qué quedó sin efecto y cuál lo reemplazó. */
+  motivo_termino?: string | null
+  reemplazado_por?: string | null
+  etapas?: Partial<Record<EtapaAcuerdo, { estado: 'lista' | 'no_aplica'; fecha: string; por: string }>>
 }
+
+export type EtapaAcuerdo = 'enviado' | 'aceptado' | 'tarjeta' | 'notaria' | 'legalizado' | 'en_marcha'
 
 export interface AcuerdoDetalle extends Acuerdo {
   cuotas: Cuota[]

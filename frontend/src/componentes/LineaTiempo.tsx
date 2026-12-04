@@ -55,14 +55,14 @@ export default function LineaTiempo({ gestiones, cobranzas }: {
     <>
       <ul className="linea-tiempo linea-tiempo-scroll">
         {gestiones?.map((g) => (
-          <li key={g.id} className={g.pago_anulado_at ? 'gestion-anulada' : destacada(g.tipo_id) ? 'gestion-destacada' : ''}>
+          <li key={g.id} className={g.pago_anulado_at || g.acuerdo_renegociado ? 'gestion-anulada' : destacada(g.tipo_id) ? 'gestion-destacada' : ''}>
             {editando === g.id ? (
               <EditarGestion gestion={g} tipos={tipos ?? []} alTerminar={() => setEditando(null)} />
             ) : (
               <>
                 <div className="gestion-cabecera">
                   <span className="gestion-tipo">
-                    {g.pago_anulado_at ? 'Abono anulado' : tipo(g.tipo_id)?.nombre ?? 'Gestión'}
+                    {g.pago_anulado_at ? 'Abono anulado' : g.acuerdo_renegociado ? 'Acuerdo renegociado' : tipo(g.tipo_id)?.nombre ?? 'Gestión'}
                     {cobranzas?.has(g.cobranza_id) && (
                       <Link className="gestion-cobranza" to={`/cobranzas/${g.cobranza_id}`}>N° {cobranzas.get(g.cobranza_id)}</Link>
                     )}
@@ -106,6 +106,9 @@ export default function LineaTiempo({ gestiones, cobranzas }: {
                 </div>
                 {g.pago_anulado_at && (
                   <div className="motivo-anulacion">Motivo: {g.pago_motivo_anulacion ?? 'sin indicar'}</div>
+                )}
+                {g.acuerdo_renegociado && (
+                  <div className="motivo-anulacion">Quedó sin efecto{g.acuerdo_motivo ? `: ${g.acuerdo_motivo}` : ''}</div>
                 )}
                 <p>{g.descripcion}</p>
                 {g.fecha_proximo_contacto && (

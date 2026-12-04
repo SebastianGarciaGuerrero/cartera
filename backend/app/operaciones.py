@@ -155,6 +155,63 @@ def cuota_pie(monto: Decimal, fecha: date, **desglose) -> Cuota:
     return Cuota(numero_cuota=0, monto=monto, fecha_vencimiento=fecha, **desglose)
 
 
+# Camino de un acuerdo hasta quedar andando. (código, texto de la gestión, opcional)
+ETAPAS_ACUERDO = {
+    "enviado": ("enviado al cliente", False),
+    "aceptado": ("aceptado por el cliente", False),
+    "tarjeta": ("tarjeta enrolada por el deudor", True),
+    "notaria": ("trámite realizado en notaría", True),
+    "legalizado": ("entregado legalizado al cliente", True),
+    "en_marcha": ("acuerdo en marcha", False),
+}
+
+
+def marcar_etapa(db: Session, acuerdo: AcuerdoPago, usuario: Usuario, etapa: str, estado: str) -> None:
+    """estado: lista, no_aplica (solo las opcionales) o pendiente. Queda como gestión."""
+    if acuerdo.estado != "vigente":
+        raise HTTPException(status_code=400, detail="Solo se avanzan las etapas de un acuerdo vigente.")
+    texto, opcional = ETAPAS_ACUERDO[etapa]
+    if estado == "no_aplica" and not opcional:
+        raise HTTPException(status_code=422, detail="Esa etapa es parte de todos los acuerdos.")
+    etapas = dict(acuerdo.etapas or {})
+    if (etapas.get(etapa) or {}).get("estado", "pendiente") == estado:
+        return
+    if estado == "pendiente":
+        etapas.pop(etapa, None)
+    else:
+        etapas[etapa] = {"estado": estado, "fecha": hoy_chile().isoformat(), "por": usuario.nombre}
+    acuerdo.etapas = etapas
+    nombre = {"lista": "", "no_aplica": " (no aplica)", "pendiente": " (vuelve a pendiente)"}[estado]
+    gestion_automatica(db, acuerdo.cobranza_id, usuario.id, "cambio_datos", f"ETAPA DEL ACUERDO: {texto}{nombre}.")
+
+
+def dejar_sin_efecto(db: Session, cobranza: Cobranza, renegocia_id, motivo: Optional[str]) -> Optional[AcuerdoPago]:
+    """
+    Renegociar: el acuerdo vigente queda 'renegociado' con su motivo, en la
+    misma transacción que crea el nuevo (si algo falla, sigue vigente).
+    """
+    if renegocia_id is None:
+        return None
+    anterior = db.get(AcuerdoPago, renegocia_id)
+    if anterior is None or anterior.cobranza_id != cobranza.id or anterior.estado != "vigente":
+        raise HTTPException(status_code=400, detail="El acuerdo a renegociar ya no está vigente en esta cobranza.")
+    motivo = (motivo or "").strip()
+    if len(motivo) < 3:
+        raise HTTPException(status_code=422, detail="Indica por qué se renegocia el acuerdo.")
+    anterior.estado = "renegociado"
+    anterior.motivo_termino = motivo
+    db.flush()
+    return anterior
+
+
+def texto_renegociacion(anterior: Optional[AcuerdoPago]) -> str:
+    if anterior is None:
+        return ""
+    punto = "" if anterior.motivo_termino.endswith(".") else "."
+    return (f"ACUERDO RENEGOCIADO: el del {anterior.fecha_acuerdo.strftime('%d-%m-%Y')} queda sin efecto. "
+            f"Motivo: {anterior.motivo_termino}{punto}\n")
+
+
 def crear_acuerdo(db: Session, cobranza: Cobranza, datos: AcuerdoCreate, usuario: Usuario, *,
                   nota: Optional[str] = None, canal: Optional[TipoGestion] = None,
                   fecha_proximo_contacto: Optional[date] = None) -> tuple[AcuerdoPago, Gestion]:
@@ -164,10 +221,12 @@ def crear_acuerdo(db: Session, cobranza: Cobranza, datos: AcuerdoCreate, usuario
     comentario de quien lo registró. Quien lo registra recibe los avisos de
     las cuotas en su agenda.
     """
-    validar_sin_acuerdo_vigente(db, cobranza.id)
     validar_fecha_acuerdo(datos.fecha_acuerdo)
+    anterior = dejar_sin_efecto(db, cobranza, datos.renegocia_id, datos.motivo_renegociacion)
+    validar_sin_acuerdo_vigente(db, cobranza.id)
 
-    acuerdo = AcuerdoPago(**datos.model_dump(exclude={"cuotas", "fecha_pie"}, exclude_none=True),
+    acuerdo = AcuerdoPago(**datos.model_dump(exclude={"cuotas", "fecha_pie", "renegocia_id", "motivo_renegociacion"},
+                                             exclude_none=True),
                           usuario_id=usuario.id)
     if datos.cuotas:
         cuotas = [Cuota(numero_cuota=i, monto=c.monto, fecha_vencimiento=c.fecha_vencimiento)
@@ -190,9 +249,14 @@ def crear_acuerdo(db: Session, cobranza: Cobranza, datos: AcuerdoCreate, usuario
         f", última el {acuerdo.fecha_termino.strftime('%d-%m-%Y')}."
     )
     texto += nota_acuerdo_antiguo(datos.fecha_acuerdo)
-    gestion = gestion_automatica(db, cobranza.id, usuario.id, "acuerdo", con_nota(texto, nota, canal),
-                                 fecha_proximo_contacto, momento_del_acuerdo(datos.fecha_acuerdo))
     db.add(acuerdo)
+    db.flush()  # el acuerdo primero: su gestión nace vinculada
+    if anterior is not None:
+        anterior.reemplazado_por = acuerdo.id
+    gestion = gestion_automatica(db, cobranza.id, usuario.id, "acuerdo",
+                                 con_nota(texto_renegociacion(anterior) + texto, nota, canal),
+                                 fecha_proximo_contacto, momento_del_acuerdo(datos.fecha_acuerdo))
+    gestion.acuerdo_id = acuerdo.id
     return acuerdo, gestion
 
 

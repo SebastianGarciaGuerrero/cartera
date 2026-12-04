@@ -10,6 +10,9 @@ import { useAuth } from '../auth'
 import AcuerdoCalculado from './AcuerdoCalculado'
 import type { CuerpoAcuerdo } from './AcuerdoCalculado'
 import ConfirmarGestion from './ConfirmarGestion'
+import BorradorAcuerdo from './BorradorAcuerdo'
+import type { DatosBorrador } from './BorradorAcuerdo'
+import { PagoModal } from './DetallePago'
 import MenuDesplegable from './MenuDesplegable'
 import type { ItemMenu } from './MenuDesplegable'
 
@@ -113,7 +116,8 @@ const ATAJOS_FECHA: [string, () => string][] = [
   ['Viernes', proximoViernes], ['En una semana', () => enDias(7)], ['Fin de mes', finDeMes],
 ]
 
-export default function RegistrarGestion({ cobranza, resultado, setResultado, cuota, setCuota, alAcuerdoAntiguo }: {
+export default function RegistrarGestion({ cobranza, resultado, setResultado, cuota, setCuota, alAcuerdoAntiguo,
+  renegocia = null, alDejarRenegociacion }: {
   cobranza: CobranzaDetalle
   resultado: ResultadoGestion
   setResultado: (r: ResultadoGestion) => void
@@ -122,9 +126,13 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
   setCuota: (id: string) => void
   /** Tras registrar un acuerdo antiguo: llevar a "Acuerdo y pagos" para marcar las cuotas ya pagadas. */
   alAcuerdoAntiguo?: () => void
+  /** Se está renegociando este acuerdo: queda sin efecto al registrar el nuevo. */
+  renegocia?: AcuerdoDetalle | null
+  /** Terminó (listo) o se canceló la renegociación. */
+  alDejarRenegociacion?: (listo: boolean) => void
 }) {
   const qc = useQueryClient()
-  const { tiene, puede } = useAuth()
+  const { tiene, puede, usuario } = useAuth()
   const conCalculadora = tiene('calculadora_369')
   const [modoAcuerdo, setModoAcuerdo] = useState<'calculado' | 'manual'>(conCalculadora ? 'calculado' : 'manual')
   const [cuerpoCalculado, setCuerpoCalculado] = useState<CuerpoAcuerdo | null>(null)
@@ -164,6 +172,27 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
     && cuotas.every((c) => c.fecha && Number(c.monto) > 0)
 
   const [todosLosTipos, setTodosLosTipos] = useState(false)
+  const [motivoRenegocia, setMotivoRenegocia] = useState('')
+  const [borrador, setBorrador] = useState<DatosBorrador | null>(null)
+  const [pagoRendir, setPagoRendir] = useState<string | null>(null)   // recién registrado: ofrece la rendición
+  const [rindiendo, setRindiendo] = useState<string | null>(null)
+  // Al renegociar se parte de los términos que ya tenía: se corrige solo lo que cambia.
+  useEffect(() => {
+    setMotivoRenegocia('')
+    if (!renegocia) return
+    const tienePie = Number(renegocia.pie) > 0
+    setTotal(String(Math.round(Number(renegocia.monto_total_acordado))))
+    setPie(String(Math.round(Number(renegocia.pie))))
+    // Se conservan las fechas que tenía, salvo que ya hayan pasado.
+    const hoy = fechaLocal()
+    const fechaDelPie = renegocia.cuotas.find((c) => c.numero_cuota === 0)?.fecha_vencimiento
+    if (tienePie) setFechaPie(fechaDelPie && fechaDelPie >= hoy ? fechaDelPie : hoy)
+    setNCuotas(String(renegocia.numero_cuotas))
+    setPrimera(renegocia.fecha_primera_cuota >= hoy ? renegocia.fecha_primera_cuota : sumarMeses(hoy, 1))
+    setCuotasEditadas(null)
+  }, [renegocia])
+  const datosRenegocia = renegocia ? { renegocia_id: renegocia.id, motivo_renegociacion: motivoRenegocia.trim() } : {}
+  const faltaMotivoRenegocia = Boolean(renegocia) && motivoRenegocia.trim().length < 3
 
   const { data: tipos } = useQuery({
     queryKey: ['tipos-gestion'],
@@ -205,6 +234,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
     setTipoId(null); setCuotasEditadas(null); setCuota(''); setTodosLosTipos(false); setError('')
     setFechaAcuerdo(fechaLocal())
     setListo(texto)
+    setPagoRendir(null)
     setResultado('gestion')
     refrescarCaso(qc, cobranza.id)
   }
@@ -275,11 +305,13 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
         const observaciones = [canal ? `Vía: ${canal}.` : '', descripcion.trim()].filter(Boolean).join(' ')
         await api.post('/calculadora/acuerdo/crear', {
           ...cuerpoCalculado, cobranza_id: cobranza.id, observaciones: observaciones || null, fecha_acuerdo: fechaAcuerdo,
+          ...datosRenegocia,
         })
         return
       }
       if (resultado === 'acuerdo') {
         cuerpo.acuerdo = {
+          ...datosRenegocia,
           fecha_acuerdo: fechaAcuerdo,
           monto_total_acordado: Number(total), pie: Number(pie) || 0, numero_cuotas: cuotas.length,
           fecha_pie: Number(pie) > 0 ? fechaPie : null,
@@ -306,6 +338,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
               : proximo ? `Gestión registrada. Próximo contacto el ${fechaLegible(proximo)}.` : 'Gestión registrada.',
       )
       if (eraAntiguo) alAcuerdoAntiguo?.()
+      if (resultado === 'acuerdo' && renegocia) alDejarRenegociacion?.(true)
       if (recien) setUltima(recien)
     },
     onError: (e) => setError(mensajeDeError(e)),
@@ -315,23 +348,35 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
   function textoAcuerdo(): string {
     const canal = tipos?.find((t) => t.id === tipoId)?.nombre
     const extras = [canal ? `Vía: ${canal}.` : '', descripcion.trim()].filter(Boolean)
+    const sinEfecto = renegocia ? `ACUERDO RENEGOCIADO: el del ${fechaLegible(renegocia.fecha_acuerdo)} queda sin efecto. Motivo: ${motivoRenegocia.trim()}.\n` : ''
     const notaAntiguo = antiguo
       ? ` Acuerdo del ${fechaLegible(fechaAcuerdo)}, registrado el ${fechaLegible(fechaLocal())} (las cuotas ya pagadas se marcan en Acuerdo y pagos).`
       : ''
     if (modoAcuerdo === 'calculado' && planCalculado) {
       const nombre = planCalculado.modalidad === 'judicial' ? 'AVENIMIENTO' : 'ACUERDO DE PAGO'
-      return [`${nombre}: ${planCalculado.texto}${notaAntiguo}`, ...extras].join('\n')
+      return [`${sinEfecto}${nombre}: ${planCalculado.texto}${notaAntiguo}`, ...extras].join('\n')
     }
     const iguales = new Set(cuotas.map((c) => Math.round(Number(c.monto)))).size === 1
     let texto = `ACUERDO DE PAGO: ${clp(Number(total))} en ${cuotas.length} cuota(s)`
       + (iguales ? ` de ${clp(Number(cuotas[0]?.monto))}` : ' de montos distintos')
     if (Number(pie) > 0) texto += `, pie de ${clp(Number(pie))} el ${fechaLegible(fechaPie)}`
     texto += `. Primera cuota vence el ${fechaLegible(cuotas[0]?.fecha ?? null)}, última el ${fechaLegible(cuotas.at(-1)?.fecha ?? null)}.`
-    return [texto + notaAntiguo, ...extras].join('\n')
+    return [sinEfecto + texto + notaAntiguo, ...extras].join('\n')
   }
 
   function editarCuota(i: number, campo: keyof CuotaEditable, valor: string) {
     setCuotasEditadas(cuotas.map((c, j) => (j === i ? { ...c, [campo]: valor } : c)))
+  }
+
+  function verBorrador() {
+    const comun = { deudor: cobranza.deudor?.nombre ?? '', empresa: usuario?.organizacion.nombre ?? '' }
+    if (modoAcuerdo === 'calculado') {
+      if (!planCalculado || !cuerpoCalculado) return
+      setBorrador({ ...comun, pie: Number(planCalculado.abono_inicial), fechaPie: cuerpoCalculado.fecha_pie,
+        cuotas: planCalculado.cuotas.map((c) => ({ fecha: c.fecha, monto: Number(c.total) })) })
+    } else {
+      setBorrador({ ...comun, pie: Number(pie) || 0, fechaPie, cuotas: cuotas.map((c) => ({ fecha: c.fecha, monto: Number(c.monto) })) })
+    }
   }
 
   const textoBoton = {
@@ -356,6 +401,9 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
       {listo && (
         <div className="alerta-exito aviso-registrada">
           <span>{listo}</span>
+          {pagoRendir && (
+            <button type="button" className="btn btn-chico btn-secundario" onClick={() => setRindiendo(pagoRendir)}>Rendición</button>
+          )}
           {ultima && (
             <button type="button" className="btn btn-chico btn-secundario" onClick={editarUltima}>
               Editar ({segundos})
@@ -420,7 +468,10 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
           )}
           <FormPago key={idCuota} cobranzaId={cobranza.id} saldo={cobranza.monto_actual} modalidad={cobranza.tipo}
             cuota={cuotaPago} total={idCuota === 'total'} acuerdoVigente={Boolean(vigente)}
-            alTerminar={(p) => terminar(`Pago de ${clp(p.monto)} registrado${p.cuota != null ? ` (${nombreCuota(p.cuota, null, 'cuota ')})` : ''}.`)}
+            alTerminar={(p) => {
+              terminar(`Pago de ${clp(p.monto)} registrado${p.cuota != null ? ` (${nombreCuota(p.cuota, null, 'cuota ')})` : ''}.`)
+              setPagoRendir(p.id)
+            }}
             alCancelar={() => { setCuota(''); setResultado('gestion') }} />
         </>
       ) : (
@@ -469,12 +520,25 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
             </div>
           )}
 
-          {resultado === 'acuerdo' && (vigente ? (
+          {resultado === 'acuerdo' && (vigente && !renegocia ? (
             <div className="alerta-error">
-              Esta cobranza ya tiene un acuerdo vigente. Para hacer uno nuevo, primero dalo de baja en la
-              pestaña "Acuerdo y pagos".
+              Esta cobranza ya tiene un acuerdo vigente. Para cambiarlo, usa "Renegociar" en la pestaña
+              "Acuerdo y pagos".
             </div>
           ) : (<>
+            {renegocia && (
+              <div className="aviso-renegocia">
+                <div>
+                  <strong>Renegociando el acuerdo del {fechaLegible(renegocia.fecha_acuerdo)}</strong>
+                  <span className="suave">Al registrar el nuevo, el anterior queda sin efecto en acuerdos pasados.</span>
+                </div>
+                <button type="button" className="btn-texto" onClick={() => { alDejarRenegociacion?.(false); setResultado('gestion') }}>Cancelar</button>
+                <label>¿Por qué se renegocia? *
+                  <input value={motivoRenegocia} maxLength={500} onChange={(e) => setMotivoRenegocia(e.target.value)}
+                    placeholder="Ej.: me equivoqué en la fecha de la primera cuota" />
+                </label>
+              </div>
+            )}
             <div className="fila fecha-acuerdo">
               <label>
                 Fecha del acuerdo
@@ -498,7 +562,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
               </div>
             )}
             {modoAcuerdo === 'calculado' ? (
-              <AcuerdoCalculado cobranza={cobranza} fechaAcuerdo={fechaAcuerdo}
+              <AcuerdoCalculado key={renegocia?.id ?? 'nuevo'} cobranza={cobranza} fechaAcuerdo={fechaAcuerdo} parteDe={renegocia}
                 alCambiar={(c, p) => { setCuerpoCalculado(c); setPlanCalculado(p ?? null) }} />
             ) : (
             <div className="acuerdo-manual">
@@ -550,6 +614,10 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
               )}
             </div>
             )}
+            <button type="button" className="btn btn-chico btn-secundario ver-borrador" onClick={verBorrador}
+              disabled={modoAcuerdo === 'calculado' ? !planCalculado : !cuadra}>
+              Borrador para el deudor
+            </button>
           </>))}
 
           <label className="campo-gestion">
@@ -583,7 +651,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
               </>
             )}
             <button className="btn btn-primario boton-registrar" title="También con Ctrl+Enter desde el texto"
-              disabled={guardar.isPending || (resultado === 'acuerdo' && (Boolean(vigente)
+              disabled={guardar.isPending || (resultado === 'acuerdo' && ((Boolean(vigente) && !renegocia) || faltaMotivoRenegocia
                 || !fechaAcuerdo || (modoAcuerdo === 'calculado' ? !cuerpoCalculado : !cuadra)))}>
               {guardar.isPending ? 'Guardando…' : editandoId ? 'Guardar corrección' : textoBoton}
             </button>
@@ -610,6 +678,8 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
           </p>
         </form>
       )}
+      {borrador && <BorradorAcuerdo datos={borrador} alCerrar={() => setBorrador(null)} />}
+      {rindiendo && <PagoModal pagoId={rindiendo} accionInicial="rendicion" alCerrar={() => setRindiendo(null)} />}
     </div>
   )
 }

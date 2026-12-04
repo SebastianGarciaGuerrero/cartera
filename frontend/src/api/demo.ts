@@ -560,6 +560,8 @@ function conNota(texto: string, nota?: string | null, canal?: string | null): st
 const ddmmaaaa = (iso: string) => iso.split('-').reverse().join('-')
 
 interface TerminosDemo {
+  renegocia_id?: string | null
+  motivo_renegociacion?: string | null
   fecha_acuerdo?: string | null
   monto_total_acordado: number | string
   pie?: number | string
@@ -575,8 +577,20 @@ interface TerminosDemo {
  * el pie como "cuota 0" en su fecha, para que salga en la agenda ese día.
  * Devuelve el texto del error si no se puede.
  */
+/** Renegociar: el vigente queda sin efecto con su motivo. Devuelve el comienzo de la gestión, o null si falta algo. */
+function renegociarDemo(db: DB, cobranzaId: string, id?: string | null, motivo?: string | null): string | null {
+  if (!id) return ''
+  const a = db.acuerdos.find((x) => x.id === id && x.cobranza_id === cobranzaId && x.estado === 'vigente')
+  if (!a || (motivo ?? '').trim().length < 3) return null
+  a.estado = 'renegociado'
+  Object.assign(a, { motivo_termino: motivo!.trim() })
+  return `ACUERDO RENEGOCIADO: el del ${ddmmaaaa(String(a.fecha_acuerdo))} queda sin efecto. Motivo: ${motivo!.trim()}.\n`
+}
+
 function crearAcuerdoDemo(db: DB, cob: DB['cobranzas'][number], datos: TerminosDemo, usuarioId: string,
                           nota?: string | null, canal?: string | null, proximo: string | null = null) {
+  const sinEfecto = renegociarDemo(db, cob.id, datos.renegocia_id, datos.motivo_renegociacion)
+  if (sinEfecto === null) return 'Indica por qué se renegocia el acuerdo vigente.'
   if (db.acuerdos.some((a) => a.cobranza_id === cob.id && a.estado === 'vigente')) {
     return 'La cobranza ya tiene un acuerdo vigente.'
   }
@@ -615,13 +629,14 @@ function crearAcuerdoDemo(db: DB, cob: DB['cobranzas'][number], datos: TerminosD
   db.acuerdos.push(nuevo as never)
   cob.estado = 'acuerdo_pago'
   const iguales = new Set(cuotas.map((c) => c.monto)).size === 1
-  let texto = `ACUERDO DE PAGO: ${clp(total)} en ${cuotas.length} cuota(s)` +
+  let texto = `${sinEfecto}ACUERDO DE PAGO: ${clp(total)} en ${cuotas.length} cuota(s)` +
     (iguales ? ` de ${clp(Number(cuotas[0].monto))}` : ' de montos distintos')
   if (pie > 0) texto += `, pie de ${clp(pie)} el ${ddmmaaaa(fechaPie)}`
   texto += `. Primera cuota vence el ${ddmmaaaa(cuotas[0].fecha_vencimiento)}, última el ${ddmmaaaa(nuevo.fecha_termino)}.`
   texto += notaAntiguo(datos.fecha_acuerdo)
   const gestion = gestionAutomatica(db, cob.id, usuarioId, 'acuerdo', conNota(texto, nota, canal), proximo,
     momentoAcuerdo(datos.fecha_acuerdo))
+  Object.assign(gestion, { acuerdo_id: acuerdoId })
   return { acuerdo: nuevo, gestion }
 }
 
@@ -868,6 +883,8 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       if (url === '/calculadora/acuerdo/crear') {
         const cob = db.cobranzas.find((c) => c.id === d.cobranza_id)
         if (!cob) return error(404, 'Cobranza no encontrada')
+        const sinEfecto = renegociarDemo(db, cob.id, d.renegocia_id as string | undefined, d.motivo_renegociacion as string | undefined)
+        if (sinEfecto === null) return error(422, 'Indica por qué se renegocia el acuerdo vigente.')
         if (db.acuerdos.some((a) => a.cobranza_id === cob.id && a.estado === 'vigente')) {
           return error(400, 'La cobranza ya tiene un acuerdo vigente.')
         }
@@ -893,8 +910,9 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
         }
         db.acuerdos.push(nuevo as never)
         cob.estado = 'acuerdo_pago'
-        gestionAutomatica(db, cob.id, u.id, 'acuerdo', `ACUERDO DE PAGO: ${plan.texto}${notaAntiguo(d.fecha_acuerdo ? String(d.fecha_acuerdo) : null)}`,
+        const gestionAcuerdo = gestionAutomatica(db, cob.id, u.id, 'acuerdo', `${sinEfecto}ACUERDO DE PAGO: ${plan.texto}${notaAntiguo(d.fecha_acuerdo ? String(d.fecha_acuerdo) : null)}`,
           null, momentoAcuerdo(d.fecha_acuerdo ? String(d.fecha_acuerdo) : null))
+        Object.assign(gestionAcuerdo, { acuerdo_id: acuerdoId })
         guardarDB(db)
         return ok(config, nuevo, 201)
       }
@@ -1329,7 +1347,8 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
           editada_por_nombre: db.usuarios.find((u) => u.id === resto.editada_por)?.nombre ?? null,
           ...(() => {
             const p = db.pagos.find((x) => x.id === (g as { pago_id?: string }).pago_id) as { anulado_at?: string; motivo_anulacion?: string } | undefined
-            return { pago_anulado_at: p?.anulado_at ?? null, pago_motivo_anulacion: p?.motivo_anulacion ?? null }
+            const a = db.acuerdos.find((x) => x.id === (g as { acuerdo_id?: string }).acuerdo_id) as { estado: string; motivo_termino?: string } | undefined
+            return { acuerdo_renegociado: a?.estado === 'renegociado', acuerdo_motivo: a?.motivo_termino ?? null, pago_anulado_at: p?.anulado_at ?? null, pago_motivo_anulacion: p?.motivo_anulacion ?? null }
           })(),
         }
       })
@@ -1902,14 +1921,14 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
   if (metodo === 'GET' && url === '/acuerdos/seguimiento') {
     const p = (config.params ?? {}) as { grupo?: string; solo_mios?: boolean; q?: string }
     const u = usuarioDelToken(config, db)
-    const conteos: Record<string, number> = { activos: 0, en_proceso: 0, baja: 0, cumplidos: 0 }
+    const conteos: Record<string, number> = { activos: 0, en_proceso: 0, renegociados: 0, baja: 0, cumplidos: 0 }
     const filas = []
     for (const a of db.acuerdos) {
       const cob = db.cobranzas.find((c) => c.id === a.cobranza_id)
       if (!cob || (p.solo_mios && (cob as { ejecutivo_id?: string | null }).ejecutivo_id !== u.id)) continue
       const impagas = a.cuotas.filter((q) => q.estado !== 'pagada')
       const atrasadas = impagas.filter((q) => q.fecha_vencimiento < hoy())
-      const g = a.estado === 'cumplido' ? 'cumplidos' : ['incumplido', 'renegociado'].includes(a.estado) ? 'baja'
+      const g = a.estado === 'cumplido' ? 'cumplidos' : a.estado === 'renegociado' ? 'renegociados' : a.estado === 'incumplido' ? 'baja'
         : atrasadas.length ? 'en_proceso' : 'activos'
       conteos[g]++
       if (g !== (p.grupo ?? 'activos')) continue
@@ -1924,7 +1943,8 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
         deudor: deudor?.nombre ?? '', rut: deudor?.rut ?? '',
         cliente: cliente ? (cliente.nombre_fantasia ?? cliente.razon_social) : null,
         ejecutivo: db.usuarios.find((x) => x.id === (cob as { ejecutivo_id?: string | null }).ejecutivo_id)?.nombre ?? null,
-        estado: a.estado, fecha_acuerdo: a.fecha_acuerdo ?? null, fecha_termino: a.fecha_termino ?? null,
+        estado: a.estado, motivo_termino: (a as { motivo_termino?: string }).motivo_termino ?? null,
+        etapas: (a as { etapas?: object }).etapas ?? {}, fecha_acuerdo: a.fecha_acuerdo ?? null, fecha_termino: a.fecha_termino ?? null,
         monto_total: a.monto_total_acordado, pagado: String(a.cuotas.reduce((s, q) => s + Number(q.monto_pagado), 0)),
         cuotas: a.cuotas.filter((q) => q.numero_cuota > 0).length,
         cuotas_pagadas: a.cuotas.filter((q) => q.numero_cuota > 0 && q.estado === 'pagada').length,
@@ -1936,6 +1956,22 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       })
     }
     return ok(config, { conteos, filas })
+  }
+
+  // ---- etapas de un acuerdo ----
+  const etapaAcuerdo = /^\/acuerdos\/([^/]+)\/etapa$/.exec(url)
+  if (metodo === 'POST' && etapaAcuerdo) {
+    const a = db.acuerdos.find((x) => x.id === etapaAcuerdo[1]) as (DB['acuerdos'][number] & { etapas?: Record<string, object> }) | undefined
+    if (!a) return error(404, 'Acuerdo no encontrado')
+    const { etapa, estado = 'lista' } = cuerpo(config) as { etapa: string; estado?: string }
+    const u = usuarioDelToken(config, db)
+    const etapas = { ...(a.etapas ?? {}) }
+    if (estado === 'pendiente') delete etapas[etapa]
+    else etapas[etapa] = { estado, fecha: hoy(), por: u.nombre }
+    a.etapas = etapas
+    gestionAutomatica(db, a.cobranza_id, u.id, 'cambio_datos', `ETAPA DEL ACUERDO: ${etapa.replace('_', ' ')}${estado === 'lista' ? '' : ` (${estado.replace('_', ' ')})`}.`)
+    guardarDB(db)
+    return ok(config, a)
   }
 
   // ---- ver y corregir un pago ----

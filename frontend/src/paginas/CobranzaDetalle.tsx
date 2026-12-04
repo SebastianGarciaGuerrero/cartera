@@ -4,7 +4,7 @@ import { useParams, Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, descargarArchivo, mensajeDeError } from '../api/client'
 import { refrescarCaso } from '../api/refrescar'
-import type { CobranzaDetalle as Ficha, DeudorDetalle, Gestion } from '../api/tipos'
+import type { AcuerdoDetalle, CobranzaDetalle as Ficha, DeudorDetalle, Gestion } from '../api/tipos'
 import {
   EtiquetaEstado, EtiquetaReincidente, copiar, NOMBRE_CONTACTO, NOMBRE_DOCUMENTO, Plata, fechaLegible, fechaLocal, rutConPuntos, soloDigitos,
 } from '../componentes/utiles'
@@ -66,6 +66,7 @@ export default function CobranzaDetalle() {
   // Resultado y cuota elegidos en "Registrar gestión" (la pestaña de pagos puede abrirlo).
   const [resultado, setResultado] = useState<ResultadoGestion>('gestion')
   const [cuota, setCuota] = useState('')
+  const [renegocia, setRenegocia] = useState<AcuerdoDetalle | null>(null)
 
   const conJudicial = tiene('judicial')
   const judicialista = usuario?.rol === 'abogado' || usuario?.rol === 'procurador'
@@ -185,7 +186,8 @@ export default function CobranzaDetalle() {
         <div className="ficha-gestiones">
           <section className="tarjeta">
             <RegistrarGestion cobranza={cob} resultado={resultado} setResultado={setResultado}
-              cuota={cuota} setCuota={setCuota} alAcuerdoAntiguo={() => irA('pagos')} />
+              cuota={cuota} setCuota={setCuota} alAcuerdoAntiguo={() => irA('pagos')}
+              renegocia={renegocia} alDejarRenegociacion={(listo) => { setRenegocia(null); if (listo) irA('pagos') }} />
             <div className="separado">
               <NuevoRecordatorio cobranzaId={cob.id} fecha={fechaLocal()} />
             </div>
@@ -198,7 +200,7 @@ export default function CobranzaDetalle() {
       )}
 
       {pestana === 'pagos' && (
-        <Finanzas cobranza={cob} alPedirAcuerdo={() => abrirFormulario('acuerdo')}
+        <Finanzas cobranza={cob} alPedirAcuerdo={(a) => { setRenegocia(a ?? null); abrirFormulario('acuerdo') }}
           alPagar={(cuotaId) => abrirFormulario('pago', cuotaId)} />
       )}
 

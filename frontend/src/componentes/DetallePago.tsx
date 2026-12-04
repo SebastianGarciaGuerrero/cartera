@@ -17,14 +17,15 @@ import {
 
 type Accion = 'corregir' | 'anular' | 'rendicion' | null
 
-export function DetallePago({ pago, conCobranza, alNavegar }: {
+export function DetallePago({ pago, conCobranza, alNavegar, accionInicial = null }: {
   pago: Pago
+  accionInicial?: Accion
   /** Muestra el enlace a su cobranza (listas con pagos de varias). */
   conCobranza?: boolean
   alNavegar?: () => void
 }) {
   const { puede, usuario } = useAuth()
-  const [accion, setAccion] = useState<Accion>(null)
+  const [accion, setAccion] = useState<Accion>(accionInicial)
   const puedeCorregir = !pago.anulado_at && (pago.usuario_id === usuario?.id || puede('pagos_anular'))
   const puedeAnular = !pago.anulado_at && puede('pagos_anular')
   const cerrar = () => setAccion(null)
@@ -67,7 +68,9 @@ export function DetallePago({ pago, conCobranza, alNavegar }: {
 }
 
 /** Un pago en un cuadro (desde su gestión o desde la tabla de pagos). */
-export function PagoModal({ pagoId, conCobranza, alCerrar }: { pagoId: string; conCobranza?: boolean; alCerrar: () => void }) {
+export function PagoModal({ pagoId, conCobranza, accionInicial, alCerrar }: {
+  pagoId: string; conCobranza?: boolean; accionInicial?: Accion; alCerrar: () => void
+}) {
   const { data: p, error } = useQuery({
     queryKey: ['pago', pagoId],
     queryFn: async () => (await api.get<Pago>(`/pagos/${pagoId}`)).data,
@@ -86,7 +89,7 @@ export function PagoModal({ pagoId, conCobranza, alCerrar }: { pagoId: string; c
               <h3 className={p.anulado_at ? 'tachado' : ''}><Plata valor={p.monto} /></h3>
               {p.deudor_nombre && <span>{p.deudor_nombre}</span>}
             </div>
-            <DetallePago pago={p} conCobranza={conCobranza} alNavegar={alCerrar} />
+            <DetallePago pago={p} conCobranza={conCobranza} accionInicial={accionInicial} alNavegar={alCerrar} />
           </>
         )}
       </div>
