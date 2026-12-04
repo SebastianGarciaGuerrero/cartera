@@ -361,6 +361,7 @@ function semilla() {
   const plantilla = ''
   const cobro = { pct_judicial: '10', comision_pct: '2.2491' }
 
+  Object.assign(gestiones.find((g) => g.id === 'g-3')!, { acuerdo_id: 'ac-1' })  // la gestión que dejó ese acuerdo
   const base = { version: VERSION_SEMILLA, empresa, usuarios, clientes, filiales, deudores, cobranzas, tiposGestion, campos, etiquetas, recordatorios, plantilla, cobro, gestiones, acuerdos, pagos, enlaces: [] as EnlaceDemo[], proximoNumero: 20004 + casosDemo.cobranzas.length, judicial: undefined as JudicialDemo | undefined }
   // Causas de ejemplo, plazos, embargos y gastos (módulo judicial).
   semillaJudicial(base as unknown as BaseDemo, hoy())
@@ -508,7 +509,7 @@ function momentoAcuerdo(fecha?: string | null): string {
   return new Date(a, m - 1, d, ahoraLocal.getHours(), ahoraLocal.getMinutes()).toISOString()
 }
 const notaAntiguo = (fecha?: string | null) => (fecha && fecha < hoy()
-  ? ` Acuerdo del ${ddmmaaaa(fecha)}, registrado el ${ddmmaaaa(hoy())} (las cuotas ya pagadas se marcan en Acuerdo y pagos).`
+  ? ` Acuerdo del ${ddmmaaaa(fecha)}, registrado el ${ddmmaaaa(hoy())} (las cuotas ya pagadas se marcan en Acuerdos).`
   : '')
 
 /** Dónde coincidió una búsqueda por otros datos del deudor (como app/busqueda.py). */
@@ -1348,7 +1349,9 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
           ...(() => {
             const p = db.pagos.find((x) => x.id === (g as { pago_id?: string }).pago_id) as { anulado_at?: string; motivo_anulacion?: string } | undefined
             const a = db.acuerdos.find((x) => x.id === (g as { acuerdo_id?: string }).acuerdo_id) as { estado: string; motivo_termino?: string } | undefined
-            return { acuerdo_renegociado: a?.estado === 'renegociado', acuerdo_motivo: a?.motivo_termino ?? null, pago_anulado_at: p?.anulado_at ?? null, pago_motivo_anulacion: p?.motivo_anulacion ?? null }
+            const va = a as { estado: string; version?: number } | undefined
+            return { acuerdo_corregido: va?.estado === 'corregido' || (va?.version ?? 0) > ((g as { acuerdo_version?: number }).acuerdo_version ?? 0),
+              acuerdo_renegociado: a?.estado === 'renegociado', acuerdo_motivo: a?.motivo_termino ?? null, pago_anulado_at: p?.anulado_at ?? null, pago_motivo_anulacion: p?.motivo_anulacion ?? null }
           })(),
         }
       })
@@ -1928,6 +1931,7 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       if (!cob || (p.solo_mios && (cob as { ejecutivo_id?: string | null }).ejecutivo_id !== u.id)) continue
       const impagas = a.cuotas.filter((q) => q.estado !== 'pagada')
       const atrasadas = impagas.filter((q) => q.fecha_vencimiento < hoy())
+      if ((a.estado as string) === 'corregido') continue
       const g = a.estado === 'cumplido' ? 'cumplidos' : a.estado === 'renegociado' ? 'renegociados' : a.estado === 'incumplido' ? 'baja'
         : atrasadas.length ? 'en_proceso' : 'activos'
       conteos[g]++
@@ -1956,6 +1960,39 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       })
     }
     return ok(config, { conteos, filas })
+  }
+
+  // ---- corregir un acuerdo mal digitado, o uno que se renegoció por error ----
+  const correccion = /^\/acuerdos\/([^/]+)\/(corregir|fue-error)$/.exec(url)
+  if (metodo === 'POST' && correccion) {
+    const a = db.acuerdos.find((x) => x.id === correccion[1]) as (DB['acuerdos'][number] & { version?: number; etapas?: Record<string, object> }) | undefined
+    if (!a) return error(404, 'Acuerdo no encontrado')
+    const u = usuarioDelToken(config, db)
+    if (correccion[2] === 'fue-error') {
+      const otro = db.acuerdos.some((x) => x.cobranza_id === a.cobranza_id && x.estado === 'vigente')
+      a.estado = otro ? 'corregido' : 'vigente'
+      gestionAutomatica(db, a.cobranza_id, u.id, 'cambio_datos', `El acuerdo del ${ddmmaaaa(String(a.fecha_acuerdo))} no se renegoció: tenía un error de tipeo.`)
+      guardarDB(db)
+      return ok(config, a)
+    }
+    const d = cuerpo(config) as { motivo: string; fecha_acuerdo: string; pie: number; fecha_pie: string | null; reenviar?: boolean; cuotas: { fecha_vencimiento: string; monto: string | number }[] }
+    const quedan = [...(d.pie > 0 ? [{ n: 0, monto: d.pie, fecha: d.fecha_pie! }] : []), ...d.cuotas.map((c, i) => ({ n: i + 1, monto: Number(c.monto), fecha: c.fecha_vencimiento }))]
+    a.cuotas = quedan.map((q) => {
+      const c = a.cuotas.find((x) => x.numero_cuota === q.n)
+      const pagado = Number(c?.monto_pagado ?? 0)
+      return { ...(c ?? { id: uid(), acuerdo_id: a.id, numero_cuota: q.n, monto_pagado: '0' }), monto: String(q.monto), fecha_vencimiento: q.fecha,
+        estado: pagado >= q.monto ? 'pagada' : pagado > 0 ? 'pagada_parcial' : 'pendiente' }
+    }) as typeof a.cuotas
+    const total = quedan.reduce((t, q) => t + q.monto, 0)
+    const { enviado: _e, aceptado: _a, en_marcha: _m, ...sinEnvio } = a.etapas ?? {}
+    Object.assign(a, { fecha_acuerdo: d.fecha_acuerdo, pie: String(d.pie), monto_total_acordado: String(total), numero_cuotas: d.cuotas.length,
+      fecha_primera_cuota: d.cuotas[0].fecha_vencimiento, fecha_termino: d.cuotas[d.cuotas.length - 1].fecha_vencimiento,
+      version: (a.version ?? 0) + 1, ...(d.reenviar ? { etapas: sinEnvio } : {}) })
+    const g = gestionAutomatica(db, a.cobranza_id, u.id, 'acuerdo', `ACUERDO CORREGIDO (${d.motivo}). Queda así: ${clp(total)} en ${d.cuotas.length} cuota(s)`
+      + `${d.pie > 0 ? `, pie de ${clp(d.pie)} el ${ddmmaaaa(d.fecha_pie!)}` : ''}. Primera cuota vence el ${ddmmaaaa(d.cuotas[0].fecha_vencimiento)}. Lo registrado antes para este acuerdo ya no corre.`)
+    Object.assign(g, { acuerdo_id: a.id, acuerdo_version: a.version })
+    guardarDB(db)
+    return ok(config, a)
   }
 
   // ---- etapas de un acuerdo ----
@@ -2083,6 +2120,7 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
     if (!a) return error(404, 'Acuerdo no encontrado')
     if (a.estado !== 'vigente') return error(400, 'Solo se da de baja un acuerdo vigente.')
     a.estado = 'incumplido'
+    Object.assign(a, { motivo_termino: (cuerpo(config) as { motivo?: string }).motivo || null })
     const cob = db.cobranzas.find((c) => c.id === a.cobranza_id)
     if (cob && cob.estado === 'acuerdo_pago') cob.estado = 'activa'
     const atrasadas = a.cuotas.filter((q) => q.estado !== 'pagada' && q.fecha_vencimiento < hoy())

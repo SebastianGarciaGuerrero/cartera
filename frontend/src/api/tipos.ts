@@ -229,6 +229,8 @@ export interface Gestion {
   pago_motivo_anulacion?: string | null
   /** La gestión de un acuerdo que después se renegoció (quedó sin efecto). */
   acuerdo_renegociado?: boolean
+  /** El acuerdo se corrigió después (error de tipeo): lo que dice esta gestión ya no corre. */
+  acuerdo_corregido?: boolean
   acuerdo_motivo?: string | null
 }
 
@@ -245,7 +247,7 @@ export interface GestionVersion {
   escrita_at: string | null
 }
 
-export type EstadoAcuerdo = 'vigente' | 'cumplido' | 'incumplido' | 'renegociado'
+export type EstadoAcuerdo = 'vigente' | 'cumplido' | 'incumplido' | 'renegociado' | 'corregido'
 export type EstadoCuota = 'pendiente' | 'pagada' | 'vencida' | 'pagada_parcial'
 
 export interface Cuota {
@@ -278,6 +280,8 @@ export interface Acuerdo {
   /** Renegociado: por qué quedó sin efecto y cuál lo reemplazó. */
   motivo_termino?: string | null
   reemplazado_por?: string | null
+  /** Sube cada vez que se corrige. */
+  version?: number
   etapas?: Partial<Record<EtapaAcuerdo, { estado: 'lista' | 'no_aplica'; fecha: string; por: string }>>
 }
 

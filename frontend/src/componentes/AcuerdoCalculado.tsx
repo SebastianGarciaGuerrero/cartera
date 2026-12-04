@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, mensajeDeError } from '../api/client'
 import type { AcuerdoDetalle, CobranzaDetalle, PlanAcuerdo } from '../api/tipos'
 import { Plata, fechaLegible, fechaLocal, sumarMeses } from './utiles'
-import { formatoUF, useUF } from './UF'
+import { useUF } from './UF'
 
 // Acuerdo de pago calculado como en la calculadora 3-6-9, dentro de
 // "Registrar gestión": saldo capital, UF del día (se trae sola), cuotas,
@@ -50,7 +50,6 @@ export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, parteDe, alCa
   const [redondeo, setRedondeo] = useState<'' | 'arriba' | 'abajo'>('')
   const [gastos, setGastos] = useState('')
   const [comision, setComision] = useState(false)
-  const [verTodas, setVerTodas] = useState(false)
   const [plan, setPlan] = useState<PlanAcuerdo | null>(null)
   const [error, setError] = useState('')
 
@@ -90,20 +89,18 @@ export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, parteDe, alCa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clave])
 
-  const filas = plan ? (verTodas ? plan.cuotas : plan.cuotas.slice(0, 4)) : []
-
   return (
-    <div className="acuerdo-calculado">
-      <div className="fila">
+    <div className="acuerdo-dos">
+      <div className="campos-form">
         <label>Saldo capital *
           <input type="number" min="1" value={capital} onChange={(e) => setCapital(e.target.value)} />
         </label>
         {modalidad === 'extrajudicial' ? (
           <label>UF *
             <input type="number" step="0.01" min="1" value={uf} onChange={(e) => setUf(e.target.value)} />
-            <span className="nota">
-              {ufHoy ? `UF del ${fechaLegible(ufHoy.fecha)}${dia ? ' (día del acuerdo)' : ''}: ${formatoUF(ufHoy.valor)}`
-                : sinUF ? 'No se pudo traer la UF: ingrésala a mano.' : 'Trayendo la UF del día…'}
+            <span className="nota nota-uf">
+              {ufHoy ? `Del ${fechaLegible(ufHoy.fecha)}`
+                : sinUF ? 'Ingrésala a mano' : 'Trayendo…'}
             </span>
           </label>
         ) : (
@@ -114,11 +111,9 @@ export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, parteDe, alCa
         <label>N° de cuotas *
           <input type="number" min="1" max="120" value={cuotas} onChange={(e) => setCuotas(e.target.value)} />
         </label>
-        <label>Interés mensual (%)
+        <label>Interés mensual %
           <input type="number" min="0" max="10" step="0.01" value={tasa} onChange={(e) => setTasa(e.target.value)} />
         </label>
-      </div>
-      <div className="fila">
         <label>Pie
           <input type="number" min="0" value={pie} placeholder="opcional" onChange={(e) => setPie(e.target.value)} />
         </label>
@@ -131,14 +126,14 @@ export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, parteDe, alCa
         <div className="chips atajos">
           {[20, 30, 50].map((p) => (
             <button key={p} type="button" className="chip" disabled={!(Number(capital) > 0)}
-              onClick={() => setPie(String(Math.round(Number(capital) * p / 100)))}>Pie {p} %</button>
+              onClick={() => setPie(String(Math.round(Number(capital) * p / 100)))} title={`Pie de ${p} %`}>{p} %</button>
           ))}
         </div>
         )}
         <label>Primera cuota *
           <input type="date" value={primera} min={dia ?? hoy} onChange={(e) => setPrimera(e.target.value)} />
         </label>
-        <label>Día de pago siguientes
+        <label>Día de pago
           <input type="number" min="1" max="31" value={diaPago} placeholder="igual" onChange={(e) => setDiaPago(e.target.value)} />
         </label>
         <div className="campo-redondeo">
@@ -153,13 +148,13 @@ export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, parteDe, alCa
             ))}
           </div>
         </div>
-      </div>
-      <label className="check">
+      <label className="check ancho">
         <input type="checkbox" checked={comision} onChange={(e) => setComision(e.target.checked)} />
         Incluir comisión de pago en línea
       </label>
+      {error && <div className="alerta-error ancho">{error}</div>}
+      </div>
 
-      {error && <div className="alerta-error">{error}</div>}
       {plan && (
         <div className="plan-calculado">
           <div className="plan-cifras">
@@ -170,7 +165,7 @@ export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, parteDe, alCa
             <div><span className="suave">Intereses</span><strong><Plata valor={plan.total_intereses} /></strong></div>
             <div><span className="suave">Total a pagar</span><strong><Plata valor={plan.gran_total} /></strong></div>
           </div>
-          <div className="tabla-desplazable"><table className="tabla tabla-cuotas">
+          <div className="plan-cuotas"><table className="tabla tabla-cuotas">
             <thead><tr><th>N°</th><th>Vence</th><th className="der">Capital</th><th className="der">Honorarios</th><th className="der">Interés</th><th className="der">Cuota</th></tr></thead>
             <tbody>
               {Number(plan.abono_inicial) > 0 && (
@@ -183,7 +178,7 @@ export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, parteDe, alCa
                   <td className="der negrita"><Plata valor={plan.abono_inicial} /></td>
                 </tr>
               )}
-              {filas.map((f) => (
+              {plan.cuotas.map((f) => (
                 <tr key={f.numero}>
                   <td className="mono">{f.numero}</td>
                   <td>{f.fecha ? fechaLegible(f.fecha) : '—'}</td>
@@ -195,11 +190,6 @@ export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, parteDe, alCa
               ))}
             </tbody>
           </table></div>
-          {plan.cuotas.length > 4 && (
-            <button type="button" className="btn-texto" onClick={() => setVerTodas(!verTodas)}>
-              {verTodas ? 'Ver menos' : `Ver las ${plan.cuotas.length} cuotas`}
-            </button>
-          )}
         </div>
       )}
     </div>

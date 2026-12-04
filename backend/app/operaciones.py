@@ -17,12 +17,12 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.indicadores import ZONA_CHILE, hoy_chile
-from app.models.acuerdo import AcuerdoPago, Cuota
+from app.models.acuerdo import AcuerdoPago, AcuerdoVersion, Cuota
 from app.models.cobranza import Cobranza
 from app.models.gestion import Gestion, TipoGestion, tipo_de_sistema
 from app.models.pago import Pago
 from app.models.usuario import Usuario
-from app.schemas.acuerdo import AcuerdoCreate
+from app.schemas.acuerdo import AcuerdoCreate, CorreccionAcuerdo
 from app.schemas.pago import PagoCreate
 
 
@@ -79,7 +79,7 @@ def nota_acuerdo_antiguo(fecha: Optional[date]) -> str:
     if momento_del_acuerdo(fecha) is None:
         return ""
     return (f" Acuerdo del {fecha.strftime('%d-%m-%Y')}, registrado el {hoy_chile().strftime('%d-%m-%Y')}"
-            " (las cuotas ya pagadas se marcan en Acuerdo y pagos).")
+            " (las cuotas ya pagadas se marcan en Acuerdos).")
 
 
 # ------------------------------------------------------------ acuerdos
@@ -258,6 +258,119 @@ def crear_acuerdo(db: Session, cobranza: Cobranza, datos: AcuerdoCreate, usuario
                                  fecha_proximo_contacto, momento_del_acuerdo(datos.fecha_acuerdo))
     gestion.acuerdo_id = acuerdo.id
     return acuerdo, gestion
+
+
+# ------------------------------------------------------------ corregir un acuerdo mal digitado
+
+DESGLOSE_CUOTA = ("capital", "intereses", "honorarios", "gastos_judiciales", "comision")
+CAMPOS_VERSION = ("fecha_acuerdo", "fecha_termino", "pie", "monto_total_acordado", "numero_cuotas", "dia_pago",
+                  "fecha_primera_cuota", "capital", "honorarios", "intereses", "gastos_judiciales", "observaciones")
+
+
+def _foto_acuerdo(a: AcuerdoPago) -> dict:
+    def v(x):
+        return None if x is None else x if isinstance(x, (int, str)) else str(x)
+    return {
+        **{c: v(getattr(a, c)) for c in CAMPOS_VERSION},
+        "cuotas": [{c: v(getattr(q, c)) for c in ("numero_cuota", "monto", "fecha_vencimiento", "monto_pagado",
+                                                  "estado", *DESGLOSE_CUOTA)} for q in a.cuotas],
+    }
+
+
+def corregir_acuerdo(db: Session, acuerdo: AcuerdoPago, usuario: Usuario, datos: CorreccionAcuerdo) -> Gestion:
+    """
+    Corrige un acuerdo vigente mal digitado. Es el MISMO acuerdo (conserva sus
+    etapas y sus pagos), no una renegociación: cambian fechas, montos y
+    cuotas, cómo estaba queda en acuerdos_versiones y la gestión anterior se
+    ve como que ya no corre. Una cuota que cambia de monto pierde su desglose
+    calculado (al pagarla se separa como cualquier pago).
+    """
+    if acuerdo.estado != "vigente":
+        raise HTTPException(status_code=400, detail="Solo se corrige un acuerdo vigente.")
+    validar_fecha_acuerdo(datos.fecha_acuerdo)
+    db.add(AcuerdoVersion(acuerdo_id=acuerdo.id, version=acuerdo.version or 0, datos=_foto_acuerdo(acuerdo),
+                          motivo=datos.motivo.strip(), corregido_por=usuario.id))
+
+    quedan = {i: (c.monto, c.fecha_vencimiento) for i, c in enumerate(datos.cuotas, start=1)}
+    if datos.pie > 0:
+        quedan[0] = (datos.pie, datos.fecha_pie)
+    actuales = {c.numero_cuota: c for c in acuerdo.cuotas}
+    for numero, c in actuales.items():
+        nombre = "El pie" if numero == 0 else f"La cuota {numero}"
+        if numero not in quedan:
+            if c.pagos:
+                raise HTTPException(status_code=400, detail=f"{nombre} tiene pagos registrados: no se puede quitar.")
+            acuerdo.cuotas.remove(c)
+        elif Decimal(quedan[numero][0]) < Decimal(c.monto_pagado):
+            raise HTTPException(status_code=400,
+                                detail=f"{nombre} ya tiene {clp(c.monto_pagado)} pagados: no puede quedar en menos.")
+    for numero, (monto, fecha) in quedan.items():
+        c = actuales.get(numero)
+        if c is None:
+            acuerdo.cuotas.append(Cuota(numero_cuota=numero, monto=monto, fecha_vencimiento=fecha))
+            continue
+        c.fecha_vencimiento = fecha
+        if Decimal(c.monto) != Decimal(monto):
+            c.monto = monto
+            for campo in DESGLOSE_CUOTA:
+                setattr(c, campo, None)
+            pagado = Decimal(c.monto_pagado)
+            c.estado = "pagada" if pagado >= Decimal(monto) else "pagada_parcial" if pagado > 0 else "pendiente"
+    if all(c.estado == "pagada" for c in acuerdo.cuotas):
+        raise HTTPException(status_code=400, detail="Así no queda ninguna cuota por pagar: revisa los montos.")
+
+    if datos.fecha_acuerdo:
+        acuerdo.fecha_acuerdo = datos.fecha_acuerdo
+    acuerdo.pie = datos.pie
+    acuerdo.monto_total_acordado = datos.pie + sum((c.monto for c in datos.cuotas), Decimal(0))
+    acuerdo.numero_cuotas = len(datos.cuotas)
+    acuerdo.fecha_primera_cuota = datos.cuotas[0].fecha_vencimiento
+    acuerdo.dia_pago = datos.cuotas[1].fecha_vencimiento.day if len(datos.cuotas) > 1 else acuerdo.fecha_primera_cuota.day
+    acuerdo.fecha_termino = datos.cuotas[-1].fecha_vencimiento
+    # El desglose del acuerdo es el de sus cuotas; si alguna no lo tiene, no hay.
+    con_desglose = all(c.capital is not None for c in acuerdo.cuotas)
+    for campo in ("capital", "honorarios", "intereses", "gastos_judiciales"):
+        setattr(acuerdo, campo, sum((Decimal(getattr(c, campo) or 0) for c in acuerdo.cuotas), Decimal(0))
+                if con_desglose else Decimal(0))
+    if datos.reenviar:
+        acuerdo.etapas = {k: v for k, v in (acuerdo.etapas or {}).items() if k not in ("enviado", "aceptado", "en_marcha")}
+    acuerdo.version = (acuerdo.version or 0) + 1
+
+    montos = {c.monto for c in datos.cuotas}
+    terminos = f"{clp(acuerdo.monto_total_acordado)} en {acuerdo.numero_cuotas} cuota(s)"
+    terminos += f" de {clp(datos.cuotas[0].monto)}" if len(montos) == 1 else " de montos distintos"
+    if datos.pie > 0:
+        terminos += f", pie de {clp(datos.pie)} el {datos.fecha_pie.strftime('%d-%m-%Y')}"
+    terminos += (f". Primera cuota vence el {acuerdo.fecha_primera_cuota.strftime('%d-%m-%Y')}, "
+                 f"última el {acuerdo.fecha_termino.strftime('%d-%m-%Y')}.")
+    acuerdo.observaciones = terminos
+    gestion = gestion_automatica(db, acuerdo.cobranza_id, usuario.id, "acuerdo",
+                                 f"ACUERDO CORREGIDO ({datos.motivo.strip().rstrip('.')}). Queda así: {terminos} "
+                                 "Lo registrado antes para este acuerdo ya no corre.")
+    gestion.acuerdo_id, gestion.acuerdo_version = acuerdo.id, acuerdo.version
+    return gestion
+
+
+def fue_error_de_tipeo(db: Session, acuerdo: AcuerdoPago, usuario: Usuario) -> Gestion:
+    """
+    Un acuerdo se marcó renegociado, pero era un error de digitación: si no hay
+    otro vigente, vuelve a estar vigente (y se corrige); si ya se registró el
+    bueno, este queda como 'corregido' y sale de los renegociados.
+    """
+    if acuerdo.estado != "renegociado":
+        raise HTTPException(status_code=400, detail="Solo aplica a un acuerdo que quedó como renegociado.")
+    cobranza = acuerdo.cobranza
+    fecha = acuerdo.fecha_acuerdo.strftime("%d-%m-%Y")
+    if any(a.estado == "vigente" for a in cobranza.acuerdos):
+        acuerdo.estado = "corregido"
+        texto = f"El acuerdo del {fecha} no se renegoció: tenía un error de tipeo y lo reemplaza el vigente."
+    else:
+        if cobranza.estado not in ABIERTAS:
+            raise HTTPException(status_code=400, detail="La cobranza está cerrada: no se puede reactivar el acuerdo.")
+        acuerdo.estado, acuerdo.motivo_termino, acuerdo.reemplazado_por = "vigente", None, None
+        cobranza.estado = "acuerdo_pago"
+        texto = f"El acuerdo del {fecha} vuelve a estar vigente: no se renegoció, tenía un error de tipeo."
+    return gestion_automatica(db, cobranza.id, usuario.id, "cambio_datos", texto)
 
 
 # ------------------------------------------------------------ pagos
@@ -544,12 +657,14 @@ def dar_de_baja_acuerdo(db: Session, acuerdo: AcuerdoPago, usuario: Usuario,
     monto = sum((Decimal(c.monto) - Decimal(c.monto_pagado) for c in atrasadas), Decimal(0))
     pagos = [p.fecha_pago for c in acuerdo.cuotas for p in c.pagos if p.anulado_at is None]
     acuerdo.estado = "incumplido"
+    acuerdo.motivo_termino = (motivo or "").strip() or None
     cobranza = acuerdo.cobranza
     if cobranza.estado == "acuerdo_pago":
         cobranza.estado = "judicial" if cobranza.etapa == "judicial" else "activa"
-    texto = (f"ACUERDO DADO DE BAJA por no pago: {len(atrasadas)} cuota(s) atrasada(s) por {clp(monto)}; "
+    causa = f" por no pago: {len(atrasadas)} cuota(s) atrasada(s) por {clp(monto)}" if atrasadas else ""
+    texto = (f"ACUERDO DADO DE BAJA{causa}; "
              f"último pago de cuota: {max(pagos).strftime('%d-%m-%Y') if pagos else 'ninguno'}.")
-    return gestion_automatica(db, cobranza.id, usuario.id, "acuerdo_baja", con_nota(texto, motivo))
+    return gestion_automatica(db, cobranza.id, usuario.id, "acuerdo_baja", con_nota(texto, f"Razón: {motivo.strip()}" if (motivo or "").strip() else None))
 
 
 # ------------------------------------------------------------ cambios

@@ -13,7 +13,7 @@ from app.models.deudor import Deudor, ContactoDeudor  # noqa: F401
 from app.models.tercero import Tercero, ContactoTercero, CobranzaTercero  # noqa: F401
 from app.models.cobranza import Cobranza  # noqa: F401
 from app.models.gestion import Gestion, GestionVersion, TipoGestion  # noqa: F401
-from app.models.acuerdo import AcuerdoPago, Cuota  # noqa: F401
+from app.models.acuerdo import AcuerdoPago, AcuerdoVersion, Cuota  # noqa: F401
 from app.models.pago import Pago  # noqa: F401
 from app.models.judicial import (  # noqa: F401
     Tribunal, TipoTramite, Causa, CausaCobranza, Tramite, Embargo, Gasto, RendicionGastos, CambioEtapa,

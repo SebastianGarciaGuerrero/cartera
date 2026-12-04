@@ -62,6 +62,7 @@ class AcuerdoPago(TenantMixin, Base):
 
     # Renegociado: por qué quedó sin efecto y cuál lo reemplazó (0021).
     motivo_termino = Column(Text)
+    version = Column(Integer, nullable=False, server_default=text("0"))  # sube al corregirlo (0022)
     reemplazado_por = Column(UUID(as_uuid=True), ForeignKey("acuerdos_pago.id"))
     # {código: {estado: lista / no_aplica, fecha, por}} (ver ETAPAS_ACUERDO en operaciones).
     etapas = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
@@ -78,6 +79,20 @@ class AcuerdoPago(TenantMixin, Base):
 
     def __repr__(self):
         return f"<AcuerdoPago(cobranza_id={self.cobranza_id}, estado='{self.estado}')>"
+
+
+class AcuerdoVersion(TenantMixin, Base):
+    """Cómo estaba un acuerdo (con sus cuotas) antes de corregirlo. Solo se agregan filas."""
+
+    __tablename__ = "acuerdos_versiones"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    acuerdo_id = Column(UUID(as_uuid=True), ForeignKey("acuerdos_pago.id"), nullable=False)
+    version = Column(Integer, nullable=False)
+    datos = Column(JSONB, nullable=False)
+    motivo = Column(Text, nullable=False)
+    corregido_por = Column(UUID(as_uuid=True), ForeignKey("usuarios.id"), nullable=False)
+    corregido_at = Column(TIMESTAMP(timezone=True), server_default=text("NOW()"))
 
 
 class Cuota(TenantMixin, Base):

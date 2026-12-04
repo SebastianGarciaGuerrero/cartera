@@ -65,6 +65,7 @@ class GestionResponse(GestionBase):
     pago_motivo_anulacion: Optional[str] = None
     # La gestión de un acuerdo que después se renegoció (quedó sin efecto) y por qué.
     acuerdo_renegociado: bool = False
+    acuerdo_corregido: bool = False
     acuerdo_motivo: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)

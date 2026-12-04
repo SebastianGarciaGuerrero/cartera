@@ -3,10 +3,11 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { useAuth } from '../auth'
-import { EtiquetaEstado, fechaLegible, fechaLocal, nombreCuota, NOMBRE_FORMA, Plata, rutConPuntos } from '../componentes/utiles'
+import { EtiquetaEstado, fechaLegible, fechaLocal, nombreCuota, Plata, rutConPuntos } from '../componentes/utiles'
 import { FormPago } from '../componentes/Finanzas'
 import { ListaPagos, usePagos } from '../componentes/HistorialPagos'
-import { PagoModal, RendicionPago } from '../componentes/DetallePago'
+import { RendicionPago } from '../componentes/DetallePago'
+import { TablaPagos } from '../componentes/TablaPagos'
 import type { PagoRegistrado } from '../componentes/Finanzas'
 import type { Acuerdo, AcuerdoDetalle, Cobranza, CobranzaDetalle, Cuota, Pago } from '../api/tipos'
 
@@ -266,15 +267,12 @@ function TodosLosPagos() {
   const [texto, setTexto] = useState('')
   const [persona, setPersona] = useState('')
   const [estado, setEstado] = useState<'' | 'vigentes' | 'anulados'>('')
-  const [abierto, setAbierto] = useState<string | null>(null)
   const { data: pagos, isLoading } = usePagos({ desde, hasta })
   const personas = [...new Set((pagos ?? []).map((p) => p.usuario_nombre).filter(Boolean))].sort() as string[]
   const q = texto.trim().toLowerCase()
   const lista = (pagos ?? []).filter((p) => (!persona || p.usuario_nombre === persona)
     && (!estado || (estado === 'anulados') === Boolean(p.anulado_at))
     && (!q || [p.deudor_nombre, String(p.numero_cobranza ?? ''), p.numero_comprobante].some((v) => v?.toLowerCase().includes(q))))
-  const validos = lista.filter((p) => !p.anulado_at)
-  const suma = (campo: 'monto' | 'capital' | 'honorarios') => validos.reduce((t, p) => t + Number(p[campo]), 0)
   return (
     <section className="tarjeta">
       <div className="filtros filtros-pagos">
@@ -290,40 +288,9 @@ function TodosLosPagos() {
         </select>
       </div>
       {isLoading ? <p className="suave">Cargando…</p> : (
-        <div className="tabla-desplazable">
-          <table className="tabla tabla-pagos">
-            <thead><tr>
-              <th>Fecha</th><th>Deudor</th><th>Concepto</th><th>Forma</th>
-              <th className="der">Total</th><th className="der">Capital</th><th className="der">Honorarios</th><th>Registró</th>
-            </tr></thead>
-            <tbody>
-              {lista.map((p) => (
-                <tr key={p.id} className={`fila-abrible ${p.anulado_at ? 'fila-anulada' : ''}`} onClick={() => setAbierto(p.id)}>
-                  <td><button className="enlace-boton" onClick={(e) => { e.stopPropagation(); setAbierto(p.id) }}>{fechaLegible(p.fecha_pago)}</button></td>
-                  <td>{p.deudor_nombre}<div className="suave mono">N° {p.numero_cobranza}</div></td>
-                  <td>{p.numero_cuota != null ? nombreCuota(p.numero_cuota, null, 'Cuota ') : 'Abono'}
-                    {p.anulado_at && <div className="suave">Anulado: {p.motivo_anulacion}</div>}</td>
-                  <td>{p.forma_pago ? NOMBRE_FORMA[p.forma_pago] ?? p.forma_pago : '—'}</td>
-                  <td className="der negrita"><Plata valor={p.monto} /></td>
-                  <td className="der"><Plata valor={p.capital} /></td>
-                  <td className="der"><Plata valor={p.honorarios} /></td>
-                  <td className="suave">{p.usuario_nombre}</td>
-                </tr>
-              ))}
-              {lista.length === 0 && <tr><td colSpan={8} className="vacio">No hay pagos con esos filtros.</td></tr>}
-            </tbody>
-            {validos.length > 0 && (
-              <tfoot><tr>
-                <td colSpan={4}>{validos.length} pago{validos.length === 1 ? '' : 's'} vigente{validos.length === 1 ? '' : 's'}</td>
-                <td className="der"><Plata valor={suma('monto')} /></td><td className="der"><Plata valor={suma('capital')} /></td>
-                <td className="der"><Plata valor={suma('honorarios')} /></td><td></td>
-              </tr></tfoot>
-            )}
-          </table>
-        </div>
+        <TablaPagos pagos={lista} conDeudor vacio="No hay pagos con esos filtros." />
       )}
       {(pagos?.length ?? 0) >= 500 && <p className="nota">Se muestran los 500 más recientes de estas fechas: acota el rango para ver el resto y que los totales estén completos.</p>}
-      {abierto && <PagoModal pagoId={abierto} conCobranza alCerrar={() => setAbierto(null)} />}
     </section>
   )
 }
