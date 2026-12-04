@@ -348,3 +348,42 @@ def test_transferir_trabajo_del_admin_a_otra_cuenta(cliente_http, org_a):
     finally:
         db.rollback()
         db.close()
+
+
+def test_transferir_solo_lo_registrado_en_un_periodo(cliente_http, org_a):
+    """Cuenta el día en que se registró (hora de Chile), no la fecha de la gestión."""
+    ha = login(cliente_http, org_a["email"])
+    cartera = crear_cartera(cliente_http, ha, monto=200_000, n=810)
+    sgg = _yo(cliente_http, login(cliente_http, agregar_usuario(org_a["org_id"], "operador")))
+    admin_id = str(org_a["usuario_id"])
+    lunes, viernes = date(2026, 11, 30), date(2026, 12, 4)
+
+    from app.models.gestion import Gestion
+    from app.tenancy import sesion_sistema
+    registradas = {
+        "domingo 23:59": datetime(2026, 11, 29, 23, 59, tzinfo=ZONA_CHILE),
+        "lunes 00:00": datetime(2026, 11, 30, 0, 0, tzinfo=ZONA_CHILE),
+        "viernes 23:30": datetime(2026, 12, 4, 23, 30, tzinfo=ZONA_CHILE),  # en UTC ya es sábado
+        "sábado 00:00": datetime(2026, 12, 5, 0, 0, tzinfo=ZONA_CHILE),
+    }
+    with sesion_sistema() as db:
+        for texto, cuando in registradas.items():
+            db.add(Gestion(organizacion_id=org_a["org_id"], cobranza_id=cartera["cobranza_id"],
+                           usuario_id=org_a["usuario_id"], descripcion=texto, created_at=cuando,
+                           fecha_gestion=datetime(2026, 10, 1, 12, tzinfo=ZONA_CHILE)))
+        db.commit()
+
+    periodo = {"destino_id": sgg["id"], "desde": lunes.isoformat(), "hasta": viernes.isoformat()}
+    ruta = f"/api/usuarios/{admin_id}"
+    alreves = {**periodo, "desde": viernes.isoformat(), "hasta": lunes.isoformat()}
+    assert cliente_http.get(f"{ruta}/transferencia", params=alreves, headers=ha).status_code == 422
+    assert cliente_http.post(f"{ruta}/transferir", json=alreves, headers=ha).status_code == 422
+
+    previa = cliente_http.get(f"{ruta}/transferencia", params=periodo, headers=ha).json()
+    r = cliente_http.post(f"{ruta}/transferir", headers=ha, json=periodo)
+    assert r.status_code == 200, r.text
+    assert r.json()["transferido"] == {k: v for k, v in previa.items() if k != "masivas_se_quedan"}
+
+    historial = cliente_http.get("/api/gestiones/", params={"cobranza_id": cartera["cobranza_id"]}, headers=ha).json()
+    de_sgg = {g["descripcion"] for g in historial if g["usuario_id"] == sgg["id"]} & set(registradas)
+    assert de_sgg == {"lunes 00:00", "viernes 23:30"}

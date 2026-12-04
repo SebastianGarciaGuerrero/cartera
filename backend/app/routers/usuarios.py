@@ -22,7 +22,7 @@ No hay DELETE: un usuario se desactiva (activo=False), se le cierran todas
 las sesiones y su historial (gestiones, pagos que registró) queda intacto.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 from typing import List, Optional
 
@@ -277,6 +277,14 @@ def reiniciar_2fa(usuario_id: UUID, request: Request, db: Session = Depends(get_
 
 class Transferencia(BaseModel):
     destino_id: UUID
+    # Solo lo registrado entre estos días (incluidos); sin fechas, todo.
+    desde: Optional[date] = None
+    hasta: Optional[date] = None
+
+
+def _validar_periodo(desde: Optional[date], hasta: Optional[date]) -> None:
+    if desde and hasta and desde > hasta:
+        raise HTTPException(status_code=422, detail="La fecha de inicio es posterior a la de término.")
 
 
 def _origen_y_destino(db: Session, usuario_id: UUID, destino_id: UUID) -> tuple[Usuario, Usuario]:
@@ -289,11 +297,13 @@ def _origen_y_destino(db: Session, usuario_id: UUID, destino_id: UUID) -> tuple[
 
 
 @router.get("/{usuario_id}/transferencia")
-def ver_transferencia(usuario_id: UUID, destino_id: UUID, request: Request, db: Session = Depends(get_db)):
+def ver_transferencia(usuario_id: UUID, destino_id: UUID, request: Request, desde: Optional[date] = None,
+                      hasta: Optional[date] = None, db: Session = Depends(get_db)):
     """Cuánto se pasaría de una cuenta a otra (antes de confirmar)."""
+    _validar_periodo(desde, hasta)
     origen, _ = _origen_y_destino(db, usuario_id, destino_id)
     with sesion_sistema() as sdb:
-        return transferencia.conteos(sdb, request.state.organizacion.id, origen.id)
+        return transferencia.conteos(sdb, request.state.organizacion.id, origen.id, desde, hasta)
 
 
 @router.post("/{usuario_id}/transferir")
@@ -302,12 +312,15 @@ def transferir_trabajo(usuario_id: UUID, datos: Transferencia, request: Request,
     """
     Pasa a otra cuenta las gestiones (salvo las masivas), acuerdos, pagos y
     recordatorios de esta (ej. lo que alguien hizo con la cuenta del admin
-    antes de tener la suya). No cambia fechas, textos ni montos.
+    antes de tener la suya), todo o lo registrado en un período. No cambia
+    fechas, textos ni montos.
     """
+    _validar_periodo(datos.desde, datos.hasta)
     origen, destino = _origen_y_destino(db, usuario_id, datos.destino_id)
     org_id = request.state.organizacion.id
     with sesion_sistema() as sdb:
         pasados = transferencia.transferir(sdb, org_id, origen.id, destino.id, admin.id,
-                                           request.client.host if request.client else None)
+                                           request.client.host if request.client else None,
+                                           datos.desde, datos.hasta)
         sdb.commit()
     return {"origen": origen.nombre, "destino": destino.nombre, "transferido": pasados}
