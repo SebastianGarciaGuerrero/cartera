@@ -1077,18 +1077,26 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
   const traspaso = /^\/usuarios\/([^/]+)\/(transferencia|transferir)$/.exec(url)
   if (traspaso) {
     const origen = traspaso[1]
-    const destino = metodo === 'GET' ? params.destino_id : (cuerpo(config) as { destino_id?: string }).destino_id
+    const pedido = (metodo === 'GET' ? params : cuerpo(config)) as { destino_id?: string; desde?: string; hasta?: string }
+    const destino = pedido.destino_id
+    // La demo no guarda cuándo se registró cada cosa: usa su propia fecha.
+    const enPeriodo = (cuando?: string | null) => {
+      const dia = !cuando ? '' : cuando.length > 10 ? new Date(cuando).toLocaleDateString('sv-SE') : cuando
+      return (!pedido.desde || dia >= pedido.desde) && (!pedido.hasta || dia <= pedido.hasta)
+    }
+    if (pedido.desde && pedido.hasta && pedido.desde > pedido.hasta) return error(422, 'La fecha de inicio es posterior a la de término.')
     if (!db.usuarios.some((x) => x.id === origen) || !db.usuarios.some((x) => x.id === destino)) return error(404, 'Usuario no encontrado')
     if (origen === destino) return error(422, 'Elige otra cuenta: es la misma.')
-    const gestionesDe = db.gestiones.filter((g) => g.usuario_id === origen && !(g as GestionDemo).es_masivo)
-    const acuerdosDe = db.acuerdos.filter((a) => a.usuario_id === origen)
-    const pagosDe = db.pagos.filter((x) => x.usuario_id === origen)
-    const recordatoriosDe = db.recordatorios.filter((r) => (r as { usuario_id?: string }).usuario_id === origen)
+    const gestionesDe = db.gestiones.filter((g) => g.usuario_id === origen && !(g as GestionDemo).es_masivo && enPeriodo(g.fecha_gestion))
+    const acuerdosDe = db.acuerdos.filter((a) => a.usuario_id === origen && enPeriodo(a.fecha_acuerdo))
+    const pagosDe = db.pagos.filter((x) => x.usuario_id === origen && enPeriodo(x.fecha_pago))
+    const recordatoriosDe = db.recordatorios.filter((r) => (r as { usuario_id?: string }).usuario_id === origen
+      && enPeriodo((r as { created_at?: string }).created_at))
     const conteo = { gestiones: gestionesDe.length, acuerdos: acuerdosDe.length, pagos: pagosDe.length,
       recordatorios: recordatoriosDe.length }
     if (metodo === 'GET') {
       return ok(config, { ...conteo, masivas_se_quedan: db.gestiones.filter((g) => g.usuario_id === origen
-        && (g as GestionDemo).es_masivo).length })
+        && (g as GestionDemo).es_masivo && enPeriodo(g.fecha_gestion)).length })
     }
     for (const x of [...gestionesDe, ...acuerdosDe, ...pagosDe]) x.usuario_id = destino!
     for (const r of recordatoriosDe) (r as { usuario_id?: string }).usuario_id = destino
