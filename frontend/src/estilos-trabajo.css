@@ -913,18 +913,22 @@ button.volver:hover { background: var(--borde); }
 .sugerencias button:hover { background: var(--fondo); }
 
 /* ---------- Formularios de acuerdo y de pago: casillas alineadas en grilla ---------- */
-.form-pago, .acuerdo-calculado, .acuerdo-manual { background: #f1f1f4; border: 1px solid var(--borde); border-radius: 12px; padding: 18px; }
-.acuerdo-calculado, .acuerdo-manual { display: flex; flex-direction: column; gap: 16px; }
-.form-pago { gap: 16px; }
-.acuerdo-calculado .fila, .acuerdo-manual .fila, .form-pago > .fila:has(> label) {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 14px; align-items: start;
-}
-.acuerdo-calculado .fila label, .acuerdo-manual .fila label, .form-pago > .fila label { min-width: 0; }
-.acuerdo-calculado .fila input, .acuerdo-manual .fila input, .form-pago .fila input, .form-pago .fila select { width: 100%; height: 42px; }
-.acuerdo-calculado .fila .atajos { align-self: end; min-height: 42px; align-items: center; }
+/* Ojo: no juntar selectores con :has() en una misma regla; al comprimir suben de prioridad y ganan a las demás. */
+.campos-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-content: start; align-items: start; }
+.campos-form.dos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.campos-form > label { min-width: 0; }
+.campos-form > label:not(.check) input, .campos-form > label select { width: 100%; height: 40px; }
+.campos-form > .ancho { grid-column: 1 / -1; }
+.campos-form > .atajos { align-self: end; min-height: 40px; align-items: center; gap: 4px; flex-wrap: nowrap; }
+.campos-form > .atajos .chip { padding: 5px 8px; font-size: 12px; white-space: nowrap; }
+.form-pago { background: #f1f1f4; border: 1px solid var(--borde); border-radius: 12px; padding: 18px; gap: 16px; }
+.form-pago > .fila { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.form-pago > .fila > label { min-width: 0; }
+.form-pago > .fila input, .form-pago > .fila select { width: 100%; height: 42px; }
+.form-pago > .fila:last-of-type { display: flex; }
 .form-pago .campo-destacado input { font-size: 18px; }
 .form-pago .desglose { background: var(--tarjeta); border: 1px solid var(--borde); margin: 0; }
-.plan-calculado { background: var(--tarjeta); border: 1px solid var(--borde); padding: 16px; gap: 14px; }
+.plan-calculado { background: var(--tarjeta); border: 1px solid var(--borde); padding: 12px 14px; gap: 10px; min-width: 0; }
 .plan-calculado .tabla td, .plan-calculado .tabla th { white-space: nowrap; padding-left: 10px; padding-right: 10px; }
 .fila-pie td { background: #f7f7f8; }
 .campo-redondeo { display: flex; flex-direction: column; gap: 5px; }
@@ -962,19 +966,99 @@ button.volver:hover { background: var(--borde); }
 .acuerdos-pasados summary { cursor: pointer; font-weight: 600; }
 .acuerdos-pasados ul { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .acuerdos-pasados li > div:first-child { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
-/* Los campos del acuerdo calculado siguen una sola grilla de tres columnas; el pago, de dos. */
-.acuerdo-calculado { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 14px; align-items: start; }
-.acuerdo-calculado > .fila { display: contents; }
-.acuerdo-calculado > :not(.fila) { grid-column: 1 / -1; }
-.form-pago > .fila:has(> label) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (max-width: 640px) {
-  .acuerdo-calculado { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; }
-  .form-pago, .acuerdo-manual { padding: 12px; }
-  .etapas-acuerdo ol { grid-template-columns: 1fr 1fr; }
-}
 @media (max-width: 900px) {
   .ficha-gestiones { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* El acuerdo se arma a lo ancho: campos a la izquierda, cómo queda a la derecha. Cabe sin bajar. */
+.ficha-gestiones:has(.form-acuerdo) { grid-template-columns: minmax(0, 1fr); }
+.form-acuerdo { gap: 12px; }
+.acuerdo-barra { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.acuerdo-barra .segmentos { align-self: flex-end; }
+.acuerdo-barra > label input, .acuerdo-barra > label select { height: 38px; padding-top: 6px; padding-bottom: 6px; }
+.acuerdo-barra > .btn { margin-left: auto; }
+.acuerdo-dos {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 18px; align-items: start;
+  background: #f1f1f4; border: 1px solid var(--borde); border-radius: 12px; padding: 16px;
+}
+.plan-cuotas { max-height: 236px; overflow: auto; scrollbar-gutter: stable; }
+.plan-cuotas .tabla td { padding-top: 6px; padding-bottom: 6px; }
+.plan-cuotas .tabla thead th { position: sticky; top: 0; z-index: 1; padding-top: 7px; padding-bottom: 7px; }
+.form-acuerdo textarea.texto-gestion { min-height: 42px; height: 42px; }
+
+/* ---------- Corregir un acuerdo ---------- */
+.modal.modal-corregir { width: 820px; max-height: 92vh; overflow: auto; }
+.form-corregir-acuerdo { display: flex; flex-direction: column; gap: 14px; }
+.corregir-dos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+.cuotas-corregir { max-height: 300px; overflow: auto; border: 1px solid var(--borde); border-radius: 8px; }
+.cuotas-corregir td { padding: 5px 8px; }
+.cuotas-corregir input { width: 100%; padding: 5px 8px; }
+.cuotas-corregir thead th { position: sticky; top: 0; z-index: 1; }
+.corregir-pie { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+/* ---------- Pestaña Acuerdos de la ficha ---------- */
+.acuerdo-encabezado { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px 20px; flex-wrap: wrap; }
+.acuerdo-encabezado h2 { margin: 0 0 4px; }
+.acuerdo-encabezado .acciones-fila { flex-wrap: wrap; }
+ul.acuerdos-pasados { list-style: none; margin: 0; padding: 0; border: none; font-size: 14px; }
+ul.acuerdos-pasados > li { padding: 10px 0; border-bottom: 1px solid var(--borde); }
+ul.acuerdos-pasados > li:last-child { border-bottom: none; }
+.acuerdo-pasado { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.acuerdo-pasado .btn { margin-left: auto; }
+.razon-termino { margin: 4px 0 0 18px; }
+.flecha-abrir { display: inline-block; width: 12px; color: var(--texto-suave); }
+
+/* ---------- Sección Acuerdos: filas que caben en la pantalla ---------- */
+.filtros-acuerdos { align-items: center; }
+.filtros-acuerdos .buscador { flex: 1 1 240px; max-width: 420px; }
+.lista-acuerdos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.lista-acuerdos > li { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 12px; padding: 12px 16px; }
+.lista-acuerdos > li.abierto { border-color: var(--borde-campo); }
+.acuerdo-fila {
+  display: grid; gap: 8px 18px; align-items: center;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.1fr) auto;
+}
+.acuerdo-fila > div:not(.acuerdo-botones) { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.acuerdo-razon { grid-column: 3 / -1; }
+.acuerdo-botones { display: flex; gap: 6px; }
+.acuerdo-botones .btn { white-space: nowrap; }
+.acuerdo-avance {
+  display: flex; flex-direction: column; gap: 6px; font: inherit; font-size: 13px; text-align: left; color: var(--texto);
+  background: none; border: 1px solid transparent; border-radius: 8px; padding: 6px 8px; cursor: pointer; min-width: 0;
+}
+.acuerdo-avance:hover, .acuerdo-avance[aria-expanded="true"] { background: var(--fondo); border-color: var(--borde); }
+.avance-tramos { display: flex; gap: 3px; }
+.avance-tramos i { flex: 1; height: 5px; border-radius: 3px; background: #d4d4d8; }
+.avance-tramos i.listo { background: var(--verde); }
+.lista-acuerdos .etapas-acuerdo { margin: 12px 0 4px; padding-top: 12px; border-top: 1px solid var(--borde); }
+@media (max-width: 1180px) {
+  .acuerdo-fila { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .acuerdo-avance { grid-column: 1 / 3; }
+  .acuerdo-botones { justify-content: flex-end; }
+}
+@media (max-width: 900px) {
+  .acuerdo-dos, .corregir-dos { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 640px) {
-  .acuerdo-calculado > .fila > .atajos { grid-column: 1 / -1; min-height: 0; }
+  .campos-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .acuerdo-dos { padding: 12px; }
+  .acuerdo-fila { grid-template-columns: minmax(0, 1fr); }
+  .acuerdo-avance, .acuerdo-razon { grid-column: auto; }
+  .acuerdo-botones { justify-content: flex-start; }
+  .acuerdo-barra > .btn { margin-left: 0; }
+}
+
+/* Acuerdo: comentario y botón en una sola línea; el formulario se detiene bajo la barra superior. */
+#registrar-gestion { scroll-margin-top: 84px; }
+@media (min-width: 901px) {
+  .form-acuerdo { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+  .form-acuerdo > * { grid-column: 1 / -1; min-width: 0; }
+  .form-acuerdo > .campo-gestion { grid-column: 1; }
+  .form-acuerdo > .pie-gestion { grid-column: 2; margin: 0; }
+}
+.nota-uf { margin-top: -2px; line-height: 1.1; font-weight: 400; }
+/* En el celular las pestañas se deslizan dentro de su línea, no toda la página. */
+@media (max-width: 900px) {
+  .pestanas { overflow-x: auto; overflow-y: hidden; }
+  .pestanas .pestana { flex: none; white-space: nowrap; }
 }

@@ -225,6 +225,10 @@ Acuerdos
 - [x] Vista previa con el pie y "copiar imagen" para el deudor (fecha, cantidad y monto
       de cuotas, sin desglose), marcada como borrador no oficial.
 
+- [x] Corregir un acuerdo mal digitado (distinto de renegociar); la gestión anterior ya no corre.
+- [x] Sección Acuerdos sin scroll lateral, con etapas, corregir y dar de baja con su razón.
+- [x] Pestañas Acuerdos y Pagos separadas en la ficha; formulario de acuerdo sin bajar.
+
 Agenda y navegación
 - [x] Marcar como hecho lo que se realizó en la agenda.
 - [x] Recordatorios con la cobranza del caso, que lleven a su ficha.

@@ -54,7 +54,7 @@ const SEGUNDOS_EDICION = 10
 //   - Pago: la próxima cuota viene elegida; el pago deja su gestión. "Pagó el
 //     total" deja listo el saldo capital + honorarios y solo se confirman los montos.
 //   - Acuerdo antiguo: con su fecha (pasada); queda con las cuotas impagas y
-//     se marcan las ya pagadas en "Acuerdo y pagos".
+//     se marcan las ya pagadas en "Acuerdos".
 // Todo lo demás es opcional: quien prefiera anotar a mano, usa los
 // recordatorios de la agenda.
 
@@ -124,7 +124,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
   /** Cuota elegida para el pago ('' = la próxima; 'libre' = abono sin cuota; 'total' = pagó todo). La ficha la elige al pulsar "Pagar" en una cuota. */
   cuota: string
   setCuota: (id: string) => void
-  /** Tras registrar un acuerdo antiguo: llevar a "Acuerdo y pagos" para marcar las cuotas ya pagadas. */
+  /** Tras registrar un acuerdo antiguo: llevar a "Acuerdos" para marcar las cuotas ya pagadas. */
   alAcuerdoAntiguo?: () => void
   /** Se está renegociando este acuerdo: queda sin efecto al registrar el nuevo. */
   renegocia?: AcuerdoDetalle | null
@@ -350,7 +350,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
     const extras = [canal ? `Vía: ${canal}.` : '', descripcion.trim()].filter(Boolean)
     const sinEfecto = renegocia ? `ACUERDO RENEGOCIADO: el del ${fechaLegible(renegocia.fecha_acuerdo)} queda sin efecto. Motivo: ${motivoRenegocia.trim()}.\n` : ''
     const notaAntiguo = antiguo
-      ? ` Acuerdo del ${fechaLegible(fechaAcuerdo)}, registrado el ${fechaLegible(fechaLocal())} (las cuotas ya pagadas se marcan en Acuerdo y pagos).`
+      ? ` Acuerdo del ${fechaLegible(fechaAcuerdo)}, registrado el ${fechaLegible(fechaLocal())} (las cuotas ya pagadas se marcan en Acuerdos).`
       : ''
     if (modoAcuerdo === 'calculado' && planCalculado) {
       const nombre = planCalculado.modalidad === 'judicial' ? 'AVENIMIENTO' : 'ACUERDO DE PAGO'
@@ -393,7 +393,11 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
       <div className="resultados resultados-fila" role="group" aria-label="Resultado">
         {RESULTADOS.map((r) => (
           <button key={r.valor} type="button" className={`resultado-opcion ${resultado === r.valor ? 'elegida' : ''}`}
-            aria-pressed={resultado === r.valor} title={r.ayuda} onClick={() => { setResultado(r.valor); setError('') }}>
+            aria-pressed={resultado === r.valor} title={r.ayuda} onClick={() => {
+              setResultado(r.valor); setError('')
+              // El acuerdo necesita más alto: se sube el formulario para verlo completo.
+              if (r.valor === 'acuerdo') window.setTimeout(() => document.getElementById('registrar-gestion')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
+            }}>
             {r.nombre}
           </button>
         ))}
@@ -475,12 +479,12 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
             alCancelar={() => { setCuota(''); setResultado('gestion') }} />
         </>
       ) : (
-        <form className="form-gestion" onSubmit={(e: FormEvent) => {
+        <form className={`form-gestion ${resultado === 'acuerdo' ? 'form-acuerdo' : ''}`} onSubmit={(e: FormEvent) => {
           e.preventDefault(); setError('')
           if (resultado === 'acuerdo') setConfirmando(true)
           else guardar.mutate()
         }}>
-          <div>
+          {resultado !== 'acuerdo' && <div>
             <span className="etiqueta-campo">{resultado === 'gestion' ? 'Tipo' : 'Canal (opcional)'}</span>
             <div className="chips">
               {tiposVisibles.map((t) => (
@@ -498,7 +502,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
                 <button type="button" className="chip chip-mas" onClick={() => setTodosLosTipos(false)}>Menos</button>
               )}
             </div>
-          </div>
+          </div>}
 
           {resultado === 'promesa' && (
             <div className="fila">
@@ -522,8 +526,8 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
 
           {resultado === 'acuerdo' && (vigente && !renegocia ? (
             <div className="alerta-error">
-              Esta cobranza ya tiene un acuerdo vigente. Para cambiarlo, usa "Renegociar" en la pestaña
-              "Acuerdo y pagos".
+              Esta cobranza ya tiene un acuerdo vigente. En la pestaña "Acuerdos" puedes corregirlo (si hay un
+              error) o renegociarlo (si cambian los términos).
             </div>
           ) : (<>
             {renegocia && (
@@ -535,38 +539,36 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
                 <button type="button" className="btn-texto" onClick={() => { alDejarRenegociacion?.(false); setResultado('gestion') }}>Cancelar</button>
                 <label>¿Por qué se renegocia? *
                   <input value={motivoRenegocia} maxLength={500} onChange={(e) => setMotivoRenegocia(e.target.value)}
-                    placeholder="Ej.: me equivoqué en la fecha de la primera cuota" />
+                    placeholder="Ej.: pidió menos cuotas y más largas" />
                 </label>
               </div>
             )}
-            <div className="fila fecha-acuerdo">
-              <label>
-                Fecha del acuerdo
-                <input type="date" value={fechaAcuerdo} max={fechaLocal()} required
-                  onChange={(e) => cambiarFechaAcuerdo(e.target.value)} />
+            <div className="acuerdo-barra">
+              {conCalculadora && (
+                <div className="segmentos" role="group" aria-label="Cómo armar el acuerdo">
+                  <button type="button" className={modoAcuerdo === 'calculado' ? 'activo' : ''} onClick={() => setModoAcuerdo('calculado')}>Calculado (3-6-9)</button>
+                  <button type="button" className={modoAcuerdo === 'manual' ? 'activo' : ''} onClick={() => setModoAcuerdo('manual')}>Montos a mano</button>
+                </div>
+              )}
+              <label>Fecha del acuerdo
+                <input type="date" value={fechaAcuerdo} max={fechaLocal()} required onChange={(e) => cambiarFechaAcuerdo(e.target.value)} />
               </label>
-              <p className="nota">
-                {antiguo
-                  ? 'Acuerdo antiguo: se registra con sus cuotas impagas y después, en "Acuerdo y pagos", marcas las que ya pagó.'
-                  : '¿Es un acuerdo que ya se había hecho? Pon su fecha y se registra como antiguo.'}
-              </p>
+              <label>Canal
+                <select value={tipoId ?? ''} onChange={(e) => setTipoId(e.target.value ? Number(e.target.value) : null)}>
+                  <option value="">Sin indicar</option>
+                  {opcionesTipo.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+                </select>
+              </label>
+              <button type="button" className="btn btn-chico btn-secundario" onClick={verBorrador}
+                disabled={modoAcuerdo === 'calculado' ? !planCalculado : !cuadra}>Borrador para el deudor</button>
             </div>
-            {conCalculadora && (
-              <div className="segmentos" role="group" aria-label="Cómo armar el acuerdo">
-                <button type="button" className={modoAcuerdo === 'calculado' ? 'activo' : ''} onClick={() => setModoAcuerdo('calculado')}>
-                  Calculado (3-6-9)
-                </button>
-                <button type="button" className={modoAcuerdo === 'manual' ? 'activo' : ''} onClick={() => setModoAcuerdo('manual')}>
-                  Montos a mano
-                </button>
-              </div>
-            )}
+            {antiguo && <p className="nota">Acuerdo antiguo: se registra con sus cuotas impagas y después, en "Acuerdos", marcas las que ya pagó.</p>}
             {modoAcuerdo === 'calculado' ? (
               <AcuerdoCalculado key={renegocia?.id ?? 'nuevo'} cobranza={cobranza} fechaAcuerdo={fechaAcuerdo} parteDe={renegocia}
                 alCambiar={(c, p) => { setCuerpoCalculado(c); setPlanCalculado(p ?? null) }} />
             ) : (
-            <div className="acuerdo-manual">
-              <div className="fila">
+            <div className="acuerdo-dos">
+              <div className="campos-form">
                 <label>Monto total *<input type="number" min="1" value={total} required
                   onChange={(e) => { setTotal(e.target.value); setCuotasEditadas(null) }} /></label>
                 <label>Pie<input type="number" min="0" value={pie}
@@ -581,8 +583,8 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
                   onChange={(e) => { setPrimera(e.target.value); setCuotasEditadas(null) }} /></label>
               </div>
               {cuotas.length > 0 && (
-                <>
-                  <div className="tabla-desplazable cuotas-editables">
+                <div className="plan-calculado">
+                  <div className="plan-cuotas cuotas-editables">
                     <table className="tabla">
                       <thead><tr><th>Cuota</th><th>Vence</th><th className="der">Monto</th></tr></thead>
                       <tbody>
@@ -609,21 +611,16 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
                       </button>
                     )}
                   </div>
-                  <p className="nota">Puedes cambiar la fecha o el monto de cualquier cuota.</p>
-                </>
+                </div>
               )}
             </div>
             )}
-            <button type="button" className="btn btn-chico btn-secundario ver-borrador" onClick={verBorrador}
-              disabled={modoAcuerdo === 'calculado' ? !planCalculado : !cuadra}>
-              Borrador para el deudor
-            </button>
           </>))}
 
           <label className="campo-gestion">
             <span className="etiqueta-campo">{resultado === 'gestion' ? '¿Qué pasó? *' : 'Comentario (opcional)'}</span>
             <textarea ref={texto} className="texto-gestion"
-              rows={4} value={descripcion} onChange={(e) => setDescripcion(e.target.value)} required={resultado === 'gestion'}
+              rows={resultado === 'acuerdo' ? 1 : 4} value={descripcion} onChange={(e) => setDescripcion(e.target.value)} required={resultado === 'gestion'}
               onKeyDown={(e) => {
                 // Ctrl+Enter (o Cmd+Enter) guarda sin usar el mouse.
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit() }
@@ -661,7 +658,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
               titulo={modoAcuerdo === 'calculado' && planCalculado?.modalidad === 'judicial' ? 'Registrar avenimiento' : 'Registrar acuerdo de pago'}
               gestion={textoAcuerdo()}
               detalle={<p className="suave">{antiguo
-                ? 'Acuerdo antiguo: todas sus cuotas quedan impagas. Después te llevo a "Acuerdo y pagos" para marcar las que ya pagó.'
+                ? 'Acuerdo antiguo: todas sus cuotas quedan impagas. Después te llevo a "Acuerdos" para marcar las que ya pagó.'
                 : 'El pie y cada cuota quedarán en tu agenda y en los avisos.'}</p>}
               confirmar="Sí, registrar acuerdo"
               pendiente={guardar.isPending}
@@ -670,12 +667,10 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
               alCancelar={() => { setConfirmando(false); setError('') }}
             />
           )}
-          <p className="nota">
-            {resultado === 'acuerdo'
-              ? 'Se guarda el acuerdo y una sola gestión con sus términos y tu comentario.'
-              : 'Puedes editar tus gestiones después (queda la versión anterior); nunca se borran.'}
+          {resultado !== 'acuerdo' && <p className="nota">
+            {'Puedes editar tus gestiones después (queda la versión anterior); nunca se borran.'}
             {resultado === 'gestion' && ' El próximo contacto aparece solo en tu agenda.'}
-          </p>
+          </p>}
         </form>
       )}
       {borrador && <BorradorAcuerdo datos={borrador} alCerrar={() => setBorrador(null)} />}

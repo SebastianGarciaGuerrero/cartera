@@ -20,20 +20,21 @@ import CicloVida, { DetalleCiclo, useCiclo } from '../componentes/CicloVida'
 import { usePagos } from '../componentes/HistorialPagos'
 import MenuDesplegable from '../componentes/MenuDesplegable'
 import Documentos from '../componentes/Documentos'
+import PagosCobranza from '../componentes/TablaPagos'
 import LineaTiempo from '../componentes/LineaTiempo'
 
 // La pantalla más usada del sistema: la ficha de una cobranza.
 //  - Arriba, siempre a la vista: quién debe, a quién, cuánto, en qué etapa
 //    está y cómo contactarlo (llamar, WhatsApp, correo, mensaje de pago).
 //  - Debajo, en pestañas: Gestiones (registrar la siguiente y el historial),
-//    Acuerdo y pagos, Datos del caso, Documentos y Judicial.
+//    Acuerdos, Pagos, Datos del caso, Documentos y Judicial.
 // Los pagos se registran por un solo camino: "Registrar pago" (arriba) o
 // "Pagar" en una cuota abren el mismo formulario, que deja su gestión.
 // La pestaña va en la dirección (?ver=pagos), así un aviso o la agenda
 // pueden abrir la ficha directo donde corresponde.
 
-export type PestanaCobranza = 'gestiones' | 'pagos' | 'datos' | 'documentos' | 'judicial'
-const PESTANAS: PestanaCobranza[] = ['gestiones', 'pagos', 'datos', 'documentos', 'judicial']
+export type PestanaCobranza = 'gestiones' | 'acuerdos' | 'pagos' | 'datos' | 'documentos' | 'judicial'
+const PESTANAS: PestanaCobranza[] = ['gestiones', 'acuerdos', 'pagos', 'datos', 'documentos', 'judicial']
 
 export default function CobranzaDetalle() {
   const { id } = useParams()
@@ -104,7 +105,8 @@ export default function CobranzaDetalle() {
 
   const pestanas: [PestanaCobranza, string, number | null][] = [
     ['gestiones', 'Gestiones', gestiones?.length ?? null],
-    ['pagos', 'Acuerdo y pagos', pagosVigentes || null],
+    ['acuerdos', 'Acuerdos', null],
+    ['pagos', 'Pagos', pagosVigentes || null],
     ['datos', 'Datos del caso', null],
     ['documentos', 'Documentos', null],
     ...(conJudicial ? [['judicial', 'Judicial', ciclo?.causas.length || null] as [PestanaCobranza, string, number | null]] : []),
@@ -186,8 +188,8 @@ export default function CobranzaDetalle() {
         <div className="ficha-gestiones">
           <section className="tarjeta">
             <RegistrarGestion cobranza={cob} resultado={resultado} setResultado={setResultado}
-              cuota={cuota} setCuota={setCuota} alAcuerdoAntiguo={() => irA('pagos')}
-              renegocia={renegocia} alDejarRenegociacion={(listo) => { setRenegocia(null); if (listo) irA('pagos') }} />
+              cuota={cuota} setCuota={setCuota} alAcuerdoAntiguo={() => irA('acuerdos')}
+              renegocia={renegocia} alDejarRenegociacion={(listo) => { setRenegocia(null); if (listo) irA('acuerdos') }} />
             <div className="separado">
               <NuevoRecordatorio cobranzaId={cob.id} fecha={fechaLocal()} />
             </div>
@@ -199,7 +201,9 @@ export default function CobranzaDetalle() {
         </div>
       )}
 
-      {pestana === 'pagos' && (
+      {pestana === 'pagos' && <PagosCobranza cobranzaId={cob.id} alPagar={() => abrirFormulario('pago')} />}
+
+      {pestana === 'acuerdos' && (
         <Finanzas cobranza={cob} alPedirAcuerdo={(a) => { setRenegocia(a ?? null); abrirFormulario('acuerdo') }}
           alPagar={(cuotaId) => abrirFormulario('pago', cuotaId)} />
       )}
@@ -299,7 +303,7 @@ export default function CobranzaDetalle() {
                 <Link className="btn btn-secundario" to={`/calculadora?cobranza=${cob.id}`}>Calculadora / acuerdo 3-6-9</Link>
               )}
             </div>
-            <p className="nota">El acuerdo o avenimiento en Word está en la pestaña "Acuerdo y pagos".</p>
+            <p className="nota">El acuerdo o avenimiento en Word está en la pestaña "Acuerdos".</p>
           </section>
           <Documentos cobranzaId={cob.id} />
         </>

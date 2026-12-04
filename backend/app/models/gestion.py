@@ -91,6 +91,7 @@ class Gestion(TenantMixin, Base):
 
     # El acuerdo que dejó esta gestión (si se renegoció, se ve sin efecto).
     acuerdo_id = Column(UUID(as_uuid=True), ForeignKey("acuerdos_pago.id"))
+    acuerdo_version = Column(Integer, nullable=False, server_default=text("0"))
 
     # Relaciones de navegación.
     pago = relationship("Pago")
@@ -122,6 +123,12 @@ class Gestion(TenantMixin, Base):
     @property
     def acuerdo_renegociado(self) -> bool:
         return self.acuerdo is not None and self.acuerdo.estado == "renegociado"
+
+    @property
+    def acuerdo_corregido(self) -> bool:
+        """El acuerdo se corrigió después: lo que dice esta gestión ya no corre."""
+        return self.acuerdo is not None and (self.acuerdo.estado == "corregido"
+                                             or self.acuerdo.version > (self.acuerdo_version or 0))
 
     @property
     def acuerdo_motivo(self):

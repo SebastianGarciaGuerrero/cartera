@@ -17,14 +17,13 @@ export const ETAPAS: { codigo: EtapaAcuerdo; nombre: (cliente: string) => string
   { codigo: 'en_marcha', nombre: () => 'En marcha' },
 ]
 
-/** En qué va: la primera etapa pendiente (para la lista de acuerdos). */
-export function etapaActual(etapas: Acuerdo['etapas'], cliente: string): string {
-  if (etapas?.en_marcha?.estado === 'lista') return 'En marcha'
-  const falta = ETAPAS.find((e) => !etapas?.[e.codigo])
-  return falta ? `Falta: ${falta.nombre(cliente).toLowerCase()}` : 'En marcha'
+/** La primera etapa que falta, o 'listo' si ya está en marcha. */
+export function etapaPendiente(etapas: Acuerdo['etapas']): EtapaAcuerdo | 'listo' {
+  if (etapas?.en_marcha?.estado === 'lista') return 'listo'
+  return ETAPAS.find((e) => !etapas?.[e.codigo])?.codigo ?? 'listo'
 }
 
-export default function EtapasAcuerdo({ acuerdo, alCambiar }: { acuerdo: Acuerdo; alCambiar: () => void }) {
+export default function EtapasAcuerdo({ acuerdo, alCambiar }: { acuerdo: Pick<Acuerdo, 'id' | 'estado' | 'etapas'>; alCambiar: () => void }) {
   const { etiqueta } = useAuth()
   const cliente = etiqueta('cliente', 'cliente').toLowerCase()
   const cambiar = useMutation({

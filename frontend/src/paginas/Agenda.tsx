@@ -145,7 +145,7 @@ export default function Agenda() {
           <div>
             {i.causa_id || i.cobranza_id
               ? <Link className="agenda-titulo" to={i.causa_id ? `/judicial/causas/${i.causa_id}`
-                : `/cobranzas/${i.cobranza_id}${i.tipo === 'cuota' || i.tipo === 'baja' ? '?ver=pagos' : ''}`}>{i.titulo}</Link>
+                : `/cobranzas/${i.cobranza_id}${i.tipo === 'cuota' || i.tipo === 'baja' ? '?ver=acuerdos' : ''}`}>{i.titulo}</Link>
               : <strong>{i.titulo}</strong>}
             {i.hora && <span className="suave"> · {i.hora.slice(0, 5)}</span>}
             {i.atrasado && <span className="etiqueta etiqueta-castigo">{fechaLegible(i.fecha)}</span>}
@@ -154,7 +154,7 @@ export default function Agenda() {
           <div className="agenda-acciones">
             {i.causa_id && <Link to={`/judicial/causas/${i.causa_id}`}>Ver causa</Link>}
             {i.cobranza_id && (
-              <Link to={`/cobranzas/${i.cobranza_id}${i.tipo === 'cuota' || i.tipo === 'baja' ? '?ver=pagos' : ''}`}>
+              <Link to={`/cobranzas/${i.cobranza_id}${i.tipo === 'cuota' || i.tipo === 'baja' ? '?ver=acuerdos' : ''}`}>
                 N° {i.numero_cobranza}{i.tipo === 'recordatorio' && i.deudor ? ` · ${i.deudor}` : ''}
               </Link>
             )}

@@ -1,18 +1,21 @@
 import { useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { Link, useSearchParams } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { useAuth } from '../auth'
 import type { Acuerdo } from '../api/tipos'
-import { etapaActual } from '../componentes/EtapasAcuerdo'
+import EtapasAcuerdo, { ETAPAS, etapaPendiente } from '../componentes/EtapasAcuerdo'
+import { BajaAcuerdo, CorregirAcuerdo } from '../componentes/AccionesAcuerdo'
 import { fechaLegible, Plata, rutConPuntos } from '../componentes/utiles'
 
-// Acuerdos de pago de toda la cartera, en cuatro grupos:
+// Acuerdos de pago de toda la cartera:
 //  - Activos: vigentes y al día.
-//  - En proceso: vigentes con alguna cuota vencida sin pagar (en riesgo de caerse).
-//  - Renegociados: reemplazados por otro (no cuentan como incumplidos), con su motivo.
-//  - Dados de baja: incumplidos.
+//  - Atrasados: vigentes con alguna cuota vencida sin pagar (en riesgo de caerse).
+//  - Renegociados: reemplazados por otro con otros términos, con su motivo.
+//  - Dados de baja: con la razón que se escribió.
 //  - Cumplidos: pagados completos.
+// Cada acuerdo es una fila que cabe en la pantalla; al abrirla se avanzan sus
+// etapas (enviado, aceptado, tarjeta, notaría…) sin salir de aquí.
 
 type Grupo = 'activos' | 'en_proceso' | 'renegociados' | 'baja' | 'cumplidos'
 
@@ -25,7 +28,7 @@ interface FilaAcuerdo {
   rut: string
   cliente: string | null
   ejecutivo: string | null
-  estado: string
+  estado: Acuerdo['estado']
   motivo_termino?: string | null
   etapas?: Acuerdo['etapas']
   fecha_acuerdo: string | null
@@ -43,19 +46,25 @@ interface FilaAcuerdo {
 
 const GRUPOS: [Grupo, string, string][] = [
   ['activos', 'Activos', 'Vigentes y al día'],
-  ['en_proceso', 'En proceso', 'Vigentes con cuotas atrasadas'],
+  ['en_proceso', 'Atrasados', 'Vigentes con cuotas atrasadas'],
   ['renegociados', 'Renegociados', 'Reemplazados por otro acuerdo'],
-  ['baja', 'Dados de baja', 'Incumplidos'],
+  ['baja', 'Dados de baja', 'Con la razón de la baja'],
   ['cumplidos', 'Cumplidos', 'Pagados completos'],
 ]
 
 export default function Acuerdos() {
-  const navegar = useNavigate()
+  const qc = useQueryClient()
   const { etiqueta } = useAuth()
   const [params, setParams] = useSearchParams()
   const grupo = (GRUPOS.some(([g]) => g === params.get('grupo')) ? params.get('grupo') : 'activos') as Grupo
+  const etapa = params.get('etapa') ?? ''
   const [soloMios, setSoloMios] = useState(false)
   const [busqueda, setBusqueda] = useState('')
+  const [abierto, setAbierto] = useState<string | null>(null)
+  const [baja, setBaja] = useState<FilaAcuerdo | null>(null)
+  const [corrigiendo, setCorrigiendo] = useState<string | null>(null)
+  const cliente = etiqueta('cliente', 'cliente').toLowerCase()
+  const vigentes = grupo === 'activos' || grupo === 'en_proceso'
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['acuerdos-seguimiento', grupo, soloMios, busqueda.trim()],
@@ -63,6 +72,11 @@ export default function Acuerdos() {
       '/acuerdos/seguimiento', { params: { grupo, solo_mios: soloMios, q: busqueda.trim() || undefined } })).data,
     placeholderData: (previo) => previo,
   })
+  const filas = (data?.filas ?? []).filter((f) => !vigentes || !etapa || etapaPendiente(f.etapas) === etapa)
+
+  function refrescar(cobranzaId: string) {
+    for (const queryKey of [['acuerdos-seguimiento'], ['acuerdo'], ['acuerdos', cobranzaId], ['gestiones']]) qc.invalidateQueries({ queryKey })
+  }
 
   return (
     <div className="pagina-ancha">
@@ -73,18 +87,22 @@ export default function Acuerdos() {
       <div className="pestanas">
         {GRUPOS.map(([g, nombre, ayuda]) => (
           <button key={g} className={grupo === g ? 'pestana activa' : 'pestana'} title={ayuda}
-            onClick={() => setParams({ grupo: g }, { replace: true })}>
+            onClick={() => { setAbierto(null); setParams({ grupo: g }, { replace: true }) }}>
             {nombre}
             {data && <span className="pestana-cuenta"> · {(data.conteos[g] ?? 0).toLocaleString('es-CL')}</span>}
           </button>
         ))}
       </div>
 
-      <div className="filtros">
-        <label>
-          Buscar
-          <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="N°, ID, RUT o nombre" />
-        </label>
+      <div className="filtros filtros-acuerdos">
+        <input className="buscador" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="N°, ID, RUT o nombre" aria-label="Buscar" />
+        {vigentes && (
+          <select value={etapa} aria-label="Qué le falta" onChange={(e) => setParams({ grupo, ...(e.target.value ? { etapa: e.target.value } : {}) }, { replace: true })}>
+            <option value="">Todas las etapas</option>
+            {ETAPAS.map((e) => <option key={e.codigo} value={e.codigo}>Falta: {e.nombre(cliente).toLowerCase()}</option>)}
+            <option value="listo">En marcha</option>
+          </select>
+        )}
         <label className="check">
           <input type="checkbox" checked={soloMios} onChange={(e) => setSoloMios(e.target.checked)} />
           Solo mi cartera
@@ -95,58 +113,71 @@ export default function Acuerdos() {
         <div className="alerta-error">No se pudieron cargar los acuerdos. Recarga la página.</div>
       ) : isLoading ? (
         <div className="pantalla-carga">Cargando acuerdos…</div>
+      ) : filas.length === 0 ? (
+        <div className="vacio-busqueda">No hay acuerdos en este grupo.</div>
       ) : (
-        <div className="tabla-desplazable">
-          <table className="tabla">
-            <thead>
-              <tr>
-                <th>N°</th>
-                <th>Deudor</th>
-                <th>{etiqueta('cliente', 'Cliente')}</th>
-                <th>Ejecutivo</th>
-                <th>Acuerdo</th>
-                <th className="der">Total</th>
-                <th className="der">Pagado</th>
-                <th>Cuotas</th>
-                {grupo === 'en_proceso' && <th className="der">Atrasado</th>}
-                {(grupo === 'activos' || grupo === 'en_proceso') && <th>Próxima cuota</th>}
-                {(grupo === 'activos' || grupo === 'en_proceso') && <th>En qué va</th>}
-                {grupo === 'renegociados' && <th>Motivo</th>}
-                {grupo === 'cumplidos' && <th>Última cuota</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {data?.filas.map((f) => (
-                <tr key={f.id} className="fila-enlace" onClick={() => navegar(`/cobranzas/${f.cobranza_id}?ver=pagos`)}>
-                  <td className="mono">{f.numero}{f.id_externo && <div className="suave">ID {f.id_externo}</div>}</td>
-                  <td>{f.deudor}<div className="suave mono">{rutConPuntos(f.rut)}</div></td>
-                  <td>{f.cliente ?? '—'}</td>
-                  <td>{f.ejecutivo ?? <span className="suave">sin asignar</span>}</td>
-                  <td>{fechaLegible(f.fecha_acuerdo)}</td>
-                  <td className="der"><Plata valor={f.monto_total} /></td>
-                  <td className="der texto-verde"><Plata valor={f.pagado} /></td>
-                  <td>{f.cuotas_pagadas} de {f.cuotas}</td>
-                  {grupo === 'en_proceso' && (
-                    <td className="der texto-rojo">
-                      <Plata valor={f.monto_atrasado} />
-                      <div className="suave">{f.atrasadas} cuota{f.atrasadas === 1 ? '' : 's'} · {f.dias_atraso} días</div>
-                    </td>
+        <ul className="lista-acuerdos">
+          {filas.map((f) => {
+            const falta = etapaPendiente(f.etapas)
+            const hechas = ETAPAS.filter((e) => f.etapas?.[e.codigo]).length
+            const avance = f.etapas?.en_marcha ? ETAPAS.length : hechas
+            return (
+              <li key={f.id} className={abierto === f.id ? 'abierto' : ''}>
+                <div className="acuerdo-fila">
+                  <div className="acuerdo-quien">
+                    <Link to={`/cobranzas/${f.cobranza_id}?ver=acuerdos`}>{f.deudor}</Link>
+                    <span className="suave">N° {f.numero}{f.id_externo && ` · ID ${f.id_externo}`} · <span className="mono">{rutConPuntos(f.rut)}</span></span>
+                    <span className="suave">{[f.cliente, f.ejecutivo ?? 'sin asignar'].filter(Boolean).join(' · ')}</span>
+                  </div>
+                  <div>
+                    <span><strong><Plata valor={f.monto_total} /></strong> en {f.cuotas} cuota{f.cuotas === 1 ? '' : 's'}</span>
+                    <span className="suave">Pagadas {f.cuotas_pagadas} de {f.cuotas} · <Plata valor={f.pagado} /></span>
+                    <span className="suave">Del {fechaLegible(f.fecha_acuerdo)}</span>
+                  </div>
+                  {vigentes ? (
+                    <div>
+                      {f.atrasadas > 0 ? (
+                        <>
+                          <span className="texto-rojo negrita">Debe <Plata valor={f.monto_atrasado} /></span>
+                          <span className="suave">{f.atrasadas} cuota{f.atrasadas === 1 ? '' : 's'} · {f.dias_atraso} días de atraso</span>
+                        </>
+                      ) : f.proxima_fecha && (
+                        <>
+                          <span>Próxima: <strong>{fechaLegible(f.proxima_fecha)}</strong></span>
+                          <span className="suave"><Plata valor={f.proxima_monto ?? 0} /></span>
+                        </>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="acuerdo-razon">
+                      {grupo === 'cumplidos' ? <span>Terminó el {fechaLegible(f.fecha_termino)}</span>
+                        : <><span className="suave">{grupo === 'baja' ? 'Razón de la baja' : 'Motivo'}</span><span>{f.motivo_termino ?? 'No se anotó'}</span></>}
+                    </div>
                   )}
-                  {(grupo === 'activos' || grupo === 'en_proceso') && (
-                    <td>{f.proxima_fecha ? <>{fechaLegible(f.proxima_fecha)} · <Plata valor={f.proxima_monto ?? 0} /></> : '—'}</td>
+                  {vigentes && (
+                    <button type="button" className="acuerdo-avance" aria-expanded={abierto === f.id} title="Ver y avanzar las etapas"
+                      onClick={() => setAbierto(abierto === f.id ? null : f.id)}>
+                      <span className="avance-tramos" aria-hidden="true">
+                        {ETAPAS.map((e, i) => <i key={e.codigo} className={i < avance ? 'listo' : ''} />)}
+                      </span>
+                      <span>{falta === 'listo' ? 'En marcha' : `Falta: ${ETAPAS.find((e) => e.codigo === falta)!.nombre(cliente).toLowerCase()}`}</span>
+                    </button>
                   )}
-                  {(grupo === 'activos' || grupo === 'en_proceso') && <td>{etapaActual(f.etapas, etiqueta('cliente', 'cliente').toLowerCase())}</td>}
-                  {grupo === 'renegociados' && <td>{f.motivo_termino ?? '—'}</td>}
-                  {grupo === 'cumplidos' && <td>{fechaLegible(f.fecha_termino)}</td>}
-                </tr>
-              ))}
-              {data?.filas.length === 0 && (
-                <tr><td colSpan={12} className="vacio">No hay acuerdos en este grupo.</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+                  {vigentes && (
+                    <div className="acuerdo-botones">
+                      <button className="btn btn-chico btn-secundario" onClick={() => setCorrigiendo(f.id)}>Corregir</button>
+                      <button className="btn btn-chico btn-peligro" onClick={() => setBaja(f)}>Dar de baja</button>
+                    </div>
+                  )}
+                </div>
+                {abierto === f.id && vigentes && <EtapasAcuerdo acuerdo={f} alCambiar={() => refrescar(f.cobranza_id)} />}
+              </li>
+            )
+          })}
+        </ul>
       )}
+      {baja && <BajaAcuerdo acuerdoId={baja.id} cobranzaId={baja.cobranza_id} deudor={baja.deudor} alCerrar={() => setBaja(null)} />}
+      {corrigiendo && <CorregirAcuerdo acuerdoId={corrigiendo} alCerrar={() => setCorrigiendo(null)} />}
     </div>
   )
 }

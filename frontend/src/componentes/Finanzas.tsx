@@ -7,21 +7,19 @@ import type {
   Cobranza, Acuerdo, AcuerdoDetalle, Cuota, EstadoCuota,
 } from '../api/tipos'
 import { BotonCerrar, NOMBRE_FORMA, Plata, cierreDeFondo, clp, fechaLegible, fechaLocal, nombreCuota } from './utiles'
-import ConfirmarGestion, { useConfirmacion } from './ConfirmarGestion'
-import { ListaPagos, usePagos } from './HistorialPagos'
-import { Link } from 'react-router-dom'
+import ConfirmarGestion from './ConfirmarGestion'
+import { BajaAcuerdo, CorregirAcuerdo, EstadoAcuerdoEtiqueta } from './AccionesAcuerdo'
 import { useAuth } from '../auth'
 import { useUF } from './UF'
 import EtapasAcuerdo from './EtapasAcuerdo'
 import type { Modalidad, ResultadoHonorarios } from '../api/tipos'
 
-// Pestaña "Acuerdo y pagos" de la ficha: el acuerdo con sus cuotas y los
-// pagos recibidos (con su desglose y la anulación). Los pagos se registran
-// con el formulario de "Registrar gestión" (deja la gestión del pago):
-// "Pagar" en una cuota lleva allá con esa cuota elegida. "Ya pagada" (cuotas
-// vencidas, típicamente de un acuerdo antiguo) abre ese mismo formulario aquí
-// mismo, con la fecha de vencimiento y el monto de la cuota: solo se confirma.
-// El backend aplica la cascada: saldo, estado de cuota, acuerdo y cobranza.
+// Pestaña "Acuerdos" de la ficha: el vigente con sus etapas y sus cuotas
+// (pagadas, atrasadas, por vencer) y los pasados, cada uno con sus cuotas y
+// por qué terminó. "Pagar" en una cuota lleva a "Registrar gestión" con esa
+// cuota elegida; "Ya pagada" (cuotas vencidas) abre ese mismo formulario aquí,
+// con la fecha de vencimiento. Los pagos están en su propia pestaña.
+// También vive aquí FormPago, el formulario de pago que usan todos.
 
 const FORMAS_PAGO = [
   'transferencia', 'cheque', 'efectivo', 'deposito',
@@ -43,220 +41,89 @@ export const CLASE_CUOTA: Record<EstadoCuota, string> = {
   pagada_parcial: 'etiqueta-acuerdo_pago',
 }
 
-/** '2026-10-06' → '06-10-2026' (como lo escribe el servidor en las gestiones). */
-const ddmmaaaa = (iso: string) => iso.slice(0, 10).split('-').reverse().join('-')
-
 export default function Finanzas({ cobranza, alPedirAcuerdo, alPagar }: {
   cobranza: Cobranza
-  /** Abre "Registrar gestión" en modo acuerdo (gestión + acuerdo en un paso). */
+  /** Abre "Registrar gestión" en modo acuerdo; con uno vigente, para renegociarlo. */
   alPedirAcuerdo?: (renegocia?: AcuerdoDetalle) => void
   /** Abre "Registrar gestión" en modo pago, con esa cuota elegida. */
   alPagar?: (cuotaId?: string) => void
 }) {
   const qc = useQueryClient()
   const cobranzaId = cobranza.id
-  const { pedir, modal } = useConfirmacion()
-  const motivoBaja = useRef<HTMLInputElement>(null)
+  const refrescarTodo = () => refrescarCaso(qc, cobranzaId)
   // Cuota que se está marcando como ya pagada (formulario en un cuadro, sin salir de aquí).
   const [marcando, setMarcando] = useState<Cuota | null>(null)
-  const hoy = fechaLocal()
+  const [corrigiendo, setCorrigiendo] = useState(false)
+  const [dandoBaja, setDandoBaja] = useState(false)
 
-  const { data: acuerdos } = useQuery({
+  const { data: acuerdos, isLoading } = useQuery({
     queryKey: ['acuerdos', cobranzaId],
-    queryFn: async () =>
-      (await api.get<Acuerdo[]>('/acuerdos/', { params: { cobranza_id: cobranzaId } })).data,
+    queryFn: async () => (await api.get<Acuerdo[]>('/acuerdos/', { params: { cobranza_id: cobranzaId } })).data,
   })
-
-  // El acuerdo relevante: el vigente si existe, si no el más reciente.
-  const acuerdo = acuerdos?.find((a) => a.estado === 'vigente') ?? acuerdos?.[0]
-
-  const { data: acuerdoDetalle } = useQuery({
-    queryKey: ['acuerdo', acuerdo?.id],
-    enabled: acuerdo !== undefined,
-    queryFn: async () =>
-      (await api.get<AcuerdoDetalle>(`/acuerdos/${acuerdo!.id}`)).data,
+  const vigente = acuerdos?.find((a) => a.estado === 'vigente')
+  const pasados = (acuerdos ?? []).filter((a) => a.id !== vigente?.id)
+  const { data: detalle } = useQuery({
+    queryKey: ['acuerdo', vigente?.id],
+    enabled: vigente !== undefined,
+    queryFn: async () => (await api.get<AcuerdoDetalle>(`/acuerdos/${vigente!.id}`)).data,
   })
-
-  const { data: pagos } = usePagos({ cobranza_id: cobranzaId })
-  const vigentes = (pagos ?? []).filter((p) => !p.anulado_at)
-
-  // Refresca todo lo que la cascada del backend puede haber cambiado.
-  const refrescarTodo = () => refrescarCaso(qc, cobranzaId)
-
-  function pedirBaja(a: AcuerdoDetalle) {
-    const hoy = fechaLocal()
-    const atrasadas = a.cuotas.filter((c) => c.estado !== 'pagada' && c.fecha_vencimiento < hoy)
-    const monto = atrasadas.reduce((s, c) => s + Number(c.monto) - Number(c.monto_pagado), 0)
-    const ids = new Set(a.cuotas.map((c) => c.id))
-    const ultimo = vigentes.filter((p) => p.cuota_id && ids.has(p.cuota_id)).map((p) => p.fecha_pago).sort().at(-1)
-    pedir({
-      titulo: 'Dar de baja el acuerdo',
-      gestion: `ACUERDO DADO DE BAJA por no pago: ${atrasadas.length} cuota(s) atrasada(s) por ${clp(monto)}; `
-        + `último pago de cuota: ${ultimo ? ddmmaaaa(ultimo) : 'ninguno'}.`,
-      detalle: (
-        <>
-          <p className="suave">El acuerdo pasa a incumplido y la cobranza vuelve a gestión.</p>
-          <label className="campo-ancho">
-            Motivo (opcional, se agrega a la gestión)
-            <input ref={motivoBaja} maxLength={500} placeholder="Ej.: no contesta desde agosto" />
-          </label>
-        </>
-      ),
-      confirmar: 'Sí, dar de baja',
-      accion: async () => {
-        await api.post(`/acuerdos/${a.id}/baja`, { motivo: motivoBaja.current?.value.trim() || null })
-        refrescarTodo()
-      },
-    })
-  }
-
-  const anteriores = (acuerdos ?? []).filter((a) => a.id !== acuerdo?.id)
 
   return (
     <div className="finanzas">
       <section className="tarjeta">
-        <h2>Acuerdo de pago</h2>
-        {acuerdoDetalle ? (
+        {vigente && detalle ? (
           <>
-            <div className="acuerdo-resumen">
+            <div className="acuerdo-encabezado">
               <div>
-                <span className="suave">Acuerdo del {fechaLegible(acuerdoDetalle.fecha_acuerdo)}</span>{' '}
-                <span className={`etiqueta ${acuerdoDetalle.estado === 'vigente'
-                  ? 'etiqueta-activa'
-                  : acuerdoDetalle.estado === 'cumplido'
-                    ? 'etiqueta-pagada'
-                    : acuerdoDetalle.estado === 'renegociado' ? 'etiqueta-archivada' : 'etiqueta-castigo'}`}>
-                  {acuerdoDetalle.estado}
-                </span>
+                <h2>Acuerdo vigente</h2>
+                <span><strong><Plata valor={detalle.monto_total_acordado} /></strong> en {detalle.numero_cuotas} cuota(s)
+                  {Number(detalle.pie) > 0 && <> · pie <Plata valor={detalle.pie} /></>}
+                  <span className="suave"> · del {fechaLegible(detalle.fecha_acuerdo)}{(detalle.version ?? 0) > 0 && ' · corregido'}</span></span>
               </div>
-              <div>
-                <Plata valor={acuerdoDetalle.monto_total_acordado} /> en{' '}
-                {acuerdoDetalle.numero_cuotas} cuota(s)
-                {Number(acuerdoDetalle.pie) > 0 && (
-                  <span className="suave"> · pie <Plata valor={acuerdoDetalle.pie} /></span>
-                )}
-              </div>
-              <div className="acuerdo-acciones">
-                <button className="btn btn-chico btn-secundario"
-                  onClick={() => descargarArchivo(`/documentos/acuerdo/${acuerdoDetalle.id}`)}>
-                  {cobranza.tipo === 'judicial' ? 'Avenimiento' : 'Acuerdo'}
+              <div className="acciones-fila">
+                <button className="btn btn-chico btn-primario" onClick={() => descargarArchivo(`/documentos/acuerdo/${detalle.id}`)}>
+                  Descargar {cobranza.tipo === 'judicial' ? 'avenimiento' : 'acuerdo'}
                 </button>
-                {acuerdoDetalle.estado === 'vigente' && alPedirAcuerdo && (
-                  <button className="btn btn-chico btn-secundario" onClick={() => alPedirAcuerdo(acuerdoDetalle)}>
-                    Renegociar
-                  </button>
+                <button className="btn btn-chico btn-secundario" onClick={() => setCorrigiendo(true)}
+                  title="Un dato mal escrito: sigue siendo el mismo acuerdo">Corregir</button>
+                {alPedirAcuerdo && (
+                  <button className="btn btn-chico btn-secundario" onClick={() => alPedirAcuerdo(detalle)}
+                    title="Cambiaron los términos con el deudor: un acuerdo nuevo reemplaza a este">Renegociar</button>
                 )}
-                {acuerdoDetalle.estado === 'vigente' && (
-                  <button className="btn btn-chico btn-peligro" onClick={() => pedirBaja(acuerdoDetalle)}>
-                    Dar de baja
-                  </button>
-                )}
+                <button className="btn btn-chico btn-peligro" onClick={() => setDandoBaja(true)}>Dar de baja</button>
               </div>
             </div>
-
-            {acuerdoDetalle.estado === 'vigente' && <EtapasAcuerdo acuerdo={acuerdoDetalle} alCambiar={refrescarTodo} />}
-            {acuerdoDetalle.motivo_termino && <p className="nota">Quedó sin efecto: {acuerdoDetalle.motivo_termino}</p>}
-
-            <div className="tabla-desplazable">
-              <table className="tabla tabla-cuotas">
-                <thead>
-                  <tr>
-                    <th>Cuota</th><th>Vence</th>
-                    <th className="der">Monto</th><th className="der">Pagado</th>
-                    <th>Estado</th><th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {acuerdoDetalle.cuotas.map((c) => (
-                    <tr key={c.id}>
-                      <td className="mono">{nombreCuota(c.numero_cuota, acuerdoDetalle.numero_cuotas)}</td>
-                      <td>{fechaLegible(c.fecha_vencimiento)}</td>
-                      <td className="der"><Plata valor={c.monto} /></td>
-                      <td className="der"><Plata valor={c.monto_pagado} /></td>
-                      <td>
-                        <span className={`etiqueta ${CLASE_CUOTA[c.estado]}`}>
-                          {NOMBRE_CUOTA[c.estado]}
-                        </span>
-                      </td>
-                      <td className="der acciones-cuota">
-                        {c.estado !== 'pagada' && acuerdoDetalle.estado === 'vigente' && c.fecha_vencimiento < hoy && (
-                          <button className="btn btn-chico btn-secundario" onClick={() => setMarcando(c)}
-                            title="Registra el pago de esta cuota con su fecha de vencimiento (puedes cambiarla)">
-                            Ya pagada
-                          </button>
-                        )}
-                        {c.estado !== 'pagada' && acuerdoDetalle.estado === 'vigente' && alPagar && (
-                          <button className="btn btn-chico btn-secundario" onClick={() => alPagar(c.id)}>
-                            Pagar
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {acuerdoDetalle.estado === 'vigente'
-              && acuerdoDetalle.cuotas.some((c) => c.estado !== 'pagada' && c.fecha_vencimiento < hoy) && (
-              <p className="nota">
-                ¿Acuerdo antiguo o pagos que no se registraron? Usa "Ya pagada" en cada cuota que el deudor
-                ya pagó: queda el pago con su fecha y descuenta el saldo, como cualquier pago.
-              </p>
-            )}
-            {acuerdoDetalle.estado === 'cumplido' && acuerdoDetalle.cuotas.some((c) => c.estado !== 'pagada') && (
-              <p className="nota">Cumplido por adelantado: el deudor pagó el total antes de terminar las cuotas.</p>
-            )}
-            {anteriores.length > 0 && (
-              <details className="acuerdos-pasados" open={anteriores.length < 3}>
-                <summary>Acuerdos pasados ({anteriores.length})</summary>
-                <ul>
-                  {anteriores.map((a) => (
-                    <li key={a.id}>
-                      <div>
-                        <strong>{fechaLegible(a.fecha_acuerdo)}</strong>
-                        <span className={`etiqueta ${a.estado === 'cumplido' ? 'etiqueta-pagada' : a.estado === 'renegociado' ? 'etiqueta-archivada' : 'etiqueta-castigo'}`}>{a.estado}</span>
-                        <span><Plata valor={a.monto_total_acordado} /> en {a.numero_cuotas} cuota(s) desde el {fechaLegible(a.fecha_primera_cuota)}</span>
-                      </div>
-                      {a.motivo_termino && <div className="suave">Motivo: {a.motivo_termino}</div>}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
+            <EtapasAcuerdo acuerdo={detalle} alCambiar={refrescarTodo} />
+            <TablaCuotas acuerdo={detalle} alMarcar={setMarcando} alPagar={alPagar} />
           </>
-        ) : (
+        ) : isLoading || vigente ? <p className="suave">Cargando…</p> : (
           <div className="sin-acuerdo">
-            <p className="suave">Esta cobranza no tiene un acuerdo de pago.</p>
-            {alPedirAcuerdo && (
-              <button className="btn btn-secundario" onClick={() => alPedirAcuerdo()}>+ Registrar acuerdo de pago</button>
+            <h2>Acuerdo vigente</h2>
+            <p className="suave">No hay un acuerdo vigente en esta cobranza.</p>
+            {alPedirAcuerdo && Number(cobranza.monto_actual) > 0 && (
+              <button className="btn btn-primario" onClick={() => alPedirAcuerdo()}>Registrar acuerdo</button>
             )}
-            <LinkCalculadora cobranzaId={cobranzaId} />
           </div>
         )}
       </section>
 
-      <section className="tarjeta">
-        <div className="tarjeta-cabecera">
-          <h2>Pagos recibidos ({vigentes.length})</h2>
-          {vigentes.length > 0 && (
-            <span className="suave">
-              Total: <strong><Plata valor={vigentes.reduce((s, p) => s + Number(p.monto), 0)} /></strong>
-            </span>
-          )}
-        </div>
-        <ListaPagos cobranzaId={cobranzaId} />
-        <p className="nota">
-          Abre un pago para ver su desglose. Un pago mal ingresado se anula (no se borra): queda tachado,
-          fuera de los totales, y su gestión sigue en el historial.
-        </p>
-      </section>
-      {modal}
-      {marcando && acuerdoDetalle && (
+      {pasados.length > 0 && (
+        <section className="tarjeta">
+          <h2>Acuerdos pasados ({pasados.length})</h2>
+          <ul className="acuerdos-pasados">
+            {pasados.map((a) => <AcuerdoPasado key={a.id} acuerdo={a} hayVigente={Boolean(vigente)} alCambiar={refrescarTodo} />)}
+          </ul>
+        </section>
+      )}
+
+      {corrigiendo && vigente && <CorregirAcuerdo acuerdoId={vigente.id} alCerrar={() => setCorrigiendo(false)} />}
+      {dandoBaja && vigente && <BajaAcuerdo acuerdoId={vigente.id} cobranzaId={cobranzaId} alCerrar={() => setDandoBaja(false)} />}
+      {marcando && detalle && (
         <div className="modal-fondo" {...cierreDeFondo(() => setMarcando(null))}>
           <div className="modal modal-ancho" role="dialog" aria-modal="true" aria-label="Marcar cuota como pagada"
             onClick={(e) => e.stopPropagation()}><BotonCerrar alCerrar={() => setMarcando(null)} />
             <p className="suave">
-              {nombreCuota(marcando.numero_cuota, acuerdoDetalle.numero_cuotas, 'Cuota ')} · vencía el{' '}
+              {nombreCuota(marcando.numero_cuota, detalle.numero_cuotas, 'Cuota ')} · vencía el{' '}
               {fechaLegible(marcando.fecha_vencimiento)}. Revisa la fecha y los montos y confirma.
             </p>
             <FormPago cobranzaId={cobranzaId} cuota={marcando} saldo={cobranza.monto_actual} modalidad={cobranza.tipo}
@@ -270,21 +137,81 @@ export default function Finanzas({ cobranza, alPedirAcuerdo, alPagar }: {
   )
 }
 
-// ------------------------------------------------------------
-// Formulario para registrar un pago (de una cuota o directo)
-// ------------------------------------------------------------
-
-function LinkCalculadora({ cobranzaId }: { cobranzaId: string }) {
-  const { tiene } = useAuth()
-  if (!tiene('calculadora_369')) return null
+/** Las cuotas de un acuerdo: pagadas, atrasadas y por vencer. Sin acciones, solo se miran (acuerdos pasados). */
+function TablaCuotas({ acuerdo, alMarcar, alPagar }: {
+  acuerdo: AcuerdoDetalle; alMarcar?: (c: Cuota) => void; alPagar?: (id: string) => void
+}) {
+  const hoy = fechaLocal()
+  const activo = acuerdo.estado === 'vigente'
   return (
-    <p className="nota">
-      <Link to={`/calculadora?cobranza=${cobranzaId}`}>Armar el acuerdo con la calculadora 3-6-9</Link>
-      {' '}(interés, pie, honorarios por tramos y texto del acuerdo).
-    </p>
+    <div className="tabla-desplazable">
+      <table className="tabla tabla-cuotas">
+        <thead><tr><th>Cuota</th><th>Vence</th><th className="der">Monto</th><th className="der">Pagado</th><th>Estado</th>{activo && <th></th>}</tr></thead>
+        <tbody>
+          {acuerdo.cuotas.map((c) => {
+            const atrasada = activo && c.estado !== 'pagada' && c.fecha_vencimiento < hoy
+            return (
+              <tr key={c.id}>
+                <td className="mono">{nombreCuota(c.numero_cuota, acuerdo.numero_cuotas)}</td>
+                <td>{fechaLegible(c.fecha_vencimiento)}</td>
+                <td className="der"><Plata valor={c.monto} /></td>
+                <td className="der"><Plata valor={c.monto_pagado} /></td>
+                <td><span className={`etiqueta ${atrasada ? 'etiqueta-castigo' : CLASE_CUOTA[c.estado]}`}>
+                  {atrasada ? (c.estado === 'pagada_parcial' ? 'Atrasada, pago parcial' : 'Atrasada') : NOMBRE_CUOTA[c.estado]}</span></td>
+                {activo && (
+                  <td className="der acciones-cuota">
+                    {atrasada && alMarcar && (
+                      <button className="btn btn-chico btn-secundario" onClick={() => alMarcar(c)}
+                        title="Registra el pago de esta cuota con su fecha de vencimiento (puedes cambiarla)">Ya pagada</button>
+                    )}
+                    {c.estado !== 'pagada' && alPagar && (
+                      <button className="btn btn-chico btn-secundario" onClick={() => alPagar(c.id)}>Pagar</button>
+                    )}
+                  </td>
+                )}
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
   )
 }
 
+/** Un acuerdo que ya no corre: por qué terminó y, al abrirlo, sus cuotas. */
+function AcuerdoPasado({ acuerdo: a, hayVigente, alCambiar }: { acuerdo: Acuerdo; hayVigente: boolean; alCambiar: () => void }) {
+  const [abierto, setAbierto] = useState(false)
+  const { data } = useQuery({
+    queryKey: ['acuerdo', a.id],
+    enabled: abierto,
+    queryFn: async () => (await api.get<AcuerdoDetalle>(`/acuerdos/${a.id}`)).data,
+  })
+  const error = useMutation({ mutationFn: () => api.post(`/acuerdos/${a.id}/fue-error`), onSuccess: alCambiar })
+  return (
+    <li>
+      <div className="acuerdo-pasado">
+        <button type="button" className="enlace-boton" aria-expanded={abierto} onClick={() => setAbierto(!abierto)}>
+          <span className="flecha-abrir" aria-hidden="true">{abierto ? '▾' : '▸'}</span> {fechaLegible(a.fecha_acuerdo)}
+        </button>
+        <EstadoAcuerdoEtiqueta estado={a.estado} />
+        <span><Plata valor={a.monto_total_acordado} /> en {a.numero_cuotas} cuota(s) desde el {fechaLegible(a.fecha_primera_cuota)}</span>
+        {a.estado === 'renegociado' && (
+          <button type="button" className="btn btn-chico btn-secundario" disabled={error.isPending} onClick={() => error.mutate()}
+            title={hayVigente ? 'Sale de los renegociados: lo reemplaza el vigente' : 'Vuelve a estar vigente para que lo corrijas'}>
+            {hayVigente ? 'Fue un error de tipeo' : 'Reactivar para corregir'}
+          </button>
+        )}
+      </div>
+      {a.motivo_termino && <p className="razon-termino"><span className="suave">{a.estado === 'incumplido' ? 'Razón de la baja:' : 'Motivo:'}</span> {a.motivo_termino}</p>}
+      {error.error && <div className="alerta-error">{mensajeDeError(error.error)}</div>}
+      {abierto && (data ? <TablaCuotas acuerdo={data} /> : <p className="suave">Cargando…</p>)}
+    </li>
+  )
+}
+
+// ------------------------------------------------------------
+// Formulario para registrar un pago (de una cuota o directo)
+// ------------------------------------------------------------
 
 // ------------------------------------------------------------
 // Formulario de pago (de una cuota o abono libre)

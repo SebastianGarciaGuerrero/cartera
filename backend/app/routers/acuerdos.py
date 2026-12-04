@@ -30,9 +30,10 @@ from app.indicadores import hoy_chile
 from app.operaciones import crear_acuerdo as crear_acuerdo_en
 from app.operaciones import validar_sin_acuerdo_vigente  # noqa: F401 (lo importan otros módulos)
 from app.models.usuario import Usuario
-from app.operaciones import dar_de_baja_acuerdo, marcar_etapa, describir_cambios, registrar_cambio
+from app.operaciones import corregir_acuerdo, dar_de_baja_acuerdo, fue_error_de_tipeo, marcar_etapa, describir_cambios, registrar_cambio
 from pydantic import BaseModel, Field
 from app.schemas.acuerdo import (
+    CorreccionAcuerdo,
     AcuerdoCreate,
     AcuerdoEstadoUpdate,
     AcuerdoResponse,
@@ -72,11 +73,13 @@ def listar_acuerdos(
 GRUPOS = ("activos", "en_proceso", "renegociados", "baja", "cumplidos")
 
 
-def _grupo(a: AcuerdoPago, hoy) -> str:
+def _grupo(a: AcuerdoPago, hoy) -> Optional[str]:
     if a.estado == "cumplido":
         return "cumplidos"
     if a.estado == "renegociado":
         return "renegociados"
+    if a.estado == "corregido":
+        return None  # error de tipeo: solo en el historial de la cobranza
     if a.estado == "incumplido":
         return "baja"
     return "en_proceso" if any(c.estado != "pagada" and c.fecha_vencimiento < hoy for c in a.cuotas) else "activos"
@@ -110,6 +113,8 @@ def seguimiento_acuerdos(
     filas = []
     for a in consulta.order_by(AcuerdoPago.fecha_acuerdo.desc()).all():
         g = _grupo(a, hoy)
+        if g is None:
+            continue
         conteos[g] += 1
         if g != grupo:
             continue
@@ -215,6 +220,31 @@ def actualizar_estado_acuerdo(
         registrar_cambio(db, [acuerdo.cobranza_id], usuario.id, "cambio_datos",
                          f"ACUERDO DE PAGO MODIFICADO: {detalle}.")
 
+    db.commit()
+    db.refresh(acuerdo)
+    return acuerdo
+
+
+@router.post("/{acuerdo_id}/corregir", response_model=AcuerdoDetalle)
+def corregir(acuerdo_id: UUID, datos: CorreccionAcuerdo, db: Session = Depends(get_db),
+             usuario: Usuario = Depends(get_current_user)):
+    """Corrige un acuerdo vigente mal digitado (fechas, pie, cuotas). No es renegociar: sigue siendo el mismo."""
+    acuerdo = db.get(AcuerdoPago, acuerdo_id)
+    if acuerdo is None:
+        raise HTTPException(status_code=404, detail="Acuerdo no encontrado")
+    corregir_acuerdo(db, acuerdo, usuario, datos)
+    db.commit()
+    db.refresh(acuerdo)
+    return acuerdo
+
+
+@router.post("/{acuerdo_id}/fue-error", response_model=AcuerdoResponse)
+def fue_error(acuerdo_id: UUID, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+    """Quedó como renegociado, pero era un error de tipeo: se reactiva, o queda 'corregido' si ya hay otro vigente."""
+    acuerdo = db.get(AcuerdoPago, acuerdo_id)
+    if acuerdo is None:
+        raise HTTPException(status_code=404, detail="Acuerdo no encontrado")
+    fue_error_de_tipeo(db, acuerdo, usuario)
     db.commit()
     db.refresh(acuerdo)
     return acuerdo

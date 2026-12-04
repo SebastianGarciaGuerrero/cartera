@@ -164,3 +164,94 @@ def test_etapas_del_acuerdo(cliente_http, org_a):
     r = cliente_http.post(url, headers=h, json={"etapa": "enviado", "estado": "pendiente"})
     assert set(r.json()["etapas"]) == {"notaria"}
     assert sum("ETAPA DEL ACUERDO" in g["descripcion"] for g in _gestiones(cliente_http, h, i)) == 3
+
+
+# ------------------------------------------------------------ corregir un acuerdo
+
+def test_corregir_un_acuerdo_mal_digitado(cliente_http, org_a):
+    h = login(cliente_http, org_a["email"])
+    i = crear_cartera(cliente_http, h, monto=600_000, n=907)["cobranza_id"]
+    hoy = hoy_chile()
+    f = lambda d: (hoy + timedelta(days=d)).isoformat()  # noqa: E731
+    a = cliente_http.post("/api/calculadora/acuerdo/crear", headers=h, json={
+        "cobranza_id": i, "capital": 600000, "numero_cuotas": 3, "uf": 39000, "abono_inicial": 100000,
+        "fecha_pie": f(0), "fecha_primera_cuota": f(60)}).json()
+    cliente_http.post(f"/api/acuerdos/{a['id']}/etapa", headers=h, json={"etapa": "enviado"})
+    cuotas = [c for c in a["cuotas"] if c["numero_cuota"] > 0]
+    pie = next(c for c in a["cuotas"] if c["numero_cuota"] == 0)
+    cliente_http.post("/api/pagos/", headers=h, json={"cobranza_id": i, "cuota_id": pie["id"], "monto": 40000, "capital": 40000})
+    url = f"/api/acuerdos/{a['id']}/corregir"
+    nuevas = [{"fecha_vencimiento": f(32 + 30 * n), "monto": c["monto"]} for n, c in enumerate(cuotas)]
+
+    # El pie ya tiene un abono: no se quita ni queda en menos de lo pagado, y nada cambia.
+    assert cliente_http.post(url, headers=h, json={"cuotas": nuevas}).status_code == 400
+    assert cliente_http.post(url, headers=h, json={"pie": 30000, "fecha_pie": f(7), "cuotas": nuevas}).status_code == 400
+    assert cliente_http.get(f"/api/acuerdos/{a['id']}", headers=h).json()["version"] == 0
+
+    r = cliente_http.post(url, headers=h, json={"pie": 100000, "fecha_pie": f(7), "cuotas": nuevas})
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert b["id"] == a["id"] and b["estado"] == "vigente" and b["version"] == 1
+    assert b["fecha_primera_cuota"] == f(32) and b["cuotas"][0]["fecha_vencimiento"] == f(7)
+    assert b["etapas"]["enviado"]["estado"] == "lista"
+    # Solo cambiaron fechas: cada cuota conserva su id, su desglose y lo pagado.
+    assert [c["id"] for c in b["cuotas"]] == [c["id"] for c in a["cuotas"]]
+    assert [c["capital"] for c in b["cuotas"]] == [c["capital"] for c in a["cuotas"]]
+    assert Decimal(b["cuotas"][0]["monto_pagado"]) == 40000 and Decimal(b["capital"]) == Decimal(a["capital"])
+
+    # La gestión original ya no corre; la de la corrección, sí.
+    marcas = {g["descripcion"][:17]: g["acuerdo_corregido"] for g in _gestiones(cliente_http, h, i) if g["acuerdo_corregido"]
+              or "ACUERDO" in g["descripcion"][:17]}
+    assert marcas["ACUERDO CORREGIDO"] is False
+    assert [g["acuerdo_corregido"] for g in _gestiones(cliente_http, h, i)
+            if g["descripcion"].startswith("ACUERDO DE PAGO")] == [True]
+    conteos = cliente_http.get("/api/acuerdos/seguimiento", headers=h).json()["conteos"]
+    assert conteos["activos"] == 1 and conteos["renegociados"] == 0
+
+    # Menos cuotas y otro monto; como ya se había enviado, vuelve a "por enviar".
+    r = cliente_http.post(url, headers=h, json={
+        "motivo": "eran dos cuotas", "pie": 100000, "fecha_pie": f(7), "reenviar": True,
+        "cuotas": [{"fecha_vencimiento": f(32), "monto": 250000}, {"fecha_vencimiento": f(62), "monto": 260000}]})
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert b["numero_cuotas"] == 2 and Decimal(b["monto_total_acordado"]) == 610000 and b["etapas"] == {}
+    with psycopg2.connect(URL_TEST) as cx, cx.cursor() as cur:
+        cur.execute("SELECT version, motivo, jsonb_array_length(datos->'cuotas') FROM acuerdos_versiones "
+                    "WHERE acuerdo_id = %s ORDER BY version", (a["id"],))
+        assert cur.fetchall() == [(0, "Error de tipeo", 4), (1, "eran dos cuotas", 4)]
+        with pytest.raises(psycopg2.Error):
+            cur.execute("DELETE FROM cuotas WHERE id = %s", (pie["id"],))  # tiene pagos
+    assert cliente_http.get(f"/api/documentos/acuerdo/{a['id']}", headers=h).status_code == 200
+
+
+def test_renegociado_por_error_de_tipeo(cliente_http, org_a):
+    h = login(cliente_http, org_a["email"])
+    i = crear_cartera(cliente_http, h, monto=100_000, n=908)["cobranza_id"]
+    _acuerdo(cliente_http, h, i)
+    a = cliente_http.get("/api/acuerdos/", params={"cobranza_id": i}, headers=h).json()[0]
+    assert cliente_http.post(f"/api/acuerdos/{a['id']}/fue-error", headers=h).status_code == 400
+    # Con el nuevo ya registrado: el viejo queda corregido, fuera de los renegociados.
+    _acuerdo(cliente_http, h, i, renegocia_id=a["id"], motivo_renegociacion="fecha mala")
+    r = cliente_http.post(f"/api/acuerdos/{a['id']}/fue-error", headers=h)
+    assert r.status_code == 200 and r.json()["estado"] == "corregido"
+    conteos = cliente_http.get("/api/acuerdos/seguimiento", headers=h).json()["conteos"]
+    assert conteos["activos"] == 1 and conteos["renegociados"] == 0
+    # Sin otro vigente: se reactiva.
+    nuevo = next(x for x in cliente_http.get("/api/acuerdos/", params={"cobranza_id": i}, headers=h).json()
+                 if x["estado"] == "vigente")
+    cliente_http.put(f"/api/acuerdos/{nuevo['id']}", headers=h, json={"estado": "renegociado"})
+    r = cliente_http.post(f"/api/acuerdos/{nuevo['id']}/fue-error", headers=h)
+    assert r.json()["estado"] == "vigente" and _cob(cliente_http, h, i)["estado"] == "acuerdo_pago"
+
+
+def test_baja_guarda_la_razon_en_el_acuerdo(cliente_http, org_a):
+    h = login(cliente_http, org_a["email"])
+    i = crear_cartera(cliente_http, h, monto=100_000, n=909)["cobranza_id"]
+    _acuerdo(cliente_http, h, i)
+    a = cliente_http.get("/api/acuerdos/", params={"cobranza_id": i}, headers=h).json()[0]
+    r = cliente_http.post(f"/api/acuerdos/{a['id']}/baja", headers=h, json={"motivo": "No enroló la tarjeta"})
+    assert r.status_code == 200 and r.json()["motivo_termino"] == "No enroló la tarjeta"
+    fila = cliente_http.get("/api/acuerdos/seguimiento", headers=h, params={"grupo": "baja"}).json()["filas"][0]
+    assert fila["motivo_termino"] == "No enroló la tarjeta"
+    assert any(g["descripcion"].startswith("ACUERDO DADO DE BAJA;") and "Razón: No enroló la tarjeta" in g["descripcion"]
+               for g in _gestiones(cliente_http, h, i))

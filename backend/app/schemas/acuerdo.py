@@ -16,7 +16,7 @@ from typing import Optional, List, Literal
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 
 
-EstadoAcuerdo = Literal["vigente", "cumplido", "incumplido", "renegociado"]
+EstadoAcuerdo = Literal["vigente", "cumplido", "incumplido", "renegociado", "corregido"]
 TipoPago = Literal["extrajudicial", "abonos"]
 FirmaCliente = Literal["sin_firmar", "pendiente", "firmado_confirmado"]
 EstadoCuota = Literal["pendiente", "pagada", "vencida", "pagada_parcial"]
@@ -114,6 +114,26 @@ class AcuerdoCreate(AcuerdoBase):
     _cuotas = model_validator(mode="after")(validar_cuotas_manuales)
 
 
+class CorreccionAcuerdo(BaseModel):
+    """Corregir un acuerdo mal digitado: cómo debe quedar. El total es el pie más las cuotas."""
+    motivo: str = Field("Error de tipeo", min_length=3, max_length=500)
+    fecha_acuerdo: Optional[date] = None
+    pie: Decimal = Field(Decimal("0"), ge=0, max_digits=15, decimal_places=2)
+    fecha_pie: Optional[date] = None
+    cuotas: List[CuotaManual] = Field(..., min_length=1, max_length=120)
+    # Ya se había enviado con el error: vuelve a "por enviar".
+    reenviar: bool = False
+
+    @model_validator(mode="after")
+    def _revisar(self):
+        fechas = [c.fecha_vencimiento for c in self.cuotas]
+        if fechas != sorted(fechas):
+            raise ValueError("Las cuotas deben ir en orden de fecha de vencimiento.")
+        if self.pie > 0 and self.fecha_pie is None:
+            raise ValueError("Indica la fecha del pie.")
+        return self
+
+
 class AcuerdoEstadoUpdate(BaseModel):
     """
     Único cambio permitido sobre un acuerdo existente: su estado y la firma
@@ -135,6 +155,7 @@ class AcuerdoResponse(AcuerdoBase):
     motivo_termino: Optional[str] = None
     reemplazado_por: Optional[UUID] = None
     etapas: dict = Field(default_factory=dict)
+    version: int = 0
 
     model_config = ConfigDict(from_attributes=True)
 

@@ -148,7 +148,7 @@ def items_agenda(db: Session, organizacion_id: UUID, desde: date, hasta: date,
             atrasado=r["fecha_vencimiento"] < hoy,
             cobranza_id=r["cobranza_id"], numero_cobranza=r["numero"], deudor=r["deudor"],
             monto=saldo, responsable_id=r["ejecutivo_id"] or r["usuario_id"], cuota_id=r["id"],
-            clave=f"cuota:{r['id']}",
+            clave=f"cuota:{r['id']}:{r['fecha_vencimiento']}",
             seccion="cuotas_vencidas" if r["fecha_vencimiento"] < hoy else "cuotas",
         ))
 
