@@ -59,6 +59,10 @@ class GestionResponse(GestionBase):
     ediciones: int = 0
     editada_at: Optional[datetime] = None
     editada_por_nombre: Optional[str] = None
+    # La gestión de un abono: su pago y, si se anuló, cuándo y por qué.
+    pago_id: Optional[UUID] = None
+    pago_anulado_at: Optional[datetime] = None
+    pago_motivo_anulacion: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

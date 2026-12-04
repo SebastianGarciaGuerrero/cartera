@@ -223,6 +223,10 @@ export interface Gestion {
   ediciones?: number
   editada_at?: string | null
   editada_por_nombre?: string | null
+  /** La gestión de un abono: su pago y, si se anuló, cuándo y por qué. */
+  pago_id?: string | null
+  pago_anulado_at?: string | null
+  pago_motivo_anulacion?: string | null
 }
 
 /** Una versión de una gestión: la original (0), cada edición y la actual. */
@@ -305,6 +309,9 @@ export interface Pago {
   anulado_at?: string | null
   anulado_por_nombre?: string | null
   motivo_anulacion?: string | null
+  ediciones?: number
+  editado_at?: string | null
+  editado_por_nombre?: string | null
 }
 
 export interface ReporteUsuario {
@@ -376,6 +383,9 @@ export interface ItemAgenda {
   cuota_id: string | null
   causa_id?: string | null
   acuerdo_id?: string | null
+  /** Para marcarlo como hecho (los recordatorios usan su propio estado). */
+  clave?: string | null
+  hecho?: boolean
   seccion?: SeccionAgenda
 }
 

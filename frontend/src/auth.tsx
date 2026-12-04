@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { api, fijarToken, refrescarSesion, registrarSesionPerdida } from './api/client'
+import { api, avisarCambioDeCuenta, fijarToken, fijarUsuario, refrescarSesion, registrarSesionPerdida } from './api/client'
 import type { RespuestaToken } from './api/client'
 import type { UsuarioActual } from './api/tipos'
 
@@ -37,16 +37,18 @@ export function ProveedorAuth({ children }: { children: ReactNode }) {
 
   const aplicar = useCallback((r: RespuestaToken) => {
     fijarToken(r.access_token)
+    fijarUsuario(r.usuario, true)
     setUsuario(r.usuario)
   }, [])
 
   useEffect(() => {
     registrarSesionPerdida(() => {
       fijarToken(null)
+      fijarUsuario(null)
       setUsuario(null)
     })
     refrescarSesion()
-      .then((r) => { if (r) setUsuario(r.usuario) })
+      .then((r) => { if (r) { fijarUsuario(r.usuario); setUsuario(r.usuario); avisarCambioDeCuenta() } })
       .finally(() => setCargando(false))
   }, [])
 
@@ -67,6 +69,7 @@ export function ProveedorAuth({ children }: { children: ReactNode }) {
       await api.post('/auth/logout')
     } finally {
       fijarToken(null)
+      fijarUsuario(null)
       setUsuario(null)
     }
   }

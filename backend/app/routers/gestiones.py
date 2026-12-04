@@ -22,7 +22,7 @@ from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
@@ -140,7 +140,7 @@ def listar_gestiones(
     deudor (las de todas sus cobranzas, para su ficha).
     Ordena de la más reciente a la más antigua.
     """
-    query = db.query(Gestion)
+    query = db.query(Gestion).options(joinedload(Gestion.pago))
     if cobranza_id is not None:
         query = query.filter(Gestion.cobranza_id == cobranza_id)
     if deudor_id is not None:

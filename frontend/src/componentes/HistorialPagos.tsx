@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, mensajeDeError } from '../api/client'
-import { refrescarCaso } from '../api/refrescar'
-import { useAuth } from '../auth'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../api/client'
+import { DetallePago } from './DetallePago'
 import type { Pago } from '../api/tipos'
-import { cierreDeFondo, fechaHoraLegible, fechaLegible, fechaLocal, NOMBRE_FORMA, nombreCuota, Plata } from './utiles'
+import { BotonCerrar, cierreDeFondo, fechaLegible, NOMBRE_FORMA, nombreCuota, Plata } from './utiles'
 
 // Cuánto debía al llegar, cuánto ha pagado y cuánto debe hoy, con el
 // historial de pagos a un clic: solo los pagos, con su fecha, y al abrir uno
@@ -91,7 +89,7 @@ export default function HistorialPagos({ deudorId, cobranzaId, alCerrar }: {
 
   return (
     <div className="modal-fondo" {...cierreDeFondo(alCerrar)}>
-      <div className="modal modal-ancho" role="dialog" aria-label="Historial de pagos" onClick={(e) => e.stopPropagation()}>
+      <div className="modal modal-ancho" role="dialog" aria-label="Historial de pagos" onClick={(e) => e.stopPropagation()}><BotonCerrar alCerrar={alCerrar} />
         <div className="tarjeta-cabecera">
           <h3>Historial de pagos</h3>
           <span>Total pagado: <strong><Plata valor={total} /></strong></span>
@@ -134,29 +132,7 @@ export function ListaPagos({ deudorId, cobranzaId, filtro, alNavegar }: {
               </span>
               <strong className="historial-monto"><Plata valor={p.monto} /></strong>
             </button>
-            {abiertoEste && (
-              <dl className="datos historial-desglose">
-                <dt>Capital</dt><dd><Plata valor={p.capital} /></dd>
-                {Number(p.honorarios) > 0 && <><dt>Honorarios</dt><dd><Plata valor={p.honorarios} /></dd></>}
-                {Number(p.intereses) > 0 && <><dt>Interés</dt><dd><Plata valor={p.intereses} /></dd></>}
-                {Number(p.gastos_judiciales) > 0 && <><dt>Gastos</dt><dd><Plata valor={p.gastos_judiciales} /></dd></>}
-                {Number(p.comision ?? 0) > 0 && <><dt>Comisión Flow</dt><dd><Plata valor={p.comision!} /></dd></>}
-                {p.numero_comprobante && <><dt>Comprobante</dt><dd className="mono">{p.numero_comprobante}</dd></>}
-                {p.usuario_nombre && <><dt>Registró</dt><dd>{p.usuario_nombre}{p.created_at && ` · ${fechaHoraLegible(p.created_at)}`}</dd></>}
-                {p.observaciones && <><dt>Comentario</dt><dd>{p.observaciones}</dd></>}
-                {varias && <><dt>Cobranza</dt><dd><Link to={`/cobranzas/${p.cobranza_id}`} onClick={alNavegar}>Ver cobranza N° {p.numero_cobranza}</Link></dd></>}
-                {p.anulado_at && (
-                  <><dt>Anulado</dt><dd>{fechaHoraLegible(p.anulado_at)}{p.anulado_por_nombre && ` por ${p.anulado_por_nombre}`}
-                    {p.motivo_anulacion && <div className="suave">Motivo: {p.motivo_anulacion}</div>}</dd></>
-                )}
-              </dl>
-            )}
-            {abiertoEste && !p.anulado_at && (
-              <div className="acciones-fila">
-                <CambiarFecha pago={p} />
-                <AnularPago pago={p} />
-              </div>
-            )}
+            {abiertoEste && <DetallePago pago={p} conCobranza={varias} alNavegar={alNavegar} />}
           </li>
         )
       })}
@@ -164,88 +140,3 @@ export function ListaPagos({ deudorId, cobranzaId, filtro, alNavegar }: {
     </ul>
   )
 }
-
-/** Corrige la fecha de un pago (ej. ingresado en diciembre, pagado en noviembre): cuenta en el mes de su fecha. */
-function CambiarFecha({ pago }: { pago: Pago }) {
-  const { puede, usuario } = useAuth()
-  const qc = useQueryClient()
-  const [abierto, setAbierto] = useState(false)
-  const [fecha, setFecha] = useState(pago.fecha_pago.slice(0, 10))
-  const [motivo, setMotivo] = useState('')
-  const cambiar = useMutation({
-    mutationFn: () => api.post(`/pagos/${pago.id}/fecha`, { fecha_pago: fecha, motivo: motivo.trim() || null }),
-    onSuccess: () => {
-      setAbierto(false)
-      refrescarCaso(qc, pago.cobranza_id)
-      qc.invalidateQueries({ queryKey: ['pagos-deudor'] })
-    },
-  })
-  if (pago.usuario_id !== usuario?.id && !puede('pagos_anular')) return null
-  if (!abierto) {
-    return <button className="btn btn-chico btn-secundario" onClick={() => setAbierto(true)}>Cambiar fecha</button>
-  }
-  return (
-    <form className="form-anular" onSubmit={(e: FormEvent) => { e.preventDefault(); cambiar.mutate() }}>
-      <p className="nota">El pago cuenta en el mes de su fecha (informes y metas). El monto no cambia y queda una gestión con el cambio.</p>
-      <label>
-        Fecha del pago *
-        <input type="date" value={fecha} max={fechaLocal()} onChange={(e) => setFecha(e.target.value)} required autoFocus />
-      </label>
-      <label>
-        Motivo
-        <input value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={500} placeholder="Opcional. Ej.: pagó en noviembre, se ingresó tarde" />
-      </label>
-      {cambiar.error && <div className="alerta-error">{mensajeDeError(cambiar.error)}</div>}
-      <div className="acciones-fila">
-        <button className="btn btn-chico btn-primario" disabled={cambiar.isPending || !fecha}>
-          {cambiar.isPending ? 'Guardando…' : 'Guardar fecha'}
-        </button>
-        <button type="button" className="btn btn-chico btn-secundario" onClick={() => setAbierto(false)}>Cancelar</button>
-      </div>
-    </form>
-  )
-}
-
-function AnularPago({ pago }: { pago: Pago }) {
-  const { puede } = useAuth()
-  const qc = useQueryClient()
-  const [abierto, setAbierto] = useState(false)
-  const [motivo, setMotivo] = useState('')
-  const [listo, setListo] = useState(false)
-  const anular = useMutation({
-    mutationFn: () => api.post(`/pagos/${pago.id}/anular`, { motivo: motivo.trim() }),
-    onSuccess: () => {
-      setListo(true)
-      refrescarCaso(qc, pago.cobranza_id)
-      qc.invalidateQueries({ queryKey: ['pagos-deudor'] })
-    },
-  })
-  if (!puede('pagos_anular')) return null
-  if (listo) {
-    return <div className="alerta-exito">Pago anulado. Si estaba mal ingresado, registra ahora el pago correcto.</div>
-  }
-  if (!abierto) {
-    return <button className="btn btn-chico btn-peligro anular-pago" onClick={() => setAbierto(true)}>Anular este pago</button>
-  }
-  return (
-    <form className="form-anular" onSubmit={(e: FormEvent) => { e.preventDefault(); anular.mutate() }}>
-      <p className="nota">
-        El pago no se borra: queda tachado y fuera de los totales, el saldo vuelve atrás y su gestión
-        original se mantiene. Se agrega una gestión con el motivo.
-      </p>
-      <label>
-        Motivo *
-        <input value={motivo} onChange={(e) => setMotivo(e.target.value)} required minLength={3} maxLength={500} autoFocus
-          placeholder="Ej.: monto mal digitado, era $45.000" />
-      </label>
-      {anular.error && <div className="alerta-error">{mensajeDeError(anular.error)}</div>}
-      <div className="acciones-fila">
-        <button className="btn btn-chico btn-peligro" disabled={anular.isPending || motivo.trim().length < 3}>
-          {anular.isPending ? 'Anulando…' : 'Anular pago'}
-        </button>
-        <button type="button" className="btn btn-chico btn-secundario" onClick={() => setAbierto(false)}>Cancelar</button>
-      </div>
-    </form>
-  )
-}
-

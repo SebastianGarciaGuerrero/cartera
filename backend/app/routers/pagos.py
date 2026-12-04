@@ -6,7 +6,9 @@ Endpoints:
   GET  /api/pagos/{id}     → obtener uno
   POST /api/pagos          → registrar un pago (con lógica de cascada)
 
-*** Los pagos son INMUTABLES: no hay PUT ni DELETE. ***
+  PUT  /api/pagos/{id}     → corregir un pago vigente (queda la versión anterior)
+
+*** Un pago no se borra: se corrige dejando la versión anterior, o se anula. ***
 
 CASCADA al registrar un pago (todo en UNA transacción):
   1. Se descuenta SOLO el capital de cobranzas.monto_actual (sin bajar de 0).
@@ -29,10 +31,10 @@ from app.database import get_db
 from app.security import get_current_user, usuario_autorizado
 from app.models.pago import Pago
 from app.models.cobranza import Cobranza
-from app.operaciones import anular_pago, cambiar_fecha_pago, registrar_pago as registrar_pago_en
+from app.operaciones import anular_pago, cambiar_fecha_pago, corregir_pago, registrar_pago as registrar_pago_en
 from app.permisos import requiere_permiso, tiene_permiso
 from app.models.usuario import Usuario
-from app.schemas.pago import AnulacionPago, CambioFechaPago, PagoCreate, PagoResponse
+from app.schemas.pago import AnulacionPago, CambioFechaPago, CorreccionPago, PagoCreate, PagoResponse
 
 
 # dependencies=[...] exige token válido en TODOS los endpoints del router
@@ -122,6 +124,27 @@ def registrar_pago(
         )
 
     return nuevo_pago
+
+
+@router.put("/{pago_id}", response_model=PagoResponse)
+def corregir(pago_id: UUID, datos: CorreccionPago, request: Request, db: Session = Depends(get_db),
+             usuario: Usuario = Depends(get_current_user)):
+    """
+    Corrige monto, desglose, fecha, forma, comprobante o comentario de un pago
+    vigente: quien lo registró, o quien puede anular pagos. Recalcula el saldo,
+    la cuota, el acuerdo y el estado de la cobranza; la versión anterior queda
+    guardada en la base y el cambio, como gestión.
+    """
+    pago = db.get(Pago, pago_id)
+    if pago is None:
+        raise HTTPException(status_code=404, detail="Pago no encontrado")
+    if pago.usuario_id != usuario.id and not tiene_permiso(request, usuario, "pagos_anular"):
+        raise HTTPException(status_code=403, detail="Solo quien registró el pago (o un supervisor) puede corregirlo.")
+    cambios = datos.model_dump(exclude_unset=True, exclude={"motivo"})
+    corregir_pago(db, pago, usuario, cambios, datos.motivo)
+    db.commit()
+    db.refresh(pago)
+    return pago
 
 
 @router.post("/{pago_id}/fecha", response_model=PagoResponse)

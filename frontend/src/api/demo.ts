@@ -792,20 +792,35 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
           seccion: cu.fecha_vencimiento < hoyIso ? 'cuotas_vencidas' : 'cuotas' })
       }
     }
-    for (const r of db.recordatorios.filter((x) => x.estado === 'pendiente' && enRango(x.fecha))) {
+    for (const r of db.recordatorios.filter((x) => ['pendiente', 'hecho'].includes(x.estado) && enRango(x.fecha))) {
       const c = db.cobranzas.find((x) => x.id === r.cobranza_id)
       items.push({ tipo: 'recordatorio', fecha: r.fecha, hora: r.hora, titulo: r.titulo, detalle: r.nota,
         seccion: SECCION_CANAL[(r as { tipo?: string }).tipo ?? 'tarea'] ?? 'tareas',
         atrasado: r.fecha < hoyIso, cobranza_id: r.cobranza_id, numero_cobranza: c?.numero ?? null,
-        deudor: null, monto: null, responsable_id: r.usuario_id, recordatorio_id: r.id, cuota_id: null })
+        deudor: db.deudores.find((x) => x.id === c?.deudor_id)?.nombre ?? null, monto: null, responsable_id: r.usuario_id,
+        recordatorio_id: r.id, cuota_id: null, hecho: r.estado === 'hecho' })
     }
     items.push(...plazosDemo(db as unknown as BaseDemo, desde, hasta, hoyIso).map((i) => ({ ...i, seccion: 'plazos' })))
+    const hechas = new Set((db as unknown as { hechos?: string[] }).hechos ?? [])
+    for (const i of items) {
+      if (!i.recordatorio_id) i.clave = `${i.tipo}:${i.cuota_id ?? i.acuerdo_id ?? i.causa_id ?? i.cobranza_id}:${i.fecha}`
+      i.hecho = i.hecho === true || hechas.has(String(i.clave))
+      if (i.hecho) i.atrasado = false
+    }
+    if (reciente) items.splice(0, items.length, ...items.filter((i) => !i.hecho))
     items.sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)))
     if (url === '/agenda/avisos') {
       return ok(config, { atrasados: items.filter((i) => String(i.fecha) < hoyIso), hoy: items.filter((i) => i.fecha === hoyIso),
         manana: items.filter((i) => i.fecha === manana) })
     }
     return ok(config, items)
+  }
+  if (metodo === 'POST' && url === '/agenda/hecho') {
+    const { clave, hecho } = cuerpo(config) as { clave: string; hecho: boolean }
+    const base = db as unknown as { hechos?: string[] }
+    base.hechos = [...(base.hechos ?? []).filter((x) => x !== clave), ...(hecho ? [clave] : [])]
+    guardarDB(db)
+    return ok(config, null, 204)
   }
   if (metodo === 'GET' && url === '/recordatorios') {
     return ok(config, db.recordatorios.filter((r) =>
@@ -1312,6 +1327,10 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
           ediciones: resto.ediciones ?? 0,
           usuario_nombre: db.usuarios.find((u) => u.id === g.usuario_id)?.nombre ?? null,
           editada_por_nombre: db.usuarios.find((u) => u.id === resto.editada_por)?.nombre ?? null,
+          ...(() => {
+            const p = db.pagos.find((x) => x.id === (g as { pago_id?: string }).pago_id) as { anulado_at?: string; motivo_anulacion?: string } | undefined
+            return { pago_anulado_at: p?.anulado_at ?? null, pago_motivo_anulacion: p?.motivo_anulacion ?? null }
+          })(),
         }
       })
     return ok(config, lista)
@@ -1534,8 +1553,9 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       ? `Pago de ${numeroCuota === 0 ? 'pie' : `cuota ${numeroCuota}`} por un total de ${clp(monto)}`
       : `Se realizó un abono por un total de ${clp(monto)}`
     const detalle = desglose.length ? ` Desglose: ${desglose.join(' · ')}.` : ''
-    gestionAutomatica(db, cob.id, u.id, 'abono',
+    const gestionAbono = gestionAutomatica(db, cob.id, u.id, 'abono',
       conNota(`${encabezado}.${detalle} Saldo capital restante: ${clp(Number(cob.monto_actual))}.`, datos.observaciones))
+    Object.assign(gestionAbono, { pago_id: nuevo.id })
     if (cob.estado === 'pagada') {
       gestionAutomatica(db, cob.id, u.id, 'pagado', 'CUENTA SALDADA. La cobranza queda en estado pagada.'
         + (liquidado ? ' El acuerdo de pago queda cumplido (pagó el total por adelantado).' : ''))
@@ -1916,6 +1936,40 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       })
     }
     return ok(config, { conteos, filas })
+  }
+
+  // ---- ver y corregir un pago ----
+  const unPago = /^\/pagos\/([^/]+)$/.exec(url)
+  if (unPago && (metodo === 'GET' || metodo === 'PUT')) {
+    const pago = db.pagos.find((x) => x.id === unPago[1]) as (DB['pagos'][number] & { anulado_at?: string; ediciones?: number; editado_por?: string; anulado_por?: string }) | undefined
+    if (!pago) return error(404, 'Pago no encontrado')
+    const cob = db.cobranzas.find((c) => c.id === pago.cobranza_id)!
+    const acuerdo = db.acuerdos.find((a) => a.cuotas.some((q) => q.id === pago.cuota_id))
+    const cuota = acuerdo?.cuotas.find((q) => q.id === pago.cuota_id)
+    if (metodo === 'PUT') {
+      if (pago.anulado_at) return error(400, 'El pago está anulado: no se puede corregir.')
+      const { motivo, ...cambios } = cuerpo(config) as Record<string, string>
+      const monto = Number(cambios.monto ?? pago.monto)
+      const capital = Number(cambios.capital ?? pago.capital)
+      const saldo = Number(cob.monto_actual) + Number(pago.capital) - capital
+      if (saldo < 0) return error(400, `El capital supera la deuda por ${clp(-saldo)}.`)
+      cob.monto_actual = String(saldo)
+      if (acuerdo && cuota) {
+        cuota.monto_pagado = String(Math.max(0, Number(cuota.monto_pagado) - Number(pago.monto) + monto))
+        cuota.estado = Number(cuota.monto_pagado) >= Number(cuota.monto) ? 'pagada' : Number(cuota.monto_pagado) > 0 ? 'pagada_parcial' : 'pendiente'
+        if (acuerdo.estado === 'cumplido' && cuota.estado !== 'pagada') acuerdo.estado = 'vigente'
+      }
+      if (saldo === 0) cob.estado = 'pagada'
+      else if (cob.estado === 'pagada') cob.estado = db.acuerdos.some((a) => a.cobranza_id === cob.id && a.estado === 'vigente') ? 'acuerdo_pago' : 'activa'
+      const u = usuarioDelToken(config, db)
+      Object.assign(pago, cambios, { ediciones: (pago.ediciones ?? 0) + 1, editado_at: ahora(), editado_por: u.id })
+      gestionAutomatica(db, cob.id, u.id, 'cambio_datos', `PAGO CORREGIDO: total ${clp(monto)}. Motivo: ${motivo}. Saldo capital: ${clp(saldo)}.`)
+      guardarDB(db)
+    }
+    const nombre = (id?: string) => db.usuarios.find((x) => x.id === id)?.nombre ?? null
+    return ok(config, { ...pago, numero_cobranza: cob.numero, numero_cuota: cuota?.numero_cuota ?? null,
+      deudor_nombre: db.deudores.find((d) => d.id === cob.deudor_id)?.nombre ?? null, usuario_nombre: nombre(pago.usuario_id),
+      editado_por_nombre: nombre(pago.editado_por), anulado_por_nombre: nombre(pago.anulado_por) })
   }
 
   // ---- corregir la fecha de un pago ----

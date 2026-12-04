@@ -32,6 +32,15 @@ body {
 
 #root { min-height: 100vh; }
 
+/* Enlaces sobrios: el color de la plataforma, subrayado fino; nunca azul ni morado del navegador. */
+:where(a, a:visited) {
+  color: var(--texto); font-weight: 600;
+  text-decoration: underline; text-decoration-color: #c4c4cb; text-decoration-thickness: 1px; text-underline-offset: 3px;
+  transition: text-decoration-color 0.15s;
+}
+:where(a:hover) { text-decoration-color: currentColor; }
+:where(a:focus-visible) { outline: 2px solid var(--acento); outline-offset: 2px; border-radius: 3px; }
+
 /* ---------- Estructura ---------- */
 
 .app { display: flex; min-height: 100vh; }

@@ -279,11 +279,13 @@ def registrar_pago(db: Session, cobranza: Cobranza, datos: PagoCreate, usuario: 
         else f"Se realizó un abono por un total de {clp(monto)}"
     )
     detalle = f" Desglose: {' · '.join(desglose)}." if desglose else ""
+    db.flush()  # el pago primero: su gestión nace vinculada (después no se puede tocar)
     gestion = gestion_automatica(
         db, cobranza.id, usuario.id, "abono",
         con_nota(f"{encabezado}.{detalle} Saldo capital restante: {clp(cobranza.monto_actual)}.",
                  datos.observaciones),
     )
+    gestion.pago_id = pago.id
     if cobranza.estado == "pagada":
         texto = "CUENTA SALDADA. La cobranza queda en estado pagada."
         if acuerdo_liquidado is not None:
@@ -372,6 +374,95 @@ def cambiar_fecha_pago(db: Session, pago: Pago, usuario: Usuario, fecha: date,
              f"{anterior.strftime('%d-%m-%Y')} al {fecha.strftime('%d-%m-%Y')}."
              + (f" Motivo: {motivo}." if motivo else ""))
     return gestion_automatica(db, pago.cobranza_id, usuario.id, "nota", texto)
+
+
+# ------------------------------------------------------------ corregir un pago
+
+NOMBRES_PAGO = {
+    "fecha_pago": "Fecha", "monto": "Monto", "capital": "Capital", "honorarios": "Honorarios",
+    "intereses": "Interés", "gastos_judiciales": "Gastos judiciales", "comision": "Comisión",
+    "forma_pago": "Forma de pago", "numero_comprobante": "Comprobante", "observaciones": "Comentario",
+}
+MONTOS_PAGO = ("capital", "honorarios", "intereses", "gastos_judiciales", "comision")
+
+
+def corregir_pago(db: Session, pago: Pago, usuario: Usuario, cambios: dict, motivo: str) -> Optional[Gestion]:
+    """
+    Corrige un pago vigente y deja todo como si se hubiera ingresado bien: el
+    saldo, la cuota, el acuerdo y el estado de la cobranza se recalculan. La
+    base guarda la versión anterior (pagos_versiones).
+    """
+    if pago.anulado_at is not None:
+        raise HTTPException(status_code=400, detail="El pago está anulado: no se puede corregir.")
+    motivo = (motivo or "").strip()
+    if len(motivo) < 3:
+        raise HTTPException(status_code=422, detail="Indica el motivo de la corrección.")
+    for campo in ("fecha_pago", "monto", *MONTOS_PAGO):
+        if campo in cambios and cambios[campo] is None:
+            raise HTTPException(status_code=422, detail=f"{NOMBRES_PAGO[campo]} no puede quedar vacío.")
+    cambios = {k: v for k, v in cambios.items() if getattr(pago, k) != v}
+    if not cambios:
+        return None
+    if cambios.get("fecha_pago") and cambios["fecha_pago"] > hoy_chile():
+        raise HTTPException(status_code=422, detail="La fecha del pago no puede ser futura.")
+
+    antes = {k: getattr(pago, k) for k in cambios}
+    monto_antes, capital_antes = Decimal(pago.monto), Decimal(pago.capital or 0)
+    nuevo = {k: Decimal(cambios.get(k, getattr(pago, k)) or 0) for k in ("monto", *MONTOS_PAGO)}
+    suma = sum((nuevo[k] for k in MONTOS_PAGO), Decimal(0))
+    if any(k in cambios for k in nuevo) and suma != nuevo["monto"]:
+        raise HTTPException(status_code=422,
+                            detail=f"El desglose suma {clp(suma)} y el monto del pago es {clp(nuevo['monto'])}.")
+    cobranza = pago.cobranza
+    saldo = Decimal(cobranza.monto_actual) + capital_antes - nuevo["capital"]
+    if saldo < 0:
+        raise HTTPException(status_code=400, detail=f"El capital supera la deuda por {clp(-saldo)}.")
+
+    for campo, valor in cambios.items():
+        setattr(pago, campo, valor)
+    pago.editado_por = usuario.id
+    pago.ediciones = (pago.ediciones or 0) + 1
+
+    if nuevo["capital"] != capital_antes or nuevo["monto"] != monto_antes:
+        _recalcular_tras_correccion(cobranza, pago, saldo, nuevo["monto"] - monto_antes)
+
+    texto = (f"PAGO CORREGIDO: {describir_cambios(antes, cambios, NOMBRES_PAGO)}. Motivo: {motivo}. "
+             f"Saldo capital: {clp(cobranza.monto_actual)}.")
+    return gestion_automatica(db, pago.cobranza_id, usuario.id, "cambio_datos", texto)
+
+
+def _recalcular_tras_correccion(cobranza: Cobranza, pago: Pago, saldo: Decimal, diferencia: Decimal) -> None:
+    """Saldo, cuota, acuerdo y estado de la cobranza con el pago ya corregido."""
+    cobranza.monto_actual = saldo
+    cuota = pago.cuota
+    completo = False
+    if cuota is not None:
+        cuota.monto_pagado = max(Decimal(0), Decimal(cuota.monto_pagado) + diferencia)
+        cuota.estado = ("pagada" if cuota.monto_pagado >= Decimal(cuota.monto)
+                        else "pagada_parcial" if cuota.monto_pagado > 0 else "pendiente")
+        completo = all(c.estado == "pagada" for c in cuota.acuerdo.cuotas)
+        if completo and cuota.acuerdo.estado == "vigente":
+            cuota.acuerdo.estado = "cumplido"
+    if saldo == 0 or completo:
+        if cuota is None:
+            for a in cobranza.acuerdos:
+                if a.estado == "vigente":
+                    a.estado = "cumplido"
+        if cobranza.estado in ABIERTAS:
+            cobranza.estado = "pagada"
+            cobranza.motivo_cierre = cobranza.motivo_cierre or "pagada"
+            cobranza.fecha_cierre = cobranza.fecha_cierre or pago.fecha_pago
+    elif cobranza.estado == "pagada":
+        # Ya no alcanza a saldarla: vuelve a gestión, con el acuerdo que este pago había cerrado.
+        if not any(a.estado == "vigente" for a in cobranza.acuerdos):
+            for a in cobranza.acuerdos:
+                if a.estado == "cumplido" and any(c.estado != "pagada" for c in a.cuotas):
+                    a.estado = "vigente"
+                    break
+        vigente = any(a.estado == "vigente" for a in cobranza.acuerdos)
+        cobranza.estado = "acuerdo_pago" if vigente else ("judicial" if cobranza.etapa == "judicial" else "activa")
+        cobranza.motivo_cierre = None
+        cobranza.fecha_cierre = None
 
 
 # ------------------------------------------------------------ acuerdo sin pagos: baja

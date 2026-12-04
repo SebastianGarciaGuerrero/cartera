@@ -6,7 +6,7 @@ import { refrescarCaso } from '../api/refrescar'
 import type {
   Cobranza, Acuerdo, AcuerdoDetalle, Cuota, EstadoCuota,
 } from '../api/tipos'
-import { NOMBRE_FORMA, Plata, cierreDeFondo, clp, fechaLegible, fechaLocal, nombreCuota } from './utiles'
+import { BotonCerrar, NOMBRE_FORMA, Plata, cierreDeFondo, clp, fechaLegible, fechaLocal, nombreCuota } from './utiles'
 import ConfirmarGestion, { useConfirmacion } from './ConfirmarGestion'
 import { ListaPagos, usePagos } from './HistorialPagos'
 import { Link } from 'react-router-dom'
@@ -256,7 +256,7 @@ export default function Finanzas({ cobranza, alPedirAcuerdo, alPagar }: {
       {marcando && acuerdoDetalle && (
         <div className="modal-fondo" {...cierreDeFondo(() => setMarcando(null))}>
           <div className="modal modal-ancho" role="dialog" aria-modal="true" aria-label="Marcar cuota como pagada"
-            onClick={(e) => e.stopPropagation()}>
+            onClick={(e) => e.stopPropagation()}><BotonCerrar alCerrar={() => setMarcando(null)} />
             <p className="suave">
               {nombreCuota(marcando.numero_cuota, acuerdoDetalle.numero_cuotas, 'Cuota ')} · vencía el{' '}
               {fechaLegible(marcando.fecha_vencimiento)}. Revisa la fecha y los montos y confirma.
@@ -302,6 +302,7 @@ function LinkCalculadora({ cobranzaId }: { cobranzaId: string }) {
 const entero = (v: string | null | undefined) => (v == null ? '' : String(Math.round(Number(v))))
 
 export interface PagoRegistrado {
+  id: string
   monto: number
   capital: number
   honorarios: number
@@ -507,7 +508,7 @@ export function FormPago({
 
   const pagar = useMutation({
     mutationFn: async () => {
-      await api.post('/pagos/', {
+      return (await api.post<{ id: string }>('/pagos/', {
         cobranza_id: cobranzaId,
         cuota_id: cuota?.id ?? null,
         fecha_pago: fecha,
@@ -521,12 +522,12 @@ export function FormPago({
         numero_comprobante: comprobante || null,
         observaciones: comentario.trim() || null,
         estado_pago: cuota ? 'cuota' : 'abono',
-      })
+      })).data.id
     },
-    onSuccess: () => {
+    onSuccess: (id) => {
       setConfirmando(false)
       alTerminar({
-        monto, capital: Number(capital) || 0, honorarios: Number(honorarios) || 0,
+        id, monto, capital: Number(capital) || 0, honorarios: Number(honorarios) || 0,
         intereses: Number(interes) || 0, gastos: Number(gastos) || 0, comision: Number(comision) || 0, fecha,
         cuota: cuota?.numero_cuota ?? null,
       })

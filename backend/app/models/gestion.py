@@ -86,7 +86,11 @@ class Gestion(TenantMixin, Base):
     editada_at = Column(TIMESTAMP(timezone=True))
     editada_por = Column(UUID(as_uuid=True), ForeignKey("usuarios.id"))
 
+    # El pago que dejó esta gestión (si se anula, la gestión se ve anulada).
+    pago_id = Column(UUID(as_uuid=True), ForeignKey("pagos.id"))
+
     # Relaciones de navegación.
+    pago = relationship("Pago")
     tipo = relationship("TipoGestion")
     usuario = relationship("Usuario", foreign_keys=[usuario_id])
     editor = relationship("Usuario", foreign_keys=[editada_por])
@@ -110,6 +114,14 @@ class Gestion(TenantMixin, Base):
         from sqlalchemy.orm import object_session
         u = object_session(self).get(Usuario, self.carga.creado_por)
         return u.nombre if u else None
+
+    @property
+    def pago_anulado_at(self):
+        return self.pago.anulado_at if self.pago else None
+
+    @property
+    def pago_motivo_anulacion(self):
+        return self.pago.motivo_anulacion if self.pago else None
 
     @property
     def editada_por_nombre(self):

@@ -1,4 +1,5 @@
 import { Fragment, useState } from 'react'
+import Volver from '../componentes/Volver'
 import { useParams, Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, descargarArchivo, mensajeDeError } from '../api/client'
@@ -111,7 +112,7 @@ export default function CobranzaDetalle() {
   return (
     <div className="pagina-ancha">
       <header className="ficha-caso">
-        <Link to="/cobranzas" className="volver">← Cartera</Link>
+        <Volver a="/cobranzas" nombre="Cartera" />
         {/* Cabecera en 2 líneas: quién y cómo contactarlo; etapa, deuda y acciones (agrupadas en menús) */}
         <div className="ficha-tarjeta">
           <div className="ficha-l1">

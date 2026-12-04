@@ -66,6 +66,7 @@ function resumenFinal(t: TrabajoReciente): string {
   if (t.estado === 'error') return String(r.error ?? 'No se pudo completar.')
   const errores = Number(r.total_errores ?? 0)
   const conError = errores > 0 ? ` · ${n(errores)} con error` : ''
+  if (r.simulacion) return `Revisión lista${conError}. Nada se ha guardado todavía: entra para confirmar y subir.`
   if (t.tipo === 'carga_gestiones') return `${n(r.gestiones_creadas)} gestiones registradas${conError}.`
   if (t.tipo === 'carga_cobranzas') {
     const partes = [`${n(r.cobranzas_creadas)} cobranzas creadas`]
@@ -76,7 +77,7 @@ function resumenFinal(t: TrabajoReciente): string {
 }
 
 function tituloFinal(t: TrabajoReciente): string {
-  return `${NOMBRE_TIPO[t.tipo] ?? 'Carga'} ${t.estado === 'error' ? 'con problemas' : 'terminada'}`
+  return `${NOMBRE_TIPO[t.tipo] ?? 'Carga'} ${t.estado === 'error' ? 'con problemas' : t.resumen.simulacion ? 'revisada' : 'terminada'}`
 }
 
 function notificar(t: TrabajoReciente) {
@@ -128,7 +129,7 @@ export default function TrabajosEnCurso() {
             <strong>{t.estado === 'error' ? '⚠ ' : '✓ '}{tituloFinal(t)}</strong>
             {t.archivo && <span className="suave">{t.archivo}</span>}
             <span>{resumenFinal(t)}</span>
-            <Link to={rutaTrabajo(t)} onClick={() => setAvisos((a) => a.filter((x) => x.id !== t.id))}>Ver resultado</Link>
+            <Link to={rutaTrabajo(t)} onClick={() => setAvisos((a) => a.filter((x) => x.id !== t.id))}>{t.resumen.simulacion ? 'Continuar' : 'Ver resultado'}</Link>
           </div>
           <button type="button" className="btn-cerrar" aria-label="Cerrar aviso"
             onClick={() => setAvisos((a) => a.filter((x) => x.id !== t.id))}>×</button>

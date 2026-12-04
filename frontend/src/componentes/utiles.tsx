@@ -197,7 +197,7 @@ export function avisoBreve(texto: string) {
 }
 
 /** Copia al portapapeles y lo avisa. */
-export async function copiar(texto: string, que = 'Copiado') {
+export async function copiar(texto: string, que = 'Copiado', mostrar = true) {
   try {
     await navigator.clipboard.writeText(texto)
   } catch {
@@ -212,5 +212,15 @@ export async function copiar(texto: string, que = 'Copiado') {
     area.remove()
     if (!ok) { avisoBreve('No se pudo copiar'); return }
   }
-  avisoBreve(`${que}: ${texto}`)
+  avisoBreve(mostrar ? `${que}: ${texto}` : que)
+}
+
+/** La equis de la esquina para cerrar un cuadro. */
+export function BotonCerrar({ alCerrar }: { alCerrar: () => void }) {
+  return (
+    <button type="button" className="modal-equis" aria-label="Cerrar" title="Cerrar" onClick={alCerrar}>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor"
+        strokeWidth="1.6" strokeLinecap="round"><path d="M3 3l10 10M13 3L3 13" /></svg>
+    </button>
+  )
 }

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, mensajeDeError } from '../api/client'
 import type { EnlaceDeudor as Enlace, EnlaceDeudorNuevo, TipoGestion } from '../api/tipos'
-import { cierreDeFondo, fechaHoraLegible, fechaLegible } from './utiles'
+import { BotonCerrar, cierreDeFondo, fechaHoraLegible, fechaLegible } from './utiles'
 
 // Enlace personal para que el deudor vea su estado (portal del deudor).
 // El token se muestra una sola vez, al generarlo: después solo se ve si
@@ -57,7 +57,7 @@ export default function EnlaceDeudor({ deudorId, deudorNombre, cobranzaId, alCer
 
   return (
     <div className="modal-fondo" {...cierreDeFondo(alCerrar)}>
-      <div className="modal modal-ancho" onClick={(e) => e.stopPropagation()}>
+      <div className="modal modal-ancho" onClick={(e) => e.stopPropagation()}><BotonCerrar alCerrar={alCerrar} />
         <h3>Enlace para el deudor</h3>
         <p className="suave">
           {deudorNombre} verá el estado de sus deudas y de su convenio: cuotas pagadas y atrasadas,

@@ -12,7 +12,7 @@ cobranza) vive en el router, dentro de una única transacción.
 """
 
 from sqlalchemy import (
-    Column, String, Text, Numeric, Date, TIMESTAMP, ForeignKey, text
+    Column, Integer, String, Text, Numeric, Date, TIMESTAMP, ForeignKey, text
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
@@ -57,12 +57,21 @@ class Pago(TenantMixin, Base):
     anulado_at = Column(TIMESTAMP(timezone=True))
     anulado_por = Column(UUID(as_uuid=True), ForeignKey("usuarios.id"))
     motivo_anulacion = Column(Text)
+    # Correcciones: la base guarda la versión anterior en pagos_versiones (0020).
+    ediciones = Column(Integer, nullable=False, server_default=text("0"))
+    editado_at = Column(TIMESTAMP(timezone=True))
+    editado_por = Column(UUID(as_uuid=True), ForeignKey("usuarios.id"))
 
     # Navegación. backref crea cobranza.pagos y cuota.pagos.
     cobranza = relationship("Cobranza", backref="pagos")
     cuota = relationship("Cuota", backref="pagos")
     usuario = relationship("Usuario", foreign_keys=[usuario_id])
     anulador = relationship("Usuario", foreign_keys=[anulado_por])
+    editor = relationship("Usuario", foreign_keys=[editado_por])
+
+    @property
+    def editado_por_nombre(self):
+        return self.editor.nombre if self.editor else None
 
     @property
     def anulado(self) -> bool:

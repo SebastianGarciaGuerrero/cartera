@@ -6,7 +6,7 @@ import { api } from '../api/client'
 import type { Avisos as DatosAvisos, Cobranza, ItemAgenda } from '../api/tipos'
 import { useAuth } from '../auth'
 import Avisos from './Avisos'
-import { EtiquetaEstado, Plata, cierreDeFondo, enDias, fechaLocal, nombreRol } from './utiles'
+import { BotonCerrar, EtiquetaEstado, Plata, cierreDeFondo, enDias, fechaLocal, nombreRol } from './utiles'
 import { useInstalacion } from '../instalar'
 import { ESTILO_TIPO } from '../paginas/Agenda'
 
@@ -236,7 +236,7 @@ function MenuPerfil() {
       )}
       {ayudaInstalar && (
         <div className="modal-fondo" {...cierreDeFondo(() => setAyudaInstalar(false))}>
-          <div className="modal" role="dialog" aria-label="Instalar la app">
+          <div className="modal" role="dialog" aria-label="Instalar la app"><BotonCerrar alCerrar={() => setAyudaInstalar(false)} />
             <h2>Instalar la Plataforma en tu computador</h2>
             <p>La app se instala desde el navegador y queda con su ícono en el escritorio y la barra de tareas, en su propia ventana.</p>
             <ul className="lista-ayuda">
