@@ -160,6 +160,10 @@ class CobranzaResponse(CobranzaBase):
     etapa_desde: Optional[date] = None
     motivo_cierre: Optional[str] = None
     fecha_cierre: Optional[date] = None
+    # Resolución marcada a mano (se cambia con POST /api/cobranzas/{id}/situacion)
+    situacion: Optional[str] = None
+    situacion_nota: Optional[str] = None
+    situacion_desde: Optional[date] = None
 
     model_config = ConfigDict(from_attributes=True)
 

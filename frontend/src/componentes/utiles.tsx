@@ -1,5 +1,5 @@
 import type { MouseEvent as ReactMouseEvent } from 'react'
-import type { EstadoCobranza, TipoDocumento } from '../api/tipos'
+import type { EstadoCobranza, SituacionCobranza, TipoDocumento } from '../api/tipos'
 
 // Piezas chicas reutilizables: montos en pesos y etiquetas de estado.
 
@@ -20,6 +20,17 @@ export const NOMBRE_ESTADO: Record<EstadoCobranza, string> = {
   archivada: 'Archivada',
   castigo: 'Castigo',
   eliminada: 'Eliminada de cartera',
+}
+
+// Situaciones que se marcan como resultado de la gestión (mismo catálogo que el backend).
+export const SITUACIONES: Record<SituacionCobranza, { nombre: string; ayuda: string }> = {
+  reclamo: { nombre: 'Reclamo', ayuda: 'El deudor reclama la deuda o su monto; se espera respuesta del cliente.' },
+  solo_gastos: { nombre: 'Pendiente solo gastos de cobranza', ayuda: 'Pagó la deuda directamente al cliente; quedan pendientes los gastos de cobranza.' },
+  pago_por_confirmar: { nombre: 'Pago por confirmar', ayuda: 'El deudor informa que pagó; se está verificando con el cliente.' },
+  suspendida_cliente: { nombre: 'Suspendida por el cliente', ayuda: 'El cliente pidió detener la cobranza por ahora.' },
+  fallecido: { nombre: 'Deudor fallecido', ayuda: 'El deudor falleció; se espera instrucción o se gestiona con herederos.' },
+  sin_contacto: { nombre: 'Sin datos de contacto', ayuda: 'No hay teléfono, correo ni dirección que funcionen.' },
+  otra: { nombre: 'Otra situación', ayuda: 'Escribe cuál en el detalle.' },
 }
 
 export function EtiquetaEstado({ estado }: { estado: EstadoCobranza }) {

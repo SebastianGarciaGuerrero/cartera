@@ -82,6 +82,14 @@ class Cobranza(TenantMixin, Base):
     fecha_cierre = Column(Date)
     estudio_a_cargo = Column(String(150))  # corresponsal (sin pantalla por ahora)
 
+    # --- Resolución marcada a mano (migración 0023) ---
+    # Lo que el sistema no puede deducir (reclamo, solo gastos de cobranza...):
+    # manda sobre la resolución automática mientras la cobranza siga abierta.
+    # Ver app/resolucion.py; cada cambio deja una gestión "Resolución".
+    situacion = Column(String(30))
+    situacion_nota = Column(String(300))
+    situacion_desde = Column(Date)
+
     # --- Ejecutivo responsable ---
     ejecutivo_id = Column(UUID(as_uuid=True), ForeignKey("usuarios.id"))
 

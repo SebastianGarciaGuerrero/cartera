@@ -77,7 +77,17 @@ const TIPOS_SISTEMA: [string, string, string][] = [
   ['Embargo', 'embargo', 'judicial'], ['Cambio de etapa', 'etapa', 'otro'], ['Cambio de datos', 'cambio_datos', 'otro'],
   ['Pago anulado', 'pago_anulado', 'pago'], ['Eliminada de cartera', 'eliminada_cartera', 'otro'],
   ['Acuerdo dado de baja', 'acuerdo_baja', 'negativo'],
+  // Situaciones que se marcan como resultado de la gestión (migración 0023).
+  ['Reclamo', 'situacion_reclamo', 'negativo'], ['Pendiente solo gastos de cobranza', 'situacion_solo_gastos', 'pago'],
+  ['Pago por confirmar', 'situacion_pago_por_confirmar', 'pago'], ['Suspendida por el cliente', 'situacion_suspendida_cliente', 'otro'],
+  ['Deudor fallecido', 'situacion_fallecido', 'negativo'], ['Sin datos de contacto', 'situacion_sin_contacto', 'negativo'],
+  ['Otra situación', 'situacion_otra', 'otro'], ['Situación resuelta', 'situacion_fin', 'otro'],
 ]
+const NOMBRE_SITUACION: Record<string, string> = {
+  reclamo: 'Reclamo', solo_gastos: 'Pendiente solo gastos de cobranza', pago_por_confirmar: 'Pago por confirmar',
+  suspendida_cliente: 'Suspendida por el cliente', fallecido: 'Deudor fallecido', sin_contacto: 'Sin datos de contacto',
+  otra: 'Otra situación',
+}
 
 // Quita la contraseña antes de devolver un usuario (nunca se expone) y
 // agrega los campos que entrega el backend real.
@@ -499,7 +509,8 @@ type GestionDemo = DB['gestiones'][number] & {
 }
 // Los tipos que pone el sistema (no se eligen ni se cambian al editar).
 const TIPOS_SISTEMA_DEMO = new Set(['automatica', 'ingreso', 'acuerdo', 'abono', 'pagado', 'demanda', 'gasto', 'tramite',
-  'embargo', 'etapa', 'cambio_datos', 'pago_anulado', 'eliminada_cartera', 'acuerdo_baja'])
+  'embargo', 'etapa', 'cambio_datos', 'pago_anulado', 'eliminada_cartera', 'acuerdo_baja',
+  ...Object.keys(NOMBRE_SITUACION).map((s) => `situacion_${s}`), 'situacion_fin'])
 
 /** Acuerdo antiguo: su gestión va el día del acuerdo, a la hora de ahora. */
 function momentoAcuerdo(fecha?: string | null): string {
@@ -1441,9 +1452,10 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
   if (metodo === 'POST' && url === '/gestiones/completa') {
     // Gestión en un paso: solo gestión, promesa de pago o acuerdo (como el backend).
     const datos = cuerpo(config) as {
-      cobranza_id: string; resultado?: 'gestion' | 'promesa' | 'acuerdo'; tipo_id?: number | null
+      cobranza_id: string; resultado?: 'gestion' | 'promesa' | 'acuerdo' | 'situacion'; tipo_id?: number | null
       descripcion?: string | null; fecha_proximo_contacto?: string | null
       promesa?: { fecha: string; monto?: number | null } | null; acuerdo?: TerminosDemo | null
+      situacion?: string | null
     }
     const cob = db.cobranzas.find((c) => c.id === datos.cobranza_id)
     if (!cob) return error(404, 'Cobranza no encontrada')
@@ -1465,6 +1477,32 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       if (p.fecha < hoy()) return error(422, 'La fecha de la promesa no puede ser anterior a hoy.')
       const texto = `PROMESA DE PAGO${p.monto ? ` de ${clp(Number(p.monto))}` : ''} para el ${ddmmaaaa(p.fecha)}.`
       gestion = gestionAutomatica(db, cob.id, u.id, 'promesa_pago', conNota(texto, nota, canal), p.fecha)
+    } else if (resultado === 'situacion') {
+      // Reclamo, solo gastos…: la resolución del informe de estado de cartera (como app/resolucion.py).
+      const marca = cob as { situacion?: string | null; situacion_nota?: string | null; situacion_desde?: string | null }
+      const elegida = datos.situacion
+      if (!elegida) return error(422, 'Elige la situación de la cobranza.')
+      if (!['activa', 'acuerdo_pago', 'judicial'].includes(cob.estado)) {
+        return error(422, 'La cobranza está cerrada: su resolución sale del cierre (pagada, castigo…).')
+      }
+      let texto: string
+      let codigo: string
+      if (elegida === 'ninguna') {
+        if (!marca.situacion) return error(422, 'La cobranza no tiene una situación marcada.')
+        texto = `SITUACIÓN RESUELTA: deja de estar en «${NOMBRE_SITUACION[marca.situacion]}». La resolución vuelve a calcularse sola.`
+        Object.assign(marca, { situacion: null, situacion_nota: null, situacion_desde: null })
+        codigo = 'situacion_fin'
+      } else {
+        if (!NOMBRE_SITUACION[elegida]) return error(422, 'Situación desconocida.')
+        if (elegida === 'otra' && !nota) return error(422, 'Escribe cuál es la situación.')
+        texto = `${NOMBRE_SITUACION[elegida].toUpperCase()}.`
+        if (marca.situacion && marca.situacion !== elegida) texto += ` Antes: ${NOMBRE_SITUACION[marca.situacion]}.`
+        if (marca.situacion !== elegida) marca.situacion_desde = hoy()
+        marca.situacion = elegida
+        marca.situacion_nota = nota ? nota.slice(0, 300) : null
+        codigo = `situacion_${elegida}`
+      }
+      gestion = gestionAutomatica(db, cob.id, u.id, codigo, conNota(texto, nota, canal), datos.fecha_proximo_contacto ?? null)
     } else {
       if (!datos.acuerdo) return error(422, 'Faltan los términos del acuerdo.')
       const creado = crearAcuerdoDemo(db, cob, datos.acuerdo, u.id, nota, canal, datos.fecha_proximo_contacto ?? null)

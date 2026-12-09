@@ -121,6 +121,13 @@ FastAPI con capas por dominio: `backend/app/{models,schemas,routers}/<entidad>.p
 - **Agenda con check** (`agenda_hechos`, `POST /api/agenda/hecho`): por `clave` del ítem; lo hecho sale de pendientes y avisos y queda tachado en el calendario. Los recordatorios usan su propio `estado`.
 - **Carga masiva**: lo elegido y la revisión viven en `componentes/enMemoria.ts` (sobreviven al cambiar de pantalla, no al recargar).
 
+### Resolución de la cobranza e informe "Estado de cartera" (migración 0023)
+
+- **Resolución** = en qué está la cobranza hoy, como la ve el cliente. Se calcula sola en `app/resolucion.py` (`resolucion_extrajudicial`, por prioridad: pagado, castigo, cerrada/eliminada, motivo de archivo, situación marcada, acuerdo al día/atrasado, abona sin acuerdo, para demandar, judicial, promesa vigente, se niega, sin gestión, en gestión) y `resolucion_judicial` (por el código del último trámite con tipo: `JUDICIAL`, si no por etapa procesal). Los nombres, colores y significados viven ahí (`EXTRAJUDICIAL`, `SITUACIONES`) y el frontend repite el catálogo de situaciones en `componentes/utiles.tsx: SITUACIONES`.
+- **Situación marcada a mano** (`cobranzas.situacion`, `situacion_nota`, `situacion_desde`): reclamo, solo gastos de cobranza, pago por confirmar, suspendida por el cliente, fallecido, sin contacto, otra. Se marca SOLO como resultado de una gestión (`/gestiones/completa` con `resultado: "situacion"` y `situacion`, o `"ninguna"` para decir que se resolvió) → `resolucion.marcar_situacion`, que deja la gestión con un tipo de sistema `situacion_*` / `situacion_fin` (no se eligen a mano). Manda sobre lo calculado hasta que se resuelve; no se marca en cobranzas cerradas. No va en `CobranzaUpdate`.
+- **Informe** (`GET /api/exportar/estado-cartera?cliente_id&filial_id&cerradas`, `app/informe_cartera.py`): Excel con hoja Resumen (cifras, tabla por resolución, resolución judicial, por filial y glosario) y una hoja de detalle por filial (o por cliente si son todos) con las 3 últimas gestiones y trámites. `resolucion.estado_cartera` arma todo en pocas consultas (LATERAL); con la cartera simulada de 5 años, un cliente tarda ~0,5 s. Las eliminadas no salen. Frontend: primera tarjeta de `paginas/Informes.tsx`; marca en `RegistrarGestion` ("Reclamo / situación") y etiqueta roja en la cabecera de la ficha.
+- Trámites `oficio_bancos` y `apercibimiento_banco` (embargo) agregados al catálogo judicial de sistema.
+
 ## Reglas de negocio (no negociables)
 
 - **Nunca DELETE físico.** Soft delete con `activo`. La base lo impone (`cartera_app` solo puede borrar gestiones masivas sin ediciones y cuotas sin pagos al corregir un acuerdo).

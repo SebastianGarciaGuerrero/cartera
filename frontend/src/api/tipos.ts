@@ -141,6 +141,11 @@ export type EstadoCobranza =
 export type TipoDocumento =
   | 'pagare' | 'factura' | 'letra' | 'cheque' | 'contrato' | 'boleta' | 'credito' | 'otro'
 
+// Situación que marca el equipo como resultado de la gestión (lo que el sistema no puede saber):
+// es la resolución que sale en el informe de estado de cartera. Ver backend app/resolucion.py.
+export type SituacionCobranza =
+  | 'reclamo' | 'solo_gastos' | 'pago_por_confirmar' | 'suspendida_cliente' | 'fallecido' | 'sin_contacto' | 'otra'
+
 // Ciclo de vida: la etapa abierta (el término sale del estado).
 export type EtapaCobranza = 'ingreso' | 'extrajudicial' | 'para_demanda' | 'judicial'
 
@@ -168,6 +173,9 @@ export interface Cobranza {
   etapa_desde?: string | null
   motivo_cierre?: string | null
   fecha_cierre?: string | null
+  situacion?: SituacionCobranza | null
+  situacion_nota?: string | null
+  situacion_desde?: string | null
   fecha_ingreso: string | null
   observaciones: string | null
   datos_extra: DatosExtra

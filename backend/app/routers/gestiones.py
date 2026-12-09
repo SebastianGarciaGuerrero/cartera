@@ -25,6 +25,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.exc import IntegrityError
 
+from app import resolucion
 from app.database import get_db
 from app.security import get_current_user, require_admin, usuario_autorizado
 from app.models.gestion import TIPOS_DE_SISTEMA, Gestion, GestionVersion, TipoGestion
@@ -228,6 +229,8 @@ def registrar_gestion_completa(
         agenda ese día, para quien la registró).
       - acuerdo: crea el acuerdo con sus cuotas y UNA gestión con los términos
         y el comentario; las cuotas avisan a quien lo registró.
+      - situacion: reclamo, pendiente solo gastos de cobranza… (o "ninguna"
+        para quitarla). Es la resolución que ve el cliente en el informe.
     El pago tiene su propio formulario (POST /api/pagos, con comentario).
     """
     cobranza = db.get(Cobranza, datos.cobranza_id)
@@ -257,6 +260,13 @@ def registrar_gestion_completa(
         texto += f" para el {promesa.fecha.strftime('%d-%m-%Y')}."
         gestion = gestion_automatica(db, cobranza.id, usuario.id, "promesa_pago",
                                      con_nota(texto, nota, canal), promesa.fecha)
+    elif datos.resultado == "situacion":
+        try:
+            gestion = resolucion.marcar_situacion(
+                db, cobranza, usuario.id, None if datos.situacion == "ninguna" else datos.situacion,
+                nota, canal, datos.fecha_proximo_contacto)
+        except resolucion.ErrorSituacion as e:
+            raise HTTPException(status_code=422, detail=str(e))
     else:
         terminos = AcuerdoCreate(cobranza_id=cobranza.id, **datos.acuerdo.model_dump())
         _, gestion = crear_acuerdo(db, cobranza, terminos, usuario, nota=nota, canal=canal,

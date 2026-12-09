@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api, descargarArchivo as descargar } from '../api/client'
 import { useAuth } from '../auth'
 import { MESES } from '../componentes/utiles'
+import type { Filial } from '../api/tipos'
 
 export default function Informes() {
   const hoy = new Date()
@@ -10,9 +11,11 @@ export default function Informes() {
   const [clienteId, setClienteId] = useState('')
   const [mes, setMes] = useState(String(hoy.getMonth() + 1))
   const [anio, setAnio] = useState(String(hoy.getFullYear()))
+  const [filialId, setFilialId] = useState('')
+  const [cerradas, setCerradas] = useState(true)
 
   // Con "ver totales" salen todos los clientes; un ejecutivo, solo los de su cartera.
-  const { puede } = useAuth()
+  const { puede, etiqueta } = useAuth()
   const todos = puede('ver_totales')
   const { data: clientes } = useQuery({
     queryKey: ['informes-clientes'],
@@ -21,6 +24,13 @@ export default function Informes() {
   useEffect(() => {
     if (!todos && !clienteId && clientes?.length) setClienteId(clientes[0].id)
   }, [todos, clienteId, clientes])
+
+  // Filiales del cliente elegido (el estado de cartera puede pedirse de una sola).
+  const { data: filiales } = useQuery({
+    queryKey: ['filiales', clienteId],
+    enabled: Boolean(clienteId),
+    queryFn: async () => (await api.get<Filial[]>('/filiales/', { params: { cliente_id: clienteId } })).data,
+  })
 
   const filtroCliente: Record<string, string> = clienteId
     ? { cliente_id: clienteId }
@@ -33,7 +43,7 @@ export default function Informes() {
       </header>
 
       <div className="filtros">
-        <select value={clienteId} onChange={(e) => setClienteId(e.target.value)}>
+        <select value={clienteId} onChange={(e) => { setClienteId(e.target.value); setFilialId('') }}>
           {todos && <option value="">Todos los clientes</option>}
           {clientes?.map((c) => (
             <option key={c.id} value={c.id}>
@@ -47,6 +57,46 @@ export default function Informes() {
       )}
 
       <div className="informes-grilla">
+        <section className="tarjeta informe-destacado">
+          <div>
+            <h2>Estado de cartera</h2>
+            <p className="suave">
+              En qué está cada cobranza, para el equipo y para enviarle al {etiqueta('cliente', 'cliente').toLowerCase()}:
+              su <strong>resolución</strong> (pagado, acuerdo al día o atrasado, abona sin acuerdo, promesa de pago,
+              reclamo, pendiente solo gastos de cobranza…) y, si está demandada, su resolución judicial (encargada a
+              receptor, notificado, embargo…), con sus 3 últimas gestiones y trámites.
+            </p>
+            <p className="suave">
+              Trae una hoja de resumen (cifras, cuántas hay en cada resolución, por {etiqueta('filial', 'filial').toLowerCase()} y
+              qué significa cada una) y una hoja por {etiqueta('filial', 'filial').toLowerCase()}. El reclamo y las demás situaciones
+              se marcan en la cobranza, en "Registrar gestión" → "Reclamo / situación".
+            </p>
+          </div>
+          <div className="fila">
+            {clienteId && (filiales?.length ?? 0) > 0 && (
+              <label>
+                {etiqueta('filial', 'Filial')}
+                <select value={filialId} onChange={(e) => setFilialId(e.target.value)}>
+                  <option value="">Todas</option>
+                  {filiales?.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}
+                </select>
+              </label>
+            )}
+            <label className="check">
+              <input type="checkbox" checked={cerradas} onChange={(e) => setCerradas(e.target.checked)} />
+              Incluir las pagadas y cerradas
+            </label>
+          </div>
+          <button
+            className="btn btn-primario"
+            onClick={() => descargar('/exportar/estado-cartera', {
+              ...filtroCliente, ...(filialId ? { filial_id: filialId } : {}), cerradas: String(cerradas),
+            })}
+          >
+            Descargar Excel
+          </button>
+        </section>
+
         <section className="tarjeta">
           <h2>Gestiones recientes</h2>
           <p className="suave">
