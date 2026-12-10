@@ -1111,7 +1111,8 @@ label.elegir-cuota { display: flex; flex-direction: row; align-items: center; ga
   border-radius: 999px; white-space: nowrap; cursor: help; background: #f1f1f3; color: var(--texto); }
 .resolucion i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
 .resolucion-detalle { font-weight: 400; opacity: 0.85; }
-.resolucion-por_contactar { background: #f1f1f3; color: #52525b; }
+.resolucion-sin_contactar { background: #f1f1f3; color: #52525b; }
+.resolucion-contactado { background: #dff3f8; color: #0e7090; }
 .resolucion-compromiso { background: #d3f5e2; color: #067647; }
 .resolucion-en_riesgo { background: #fee4e2; color: #b42318; }
 .resolucion-en_espera { background: #fef0c7; color: #b54708; }

@@ -3,7 +3,7 @@ import { api } from '../api/client'
 import type { Resolucion } from '../api/tipos'
 
 // Resolución de la cobranza (en qué está hoy) en una etiqueta de color con la
-// etapa general (Por contactar, Con compromiso, En riesgo, En espera, Judicial,
+// etapa general (Sin contactar, Contactado sin compromiso, Con compromiso, En riesgo, En espera, Judicial,
 // Terminada). El detalle (la resolución exacta y su porqué) va al pasar el mouse;
 // el informe general trae las dos. Se calcula en el servidor: app/resolucion.py.
 

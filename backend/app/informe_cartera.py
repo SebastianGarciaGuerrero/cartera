@@ -207,7 +207,7 @@ def _hoja_resumen(wb: Workbook, filas: list[EstadoCobranza], titulo: str, emisor
                                 f"con demanda (ver la resolución judicial).", F_NOTA)
         fila += 1
 
-    # Primero las 6 etapas de resolución (se leen de un vistazo); después el detalle.
+    # Primero las 7 etapas de resolución (se leen de un vistazo); después el detalle.
     por_etapa: "OrderedDict[str, list]" = OrderedDict()
     tonos_etapa: dict = {}
     for clave, (nombre, tono, _) in ETAPAS_RESOLUCION.items():
