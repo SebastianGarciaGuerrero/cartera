@@ -152,7 +152,7 @@ def panel(
         SELECT COUNT(*) AS vencidas, COUNT(*) FILTER (WHERE cu.estado = 'pagada') AS pagadas
         FROM cuotas cu JOIN acuerdos_pago ap ON ap.id = cu.acuerdo_id
         JOIN cobranzas c ON c.id = ap.cobranza_id
-        WHERE cu.organizacion_id = :org AND ap.estado NOT IN ('renegociado', 'corregido')
+        WHERE cu.organizacion_id = :org AND ap.estado NOT IN ('renegociado', 'corregido', 'anulado')
           AND cu.fecha_vencimiento BETWEEN :desde AND LEAST(:hasta, :hoy) {filtro}
     """), p).mappings().one()
 

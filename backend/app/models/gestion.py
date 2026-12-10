@@ -127,7 +127,7 @@ class Gestion(TenantMixin, Base):
     @property
     def acuerdo_corregido(self) -> bool:
         """El acuerdo se corrigió después: lo que dice esta gestión ya no corre."""
-        return self.acuerdo is not None and (self.acuerdo.estado == "corregido"
+        return self.acuerdo is not None and (self.acuerdo.estado in ("corregido", "anulado")
                                              or self.acuerdo.version > (self.acuerdo_version or 0))
 
     @property

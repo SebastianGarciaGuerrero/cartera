@@ -31,7 +31,7 @@ from typing import Optional
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.ciclo import MOTIVOS_CIERRE
+from app.ciclo import MOTIVOS_CIERRE, MOTIVOS_SISTEMA
 from app.indicadores import hoy_chile
 from app.models.cobranza import Cobranza
 from app.models.gestion import Gestion, TipoGestion
@@ -309,7 +309,7 @@ def resolucion_extrajudicial(c: dict, acuerdo: Optional[dict], pagos: Optional[d
     if estado == "castigo":
         return _extra("castigo")
     if estado == "eliminada":
-        return _extra("cerrada", MOTIVOS_CIERRE["eliminada_cartera"])
+        return _extra("cerrada", MOTIVOS_SISTEMA.get(motivo) or MOTIVOS_CIERRE["eliminada_cartera"])
     if estado not in ABIERTAS:  # archivada
         if motivo in ("fallecido", "suspendida_cliente"):
             return _extra(motivo)

@@ -9,6 +9,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useEnMemoria } from '../componentes/enMemoria'
 import { PESTANA_TRABAJO, enCurso, useMisTrabajos, vigilarTrabajo } from '../componentes/TrabajosEnCurso'
 import type { TrabajoReciente } from '../componentes/TrabajosEnCurso'
+import HistorialCargas from '../componentes/HistorialCargas'
 
 // Carga masiva desde Excel, en dos modos:
 //  - Cobranzas: reconoce las columnas por su título (también los de la
@@ -21,10 +22,10 @@ import type { TrabajoReciente } from '../componentes/TrabajosEnCurso'
 //    lógica que la ficha: descuentan el saldo y entran al recupero).
 // Las cargas corren en segundo plano: se ve el avance y el resultado.
 
-type Pestana = 'cobranzas' | 'gestiones' | 'acuerdos'
+type Pestana = 'cobranzas' | 'gestiones' | 'acuerdos' | 'historial'
 
 export default function CargaMasiva() {
-  const { puede } = useAuth()
+  const { puede, esAdmin } = useAuth()
   const [params] = useSearchParams()
   const { data: trabajos } = useMisTrabajos()
   // La carga que se retoma al volver: la del enlace del aviso o la que está corriendo.
@@ -59,9 +60,16 @@ export default function CargaMasiva() {
             Acuerdos y pagos
           </button>
         )}
+        {esAdmin && (
+          <button className={pestana === 'historial' ? 'pestana activa' : 'pestana'} onClick={() => setPestana('historial')}>
+            Historial de cargas
+          </button>
+        )}
       </div>
 
-      {pestana === 'cobranzas'
+      {pestana === 'historial' && esAdmin
+        ? <HistorialCargas />
+        : pestana === 'cobranzas'
         ? <CargaCobranzas retomar={enEsta('carga_cobranzas')} />
         : pestana === 'acuerdos'
           ? <CargaPorFila key="acuerdos" tipo="acuerdos" retomar={enEsta('carga_acuerdos')} />
