@@ -16,8 +16,12 @@ import { PagoModal } from './DetallePago'
 import MenuDesplegable from './MenuDesplegable'
 import type { ItemMenu } from './MenuDesplegable'
 
-/** Gestiones de un clic: tipo, texto y próximo contacto (en días hábiles) ya listos. */
-const RAPIDAS: ({ texto: string; codigo: string; descripcion: string; dias: number } | 'separador')[] = [
+/**
+ * Gestiones rápidas: se sugieren al escribir en "¿Qué pasó?" (autocompletado) y,
+ * al elegir una, quedan listos el tipo, el texto y el próximo contacto (en días hábiles).
+ */
+interface Rapida { texto: string; codigo: string; descripcion: string; dias: number }
+const RAPIDAS: Rapida[] = [
   { texto: 'No contesta', codigo: 'no_contesta', descripcion: 'Se llama, no contesta.', dias: 1 },
   { texto: 'Buzón de voz / apagado', codigo: 'llamada', descripcion: 'Teléfono apagado o buzón de voz.', dias: 1 },
   { texto: 'Número equivocado', codigo: 'llamada', descripcion: 'Número equivocado: no corresponde al deudor.', dias: 1 },
@@ -26,12 +30,25 @@ const RAPIDAS: ({ texto: string; codigo: string; descripcion: string; dias: numb
   { texto: 'Se niega a pagar', codigo: 'negativa_pago', descripcion: 'Se niega a pagar la deuda.', dias: 7 },
   { texto: 'Indica que ya pagó', codigo: 'nota', descripcion: 'Indica que ya pagó: se le solicita el comprobante.', dias: 2 },
   { texto: 'Pide detalle de la deuda', codigo: 'llamada', descripcion: 'Solicita el detalle de la deuda; se le envía.', dias: 2 },
-  'separador',
   { texto: 'WhatsApp enviado', codigo: 'whatsapp', descripcion: 'Se envía mensaje de cobranza por WhatsApp.', dias: 2 },
   { texto: 'Correo enviado', codigo: 'email', descripcion: 'Se envía correo de cobranza.', dias: 3 },
   { texto: 'SMS enviado', codigo: 'sms', descripcion: 'Se envía SMS de cobranza.', dias: 2 },
   { texto: 'Carta enviada', codigo: 'carta', descripcion: 'Se envía carta de cobranza.', dias: 7 },
 ]
+
+/** Sin mayúsculas ni tildes, para comparar lo que se escribe con las gestiones rápidas. */
+const plano = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+
+/** Las gestiones rápidas que calzan con lo escrito (todas las palabras), hasta 5. Sin texto, las primeras. */
+function sugerenciasPara(texto: string): Rapida[] {
+  const q = plano(texto)
+  if (!q) return RAPIDAS.slice(0, 5)
+  const palabras = q.split(/\s+/)
+  return RAPIDAS.filter((r) => {
+    const en = plano(`${r.texto} ${r.descripcion}`)
+    return palabras.every((p) => en.includes(p)) && plano(r.descripcion) !== q
+  }).slice(0, 5)
+}
 
 /** Dentro de n días; si cae sábado o domingo, el lunes. */
 function enDiasHabiles(n: number): string {
@@ -268,29 +285,22 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
   }
 
   const idTipo = (codigo: string) => tipos?.find((x) => x.codigo === codigo && x.activo)?.id ?? null
-  const rapida = useMutation({
-    mutationFn: async (r: { texto: string; codigo: string; descripcion: string; dias: number }) => {
-      const cuerpo = {
-        cobranza_id: cobranza.id, resultado: 'gestion', tipo_id: idTipo(r.codigo),
-        descripcion: r.descripcion, fecha_proximo_contacto: enDiasHabiles(r.dias),
-      }
-      return { gestion: (await api.post<Gestion>('/gestiones/completa', cuerpo)).data, cuerpo }
-    },
-    onSuccess: ({ gestion, cuerpo }) => {
-      terminar(`Gestión rápida registrada: ${cuerpo.descripcion} Próximo contacto el ${fechaLegible(cuerpo.fecha_proximo_contacto)}.`)
-      setUltima({ id: gestion.id, tipo_id: cuerpo.tipo_id, descripcion: cuerpo.descripcion, proximo: cuerpo.fecha_proximo_contacto })
-    },
-    onError: (e) => setError(mensajeDeError(e)),
-  })
+  // Autocompletado de gestiones rápidas: se ven al enfocar el texto y se filtran al escribir.
+  const [sugiriendo, setSugiriendo] = useState(false)
+  const [elegidaSug, setElegidaSug] = useState(-1)
+  const sugerencias = resultado === 'gestion' && sugiriendo && !editandoId ? sugerenciasPara(descripcion) : []
+  function usarRapida(r: Rapida) {
+    setTipoId(idTipo(r.codigo)); setDescripcion(r.descripcion); setProximo(enDiasHabiles(r.dias))
+    setSugiriendo(false); setElegidaSug(-1)
+    window.setTimeout(() => texto.current?.focus(), 0)
+  }
   const sacar = useMutation({
     mutationFn: () => api.post('/cartera/eliminar', { cobranza_ids: [cobranza.id], motivo: motivoSacar.trim() }),
     onSuccess: () => { setSacando(false); setMotivoSacar(''); terminar('Cobranza eliminada de cartera.') },
   })
-  const menuRapidas: ItemMenu[] = [
-    ...RAPIDAS.map((r): ItemMenu => (r === 'separador' ? r : { texto: r.texto, al: () => rapida.mutate(r) })),
-    ...(puede('cartera_gestionar') ? ['separador' as const,
-      { texto: 'Eliminada de cartera…', detalle: 'el cliente la retiró', al: () => { setMotivoSacar(''); setFaltaMotivo(false); setSacando(true) } }] : []),
-  ]
+  const menuMas: ItemMenu[] = puede('cartera_gestionar') ? [
+    { texto: 'Eliminada de cartera…', detalle: 'el cliente la retiró', al: () => { setMotivoSacar(''); setFaltaMotivo(false); setSacando(true) } },
+  ] : []
 
   const guardar = useMutation({
     mutationFn: async (): Promise<Gestion | undefined> => {
@@ -413,7 +423,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
             ))}
           </div>
         )}
-        {!editandoId && <MenuDesplegable etiqueta={rapida.isPending ? 'Guardando…' : 'Gestión rápida'} items={menuRapidas} />}
+        {!editandoId && menuMas.length > 0 && <MenuDesplegable etiqueta="Más" items={menuMas} />}
       </div>
       {listo && (
         <div className="alerta-exito aviso-registrada">
@@ -651,15 +661,39 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
             {resultado === 'situacion' && <span className="etiqueta-campo">Detalle (sale en el informe){situacion === 'otra' ? ' *' : ''}</span>}
             <textarea ref={texto} className="texto-gestion"
               aria-label={resultado === 'gestion' ? '¿Qué pasó?' : resultado === 'situacion' ? undefined : 'Comentario (opcional)'}
-              rows={resultado === 'gestion' || resultado === 'situacion' ? 3 : 1} value={descripcion} onChange={(e) => setDescripcion(e.target.value)}
+              rows={resultado === 'gestion' || resultado === 'situacion' ? 3 : 1} value={descripcion}
+              onChange={(e) => { setDescripcion(e.target.value); setSugiriendo(true); setElegidaSug(-1) }}
+              onFocus={() => setSugiriendo(true)}
+              onBlur={() => { setSugiriendo(false); setElegidaSug(-1) }}
               required={resultado === 'gestion' || (resultado === 'situacion' && situacion === 'otra')}
+              role={resultado === 'gestion' ? 'combobox' : undefined}
+              aria-expanded={resultado === 'gestion' ? sugerencias.length > 0 : undefined}
+              aria-controls={resultado === 'gestion' ? 'sugerencias-gestion' : undefined}
               onKeyDown={(e) => {
                 // Ctrl+Enter (o Cmd+Enter) guarda sin usar el mouse.
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit() }
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); return }
+                // Flechas y Enter eligen una gestión rápida; Esc cierra las sugerencias.
+                if (sugerencias.length === 0) return
+                if (e.key === 'ArrowDown') { e.preventDefault(); setElegidaSug((i) => (i + 1) % sugerencias.length) }
+                else if (e.key === 'ArrowUp') { e.preventDefault(); setElegidaSug((i) => (i <= 0 ? sugerencias.length : i) - 1) }
+                else if (e.key === 'Enter' && elegidaSug >= 0) { e.preventDefault(); usarRapida(sugerencias[elegidaSug]) }
+                else if (e.key === 'Escape') setSugiriendo(false)
               }}
-              placeholder={resultado === 'gestion' ? '¿Qué pasó? Ej.: llamada a don Pedro, se compromete a pagar el día 5…'
+              placeholder={resultado === 'gestion' ? '¿Qué pasó? Escribe o elige una gestión rápida (ej.: no contesta)'
                 : resultado === 'situacion' ? 'Ej.: reclama que la cuenta la cubre su Isapre; se consulta al cliente'
                   : 'Comentario (opcional): queda en la misma gestión'} />
+            {sugerencias.length > 0 && (
+              <ul className="sugerencias-gestion" id="sugerencias-gestion" role="listbox" aria-label="Gestiones rápidas">
+                {sugerencias.map((r, i) => (
+                  <li key={r.texto} role="option" aria-selected={i === elegidaSug} className={i === elegidaSug ? 'activa' : ''}
+                    // mousedown (no click): el cuadro de texto no alcanza a perder el foco y cerrar la lista.
+                    onMouseDown={(e) => { e.preventDefault(); usarRapida(r) }}>
+                    <strong>{r.texto}</strong>
+                    <span className="suave">{tipos?.find((t) => t.codigo === r.codigo)?.nombre ?? ''} · próximo en {r.dias} día{r.dias === 1 ? '' : 's'}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </label>
 
           {error && <div className="alerta-error">{error}</div>}
