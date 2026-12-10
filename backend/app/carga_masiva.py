@@ -524,8 +524,10 @@ class Existentes:
         self.por_rut: dict[tuple, list[str]] = {}         # (cliente, rut) → IDs de sus cuentas
         self.archivo: dict[tuple, str] = {}               # lo que ya vino en este archivo → dónde
         self.nombres_filial = {f.id: f.nombre for f in db.query(Filial).all()}
+        # Las de una carga deshecha no cuentan: la planilla corregida se vuelve a subir como nueva.
         filas = (db.query(Cobranza.id, Cobranza.cliente_id, Cobranza.filial_id, Cobranza.id_externo, Deudor.rut)
-                 .join(Deudor, Deudor.id == Cobranza.deudor_id))
+                 .join(Deudor, Deudor.id == Cobranza.deudor_id)
+                 .filter(Cobranza.motivo_cierre.is_distinct_from("carga_deshecha")))
         for cid, cliente_id, filial_id, id_externo, rut in filas:
             self._sumar(cid, cliente_id, filial_id, id_externo, rut)
 
@@ -1383,7 +1385,8 @@ def _buscar_cobranza(db: Session, v, cliente_id, filiales) -> Cobranza:
         if cob is None:
             raise ErrorFila(f"No existe la cobranza N° {numero}", "numero")
         return cob
-    q = db.query(Cobranza)
+    # Las cuentas de una carga deshecha no se ubican por ID ni RUT (la planilla corregida trae las nuevas).
+    q = db.query(Cobranza).filter(Cobranza.motivo_cierre.is_distinct_from("carga_deshecha"))
     if cliente_id is not None:
         q = q.filter(Cobranza.cliente_id == cliente_id)
     llave = re.sub(r"\s+", "", texto(v("llave")))
