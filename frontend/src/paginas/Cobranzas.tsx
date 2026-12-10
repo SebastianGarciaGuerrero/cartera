@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent, MouseEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Paginacion, useFilasQueCaben } from '../componentes/Paginacion'
 import { api, mensajeDeError } from '../api/client'
 import { useAuth } from '../auth'
 import type { Cobranza, Cliente, EstadoCobranza, ResultadoMasivo } from '../api/tipos'
@@ -12,7 +13,6 @@ const ESTADOS: EstadoCobranza[] = [
 ]
 const TERMINADAS: EstadoCobranza[] = ['pagada', 'archivada', 'castigo', 'eliminada']
 
-const POR_PAGINA = 20
 
 // Etapas del ciclo de vida para el tablero de arriba (como un embudo).
 const ETAPAS: [string, string][] = [
@@ -82,10 +82,15 @@ export default function Cobranzas() {
   if (saldoMin) filtro.saldo_min = saldoMin
   if (saldoMax) filtro.saldo_max = saldoMax
 
+  // Solo las filas que caben en la pantalla: el resto va en más páginas (sin scroll de la página).
+  // Se vuelve a medir cuando llegan las tarjetas y filtros de arriba.
+  const [refTabla, POR_PAGINA] = useFilasQueCaben(`${Boolean(etapas)}-${Boolean(etapasCliente?.length)}`)
+
   // Si hay texto de búsqueda usa /buscar (resultados acotados); si no, lista
   // paginada del servidor (de a POR_PAGINA, con el total en un header).
   const { data, isLoading } = useQuery({
-    queryKey: ['cobranzas', busqueda, estado, clienteId, etapa, etapaCliente, ejecutivo, saldoMin, saldoMax, pagina],
+    queryKey: ['cobranzas', busqueda, estado, clienteId, etapa, etapaCliente, ejecutivo, saldoMin, saldoMax, pagina, POR_PAGINA],
+    placeholderData: (anterior) => anterior,
     queryFn: async () => {
       if (busqueda.trim()) {
         const res = await api.get<Cobranza[]>('/cobranzas/buscar', { params: { q: busqueda.trim() } })
@@ -219,7 +224,7 @@ export default function Cobranzas() {
       {isLoading ? (
         <div className="pantalla-carga">Cargando cobranzas…</div>
       ) : (
-        <div className="tabla-desplazable">
+        <div className="tabla-desplazable" ref={refTabla}>
           <table className="tabla">
             <thead>
               <tr>
@@ -283,14 +288,9 @@ export default function Cobranzas() {
         </div>
       )}
 
-      {!buscando && total > POR_PAGINA && (
-        <div className="paginacion">
-          <button className="btn btn-chico btn-secundario" disabled={pagina === 0}
-            onClick={() => setPagina((p) => Math.max(0, p - 1))}>← Anterior</button>
-          <span className="suave">Página {pagina + 1} de {totalPaginas} · {total.toLocaleString('es-CL')} cobranzas</span>
-          <button className="btn btn-chico btn-secundario" disabled={pagina + 1 >= totalPaginas}
-            onClick={() => setPagina((p) => p + 1)}>Siguiente →</button>
-        </div>
+      {!buscando && (
+        <Paginacion pagina={Math.min(pagina, totalPaginas - 1)} setPagina={setPagina} total={total}
+          porPagina={POR_PAGINA} nombre="cobranzas" />
       )}
 
       {accion && (

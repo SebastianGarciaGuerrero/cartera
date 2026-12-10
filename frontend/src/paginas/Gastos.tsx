@@ -5,6 +5,7 @@ import { api, mensajeDeError } from '../api/client'
 import type { Gasto, Rendicion, RendicionDetalle, ResumenGastosCliente } from '../api/judicial'
 import { BotonCerrar, cierreDeFondo, clp, fechaLegible, fechaLocal, Plata } from '../componentes/utiles'
 import { useCatalogos } from '../componentes/usarJudicial'
+import { Paginacion, usePaginado } from '../componentes/Paginacion'
 
 // Gastos que pone el estudio (receptor, notificaciones, embargos…) y que el
 // mandante devuelve. Por rendir → rendido (va en una rendición) → reembolsado.
@@ -78,6 +79,9 @@ export default function Gastos() {
   const totalSeleccion = seleccion.reduce((s, g) => s + Number(g.monto), 0)
   const clientesSeleccion = new Set(seleccion.map((g) => g.cliente_id))
   const seleccionables = lista.filter((g) => g.estado === 'por_rendir' || g.estado === 'rendido')
+  // Dos tablas en la misma pantalla: de a pocas filas, con páginas, para no alargar la página.
+  const { visibles: gastosVisibles, ...paginasGastos } = usePaginado(lista, 10, `${clienteId}|${estado}`)
+  const { visibles: rendicionesVisibles, ...paginasRendiciones } = usePaginado(rendiciones, 5)
 
   return (
     <>
@@ -159,7 +163,7 @@ export default function Gastos() {
                 </tr>
               </thead>
               <tbody>
-                {lista.map((g) => (
+                {gastosVisibles.map((g) => (
                   <tr key={g.id}>
                     <td>
                       {(g.estado === 'por_rendir' || g.estado === 'rendido') && (
@@ -187,6 +191,7 @@ export default function Gastos() {
             </table>
           </div>
         )}
+        <Paginacion {...paginasGastos} nombre="gastos" />
       </section>
 
       <section className="tarjeta separado">
@@ -194,7 +199,7 @@ export default function Gastos() {
         <table className="tabla">
           <thead><tr><th>N°</th><th>Cliente</th><th>Fecha</th><th className="der">Total</th><th>Gastos</th><th>Estado</th><th></th></tr></thead>
           <tbody>
-            {rendiciones?.map((r) => (
+            {rendicionesVisibles.map((r) => (
               <tr key={r.id}>
                 <td className="mono negrita">{r.numero}</td>
                 <td>{r.cliente_nombre}</td>
@@ -223,6 +228,7 @@ export default function Gastos() {
             {rendiciones?.length === 0 && <tr><td colSpan={7} className="vacio">Aún no hay rendiciones.</td></tr>}
           </tbody>
         </table>
+        <Paginacion {...paginasRendiciones} nombre="rendiciones" />
       </section>
 
       {detalle && <DetalleRendicion id={detalle} alCerrar={() => setDetalle(null)} />}

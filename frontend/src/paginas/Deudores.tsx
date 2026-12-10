@@ -10,6 +10,7 @@ import { EtiquetaEstado, EtiquetaReincidente, NOMBRE_CONTACTO, Plata, rutConPunt
 import { useCampos, VistaCamposExtra } from '../componentes/CamposExtra'
 import { ResumenDeuda, usePagos } from '../componentes/HistorialPagos'
 import LineaTiempo from '../componentes/LineaTiempo'
+import { Paginacion, useFilasQueCaben, usePaginado } from '../componentes/Paginacion'
 import { useConfirmacion } from '../componentes/ConfirmarGestion'
 
 // Deudores: búsqueda por RUT o nombre (con miles de deudores no se lista
@@ -40,6 +41,10 @@ export default function Deudores() {
       (await api.get<DeudorBusqueda[]>('/deudores/buscar', { params: { q: busqueda.trim(), limit: 30 } })).data,
   })
 
+  // Los resultados que caben en la pantalla, en páginas.
+  const [refLista, porPagina] = useFilasQueCaben(hayBusqueda)
+  const { visibles, ...paginas } = usePaginado(deudores, porPagina, busqueda.trim())
+
   return (
     <>
       <header className="pagina-cabecera">
@@ -57,8 +62,9 @@ export default function Deudores() {
           {!hayBusqueda ? (
             <div className="vacio-busqueda">Escribe un RUT (con o sin puntos), parte del nombre, un N° de cobranza o un ID.</div>
           ) : (
-            <div className="lista-resultados">
-              {deudores?.map((d) => (
+            <>
+            <div className="lista-resultados" ref={refLista}>
+              {visibles.map((d) => (
                 <button key={d.id} className={`resultado ${seleccionado === d.id ? 'elegido' : ''}`}
                   onClick={() => setSeleccionado(d.id)}>
                   <span className="resultado-principal">
@@ -78,6 +84,8 @@ export default function Deudores() {
               ))}
               {deudores?.length === 0 && !isFetching && <div className="vacio">Sin resultados para "{busqueda}".</div>}
             </div>
+            <Paginacion {...paginas} nombre="deudores" />
+            </>
           )}
         </div>
 

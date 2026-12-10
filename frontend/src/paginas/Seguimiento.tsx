@@ -5,6 +5,7 @@ import { api, mensajeDeError } from '../api/client'
 import { useAuth } from '../auth'
 import type { Seguimiento as Datos, Usuario } from '../api/tipos'
 import { Plata, clp, fechaHoraLegible, fechaLegible, nombreCuota } from '../componentes/utiles'
+import { Paginacion, usePaginado } from '../componentes/Paginacion'
 
 // Mi seguimiento: el panel de cada persona. Se actualiza solo con cada
 // gestión, acuerdo o pago que registra (y cada minuto).
@@ -26,6 +27,11 @@ export default function Seguimiento() {
   })
   const p = s?.periodo
   const maximo = Math.max(1, ...(s?.por_dia.map((d) => d.gestiones) ?? [1]))
+  // Las tres listas de abajo, de a 6 con "‹ 1 de 3 ›": no alargan la página.
+  const clave = `${dias}|${persona}`
+  const atrasados = usePaginado(s?.atrasados, 6, clave)
+  const proximas = usePaginado(s?.proximas_cuotas, 6, clave)
+  const ultimas = usePaginado(s?.ultimas, 6, clave)
 
   return (
     <>
@@ -113,9 +119,14 @@ export default function Seguimiento() {
             <section className="tarjeta">
               <h2>Mis acuerdos</h2>
               <p>{s.acuerdos_vigentes} vigentes · {s.acuerdos_al_dia} al día · por cobrar <Plata valor={s.por_cobrar} /></p>
-              {s.atrasados.length > 0 && <h3 className="subtitulo">Atrasados ({s.atrasados.length})</h3>}
+              {s.atrasados.length > 0 && (
+                <div className="agenda-seccion-cabecera">
+                  <h3 className="subtitulo">Atrasados ({s.atrasados.length})</h3>
+                  <Paginacion {...atrasados} nombre="" compacta />
+                </div>
+              )}
               <ul className="lista-simple">
-                {s.atrasados.map((a) => (
+                {atrasados.visibles.map((a) => (
                   <li key={a.cobranza_id}>
                     <Link to={`/cobranzas/${a.cobranza_id}?ver=acuerdos`}>N° {a.numero} · {a.deudor}</Link>
                     <span className="texto-rojo">{a.cuotas_atrasadas} cuota(s) · {clp(Number(a.monto_atrasado))}</span>
@@ -124,10 +135,13 @@ export default function Seguimiento() {
               </ul>
             </section>
             <section className="tarjeta">
-              <h2>Cuotas de los próximos 7 días</h2>
+              <div className="tarjeta-cabecera">
+                <h2>Cuotas de los próximos 7 días</h2>
+                <Paginacion {...proximas} nombre="" compacta />
+              </div>
               {s.proximas_cuotas.length === 0 && <p className="suave">No vence nada esta semana.</p>}
               <ul className="lista-simple">
-                {s.proximas_cuotas.map((c) => (
+                {proximas.visibles.map((c) => (
                   <li key={`${c.cobranza_id}-${c.cuota}`}>
                     <Link to={`/cobranzas/${c.cobranza_id}?ver=acuerdos`}>{c.deudor} · {nombreCuota(c.cuota, c.de, 'cuota ')}</Link>
                     <span>{fechaLegible(c.fecha)} · {clp(Number(c.monto))}</span>
@@ -136,9 +150,12 @@ export default function Seguimiento() {
               </ul>
             </section>
             <section className="tarjeta">
-              <h2>Últimas gestiones</h2>
+              <div className="tarjeta-cabecera">
+                <h2>Últimas gestiones</h2>
+                <Paginacion {...ultimas} nombre="" compacta />
+              </div>
               <ul className="lista-simple">
-                {s.ultimas.map((g, i) => (
+                {ultimas.visibles.map((g, i) => (
                   <li key={i}>
                     <Link to={`/cobranzas/${g.cobranza_id}`}>{g.deudor}: {g.tipo ?? 'Gestión'}</Link>
                     <span className="suave">{fechaHoraLegible(g.fecha)}</span>

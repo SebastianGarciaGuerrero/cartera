@@ -5,12 +5,11 @@ import { api, mensajeDeError } from '../api/client'
 import type { CausaFila, CobranzaParaDemanda, EtapaProcesal, ResumenJudicial } from '../api/judicial'
 import { Plata, fechaLegible, rutConPuntos } from '../componentes/utiles'
 import { useConfirmacion } from '../componentes/ConfirmarGestion'
+import { Paginacion, useFilasQueCaben, usePaginado } from '../componentes/Paginacion'
 import { clasePlazo, diasHasta, textoPlazo, useCatalogos } from '../componentes/usarJudicial'
 
 // Bandeja judicial: qué causas hay que mover hoy (plazos vencidos y por
 // vencer, riesgo de abandono) y qué cobranzas están listas para demandar.
-
-const POR_PAGINA = 25
 
 export default function Judicial() {
   const [params, setParams] = useSearchParams()
@@ -75,6 +74,8 @@ function ListaCausas({ resumen }: { resumen?: ResumenJudicial }) {
   const { data: catalogos } = useCatalogos()
   const [busqueda, setBusqueda] = useState('')
   const [pagina, setPagina] = useState(0)
+  // Solo las causas que caben en la pantalla; el resto, en más páginas.
+  const [refTabla, POR_PAGINA] = useFilasQueCaben(Boolean(resumen))
   const etapa = params.get('etapa') ?? ''
   const plazo = params.get('plazo') ?? ''
   const estado = params.get('estado') ?? 'vigente'
@@ -89,7 +90,8 @@ function ListaCausas({ resumen }: { resumen?: ResumenJudicial }) {
   }
 
   const { data, isLoading } = useQuery({
-    queryKey: ['judicial', 'causas', busqueda, etapa, plazo, estado, mias, pagina],
+    queryKey: ['judicial', 'causas', busqueda, etapa, plazo, estado, mias, pagina, POR_PAGINA],
+    placeholderData: (anterior) => anterior,
     queryFn: async () => {
       const r = await api.get<CausaFila[]>('/judicial/causas', {
         params: {
@@ -132,7 +134,7 @@ function ListaCausas({ resumen }: { resumen?: ResumenJudicial }) {
       </div>
 
       {isLoading ? <div className="pantalla-carga">Cargando causas…</div> : (
-        <div className="tabla-desplazable">
+        <div className="tabla-desplazable" ref={refTabla}>
           <table className="tabla">
             <thead>
               <tr>
@@ -183,15 +185,8 @@ function ListaCausas({ resumen }: { resumen?: ResumenJudicial }) {
         </div>
       )}
 
-      {total > POR_PAGINA && (
-        <div className="paginacion">
-          <button className="btn btn-chico btn-secundario" disabled={pagina === 0}
-            onClick={() => setPagina((p) => Math.max(0, p - 1))}>← Anterior</button>
-          <span className="suave">Página {pagina + 1} de {totalPaginas} · {total} causas</span>
-          <button className="btn btn-chico btn-secundario" disabled={pagina + 1 >= totalPaginas}
-            onClick={() => setPagina((p) => p + 1)}>Siguiente →</button>
-        </div>
-      )}
+      <Paginacion pagina={Math.min(pagina, totalPaginas - 1)} setPagina={setPagina} total={total}
+        porPagina={POR_PAGINA} nombre="causas" />
     </>
   )
 }
@@ -255,15 +250,18 @@ function ParaDemandar() {
 function TablaDemanda({ filas, accion }: {
   filas: CobranzaParaDemanda[]; accion: (c: CobranzaParaDemanda) => ReactNode
 }) {
+  // Son dos tablas en la misma pantalla: de a 8 cada una, con páginas.
+  const { visibles, ...paginas } = usePaginado(filas, 8)
   if (filas.length === 0) return <p className="vacio">No hay cobranzas aquí.</p>
   return (
+    <>
     <div className="tabla-desplazable">
       <table className="tabla">
         <thead>
           <tr><th>N°</th><th>Deudor</th><th>Cliente</th><th className="der">Saldo</th><th>En cartera</th><th>Prescripción</th><th className="col-accion" /></tr>
         </thead>
         <tbody>
-          {filas.map((c) => {
+          {visibles.map((c) => {
             const dias = diasHasta(c.fecha_prescripcion)
             return (
               <tr key={c.id}>
@@ -284,5 +282,7 @@ function TablaDemanda({ filas, accion }: {
         </tbody>
       </table>
     </div>
+    <Paginacion {...paginas} nombre="cobranzas" />
+    </>
   )
 }

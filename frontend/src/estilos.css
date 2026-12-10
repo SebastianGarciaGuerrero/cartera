@@ -876,13 +876,6 @@ label.btn input[type=file] { display: none; }
 .acciones-fila.envoltura { flex-wrap: wrap; }
 
 /* ---------- Registrar gestión en un paso ---------- */
-.resultados { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 14px; }
-.resultado-opcion {
-  font: inherit; text-align: left; cursor: pointer; background: var(--fondo); color: var(--texto);
-  border: 1px solid var(--borde); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px;
-}
-.resultado-opcion span { font-size: 12px; color: var(--texto-suave); }
-.resultado-opcion.elegida { border-color: var(--acento); background: var(--tarjeta); box-shadow: 0 0 0 1px var(--acento); }
 .etiqueta-campo { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {

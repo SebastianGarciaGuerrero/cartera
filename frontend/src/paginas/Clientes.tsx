@@ -5,6 +5,7 @@ import { api, mensajeDeError } from '../api/client'
 import { useAuth } from '../auth'
 import type { Cliente, Filial } from '../api/tipos'
 import { BotonCerrar, cierreDeFondo } from '../componentes/utiles'
+import { Paginacion, useFilasQueCaben, usePaginado } from '../componentes/Paginacion'
 
 // Mandantes (clientes) del estudio: quienes entregan cartera para cobrar.
 // Cada uno con sus filiales/sucursales y, si el deudor le paga directo a
@@ -34,6 +35,9 @@ export default function Clientes() {
   })
 
   const plural = etiqueta('clientes', 'Clientes')
+  // Solo los que caben en la pantalla; el resto, en más páginas.
+  const [refTabla, porPagina] = useFilasQueCaben(Boolean(clientes))
+  const { visibles, ...paginas } = usePaginado(clientes, porPagina, String(verInactivos))
   const singular = etiqueta('cliente', 'Cliente')
 
   return (
@@ -52,12 +56,14 @@ export default function Clientes() {
       </label>
 
       {isLoading ? <div className="pantalla-carga">Cargando…</div> : (
+        <>
+        <div ref={refTabla}>
         <table className="tabla">
           <thead>
             <tr><th>{singular}</th><th>RUT</th><th>Contacto</th><th>Datos de pago propios</th><th></th></tr>
           </thead>
           <tbody>
-            {clientes?.map((c) => (
+            {visibles.map((c) => (
               <Fragment key={c.id}>
                 <tr className={c.activo ? '' : 'suave'}>
                   <td className="negrita">{c.nombre_fantasia ?? c.razon_social}
@@ -86,6 +92,9 @@ export default function Clientes() {
             )}
           </tbody>
         </table>
+        </div>
+        <Paginacion {...paginas} nombre={plural.toLowerCase()} />
+        </>
       )}
 
       {editando && (

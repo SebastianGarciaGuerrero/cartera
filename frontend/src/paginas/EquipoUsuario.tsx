@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, descargarArchivo } from '../api/client'
 import { Plata, fechaLegible, fechaLocal } from '../componentes/utiles'
+import { Paginacion, usePaginado } from '../componentes/Paginacion'
 
 // Detalle de una persona del equipo (admin): cifras del período, comparación
 // con el período anterior, gráficos simples y todas sus gestiones. Descarga
@@ -56,6 +57,9 @@ export default function EquipoUsuario() {
     queryFn: async () => (await api.get<Detalle>(`/reportes/usuario/${id}`, { params: { desde, hasta } })).data,
     placeholderData: (previo) => previo,
   })
+
+  // La lista de gestiones va al final de la página: de a 15, con páginas.
+  const gestiones = usePaginado(d?.lista, 15, `${desde}|${hasta}`)
 
   if (isError) return <div className="alerta-error">No se pudo cargar el detalle.</div>
   if (isLoading || !d) return <div className="pantalla-carga">Cargando…</div>
@@ -139,13 +143,14 @@ export default function EquipoUsuario() {
       <section className="tarjeta separado">
         <h2>Gestiones del período ({d.lista.length})</h2>
         {d.lista.length === 0 ? <p className="suave">No registró gestiones en el período.</p> : (
+          <>
           <div className="tabla-desplazable">
             <table className="tabla">
               <thead><tr><th>N°</th><th>Fecha</th><th>Cobranza</th><th>Deudor</th><th>Tipo</th><th>Gestión</th></tr></thead>
               <tbody>
-                {d.lista.map((g, i) => (
+                {gestiones.visibles.map((g, i) => (
                   <tr key={i}>
-                    <td className="mono suave">{i + 1}</td>
+                    <td className="mono suave">{gestiones.pagina * gestiones.porPagina + i + 1}</td>
                     <td className="mono">{g.fecha}</td>
                     <td className="mono">{g.numero}</td>
                     <td>{g.deudor}</td>
@@ -156,6 +161,8 @@ export default function EquipoUsuario() {
               </tbody>
             </table>
           </div>
+          <Paginacion {...gestiones} nombre="gestiones" />
+          </>
         )}
       </section>
     </div>

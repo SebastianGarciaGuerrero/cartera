@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Pago } from '../api/tipos'
 import { PagoModal } from './DetallePago'
 import { usePagos } from './HistorialPagos'
+import { Paginacion, useFilasQueCaben, usePaginado } from './Paginacion'
 import { NOMBRE_FORMA, Plata, fechaLegible, nombreCuota } from './utiles'
 
 // Pagos en una tabla con su desglose completo (las columnas sin montos no se
@@ -17,10 +18,13 @@ export function TablaPagos({ pagos, conDeudor, vacio }: { pagos: Pago[]; conDeud
   const validos = pagos.filter((p) => !p.anulado_at)
   const columnas = MONTOS.filter(([c]) => c === 'capital' || pagos.some((p) => Number(p[c] ?? 0) > 0))
   const suma = (c: 'monto' | (typeof MONTOS)[number][0]) => validos.reduce((t, p) => t + Number(p[c] ?? 0), 0)
+  // Las filas que caben en la pantalla, en páginas; los totales de abajo son de todos.
+  const [refTabla, porPagina] = useFilasQueCaben(pagos.length > 0, undefined, 170)
+  const { visibles, ...paginas } = usePaginado(pagos, porPagina, String(pagos.length))
   if (pagos.length === 0) return <p className="vacio">{vacio}</p>
   return (
     <>
-      <div className="tabla-desplazable">
+      <div className="tabla-desplazable" ref={refTabla}>
         <table className="tabla tabla-pagos">
           <thead><tr>
             <th>Fecha</th>{conDeudor && <th>Deudor</th>}<th>Concepto</th>
@@ -28,7 +32,7 @@ export function TablaPagos({ pagos, conDeudor, vacio }: { pagos: Pago[]; conDeud
             <th className="der">Total</th><th>Registró</th>
           </tr></thead>
           <tbody>
-            {pagos.map((p) => (
+            {visibles.map((p) => (
               <tr key={p.id} className={`fila-abrible ${p.anulado_at ? 'fila-anulada' : ''}`} onClick={() => setAbierto(p.id)}>
                 <td><button className="enlace-boton" onClick={(e) => { e.stopPropagation(); setAbierto(p.id) }}>{fechaLegible(p.fecha_pago)}</button></td>
                 {conDeudor && <td>{p.deudor_nombre}<div className="suave mono">N° {p.numero_cobranza}</div></td>}
@@ -49,6 +53,7 @@ export function TablaPagos({ pagos, conDeudor, vacio }: { pagos: Pago[]; conDeud
           )}
         </table>
       </div>
+      <Paginacion {...paginas} nombre="pagos" />
       {abierto && <PagoModal pagoId={abierto} conCobranza={conDeudor} alCerrar={() => setAbierto(null)} />}
     </>
   )

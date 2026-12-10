@@ -7,6 +7,7 @@ import type { Acuerdo } from '../api/tipos'
 import EtapasAcuerdo, { ETAPAS, etapaPendiente } from '../componentes/EtapasAcuerdo'
 import { BajaAcuerdo, CorregirAcuerdo } from '../componentes/AccionesAcuerdo'
 import { fechaLegible, Plata, rutConPuntos } from '../componentes/utiles'
+import { Paginacion, useFilasQueCaben, usePaginado } from '../componentes/Paginacion'
 
 // Acuerdos de pago de toda la cartera:
 //  - Activos: vigentes y al día.
@@ -73,6 +74,9 @@ export default function Acuerdos() {
     placeholderData: (previo) => previo,
   })
   const filas = (data?.filas ?? []).filter((f) => !vigentes || !etapa || etapaPendiente(f.etapas) === etapa)
+  // Solo los que caben en la pantalla; el resto, en más páginas.
+  const [refLista, porPagina] = useFilasQueCaben(Boolean(data))
+  const { visibles, ...paginas } = usePaginado(filas, porPagina, `${grupo}|${etapa}|${soloMios}|${busqueda.trim()}`)
 
   function refrescar(cobranzaId: string) {
     for (const queryKey of [['acuerdos-seguimiento'], ['acuerdo'], ['acuerdos', cobranzaId], ['gestiones']]) qc.invalidateQueries({ queryKey })
@@ -116,8 +120,9 @@ export default function Acuerdos() {
       ) : filas.length === 0 ? (
         <div className="vacio-busqueda">No hay acuerdos en este grupo.</div>
       ) : (
-        <ul className="lista-acuerdos">
-          {filas.map((f) => {
+        <>
+        <ul className="lista-acuerdos" ref={refLista}>
+          {visibles.map((f) => {
             const falta = etapaPendiente(f.etapas)
             const hechas = ETAPAS.filter((e) => f.etapas?.[e.codigo]).length
             const avance = f.etapas?.en_marcha ? ETAPAS.length : hechas
@@ -175,6 +180,8 @@ export default function Acuerdos() {
             )
           })}
         </ul>
+        <Paginacion {...paginas} nombre="acuerdos" />
+        </>
       )}
       {baja && <BajaAcuerdo acuerdoId={baja.id} cobranzaId={baja.cobranza_id} deudor={baja.deudor} alCerrar={() => setBaja(null)} />}
       {corrigiendo && <CorregirAcuerdo acuerdoId={corrigiendo} alCerrar={() => setCorrigiendo(null)} />}
