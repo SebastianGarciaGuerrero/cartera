@@ -28,6 +28,9 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 
+# Montos con punto de miles (19.000) en cualquier computador.
+from app.formato_excel import miles
+
 from app.database import get_db
 from app.security import get_current_user, usuario_autorizado
 from app.permisos import tiene_permiso
@@ -54,9 +57,6 @@ ENCABEZADOS = [
     "Cliente", "Filial", "Tipo de gestión", "Descripción",
     "Próximo contacto", "Registrada por",
 ]
-
-# Formato de montos: separador de miles, sin decimales (pesos chilenos).
-FORMATO_PESOS = "#,##0"
 
 
 def _hoja_con_encabezados(titulo: str, encabezados: list, anchos: list):
@@ -286,7 +286,7 @@ def exportar_recupero(
         for col, campo in [(8, "total_recibido"), (9, "capital"),
                            (10, "honorarios"), (11, "intereses"),
                            (12, "gastos_judiciales")]:
-            ws.cell(row=i, column=col, value=r[campo]).number_format = FORMATO_PESOS
+            ws.cell(row=i, column=col, value=r[campo]).number_format = miles(r[campo])
         ws.cell(row=i, column=13, value=r["estado_pago"])
         ws.cell(row=i, column=14, value=r["forma_pago"])
         ws.cell(row=i, column=15, value=r["numero_comprobante"])
@@ -300,11 +300,12 @@ def exportar_recupero(
     if filas:
         tot = len(filas) + 2
         ws.cell(row=tot, column=7, value="TOTALES").font = Font(bold=True)
-        for col in (8, 9, 10, 11, 12):
+        for col, campo in ((8, "total_recibido"), (9, "capital"), (10, "honorarios"), (11, "intereses"),
+                           (12, "gastos_judiciales")):
             letra = get_column_letter(col)
             celda = ws.cell(row=tot, column=col, value=f"=SUM({letra}2:{letra}{tot-1})")
             celda.font = Font(bold=True)
-            celda.number_format = FORMATO_PESOS
+            celda.number_format = miles(sum((r[campo] or 0) for r in filas))
 
     return _responder_xlsx(wb, f"recupero_{nombre_filtro}_{anio}-{mes:02d}.xlsx")
 
@@ -358,18 +359,19 @@ def exportar_rendicion(
         for col, campo in [(4, "total_capital"), (5, "total_intereses"),
                            (6, "total_a_rendir_cliente"), (7, "total_honorarios"),
                            (8, "total_recibido")]:
-            ws.cell(row=i, column=col, value=r[campo]).number_format = FORMATO_PESOS
+            ws.cell(row=i, column=col, value=r[campo]).number_format = miles(r[campo])
 
     if filas:
         tot = len(filas) + 2
         ws.cell(row=tot, column=2, value="TOTALES").font = Font(bold=True)
         celda = ws.cell(row=tot, column=3, value=f"=SUM(C2:C{tot-1})")
         celda.font = Font(bold=True)
-        for col in (4, 5, 6, 7, 8):
+        for col, campo in ((4, "total_capital"), (5, "total_intereses"), (6, "total_a_rendir_cliente"),
+                           (7, "total_honorarios"), (8, "total_recibido")):
             letra = get_column_letter(col)
             celda = ws.cell(row=tot, column=col, value=f"=SUM({letra}2:{letra}{tot-1})")
             celda.font = Font(bold=True)
-            celda.number_format = FORMATO_PESOS
+            celda.number_format = miles(sum((r[campo] or 0) for r in filas))
 
     return _responder_xlsx(wb, f"rendicion_{nombre_filtro}_{anio}-{mes:02d}.xlsx")
 
@@ -384,7 +386,7 @@ def exportar_estado_cartera(
     usuario: Usuario = Depends(get_current_user),
 ):
     """
-    ESTADO DE CARTERA: cada cobranza con su resolución (pagada, acuerdo al
+    INFORME GENERAL (estado de la cartera): cada cobranza con su resolución (pagada, acuerdo al
     día, abona sin acuerdo, reclamo, encargada a receptor…), sus últimas
     gestiones y trámites; con una hoja de resumen. Para el equipo y para
     enviarle al cliente.
@@ -411,6 +413,6 @@ def exportar_estado_cartera(
     nombre_cliente = (cliente.nombre_fantasia or cliente.razon_social) if cliente else None
     wb = informe_cartera.libro(filas, cliente=nombre_cliente, filial=filial.nombre if filial else None,
                                emisor=emisor, corte=corte, etiquetas=etiquetas)
-    partes = ["Estado de cartera", nombre_cliente or "todos", filial.nombre if filial else None,
+    partes = ["Informe general", nombre_cliente or "todos", filial.nombre if filial else None,
               corte.strftime("%d-%m-%Y")]
     return _responder_xlsx(wb, " - ".join(p for p in partes if p) + ".xlsx")

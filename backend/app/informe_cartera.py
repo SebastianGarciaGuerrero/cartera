@@ -1,6 +1,7 @@
 """
-Excel del ESTADO DE CARTERA: en qué está cada cobranza de un cliente, para
-el equipo y para enviarle al cliente (una sola versión).
+Excel del INFORME GENERAL (estado de la cartera): en qué está cada cobranza
+de un cliente, para el equipo y para enviarle al cliente (una sola versión).
+Montos con punto de miles y cada celda con su recuadro.
 
   Hoja "Resumen"  → cifras de la cartera, cuántas cobranzas hay en cada
                     resolución (extrajudicial y judicial), por filial, y qué
@@ -25,6 +26,8 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
+from app.formato_excel import MILES, PORCENTAJE, pesos
+
 from app.resolucion import EXTRAJUDICIAL, ORDEN_EXTRAJUDICIAL, TONOS, EstadoCobranza
 from app.rut import rut_con_puntos
 
@@ -34,15 +37,14 @@ NOMBRE_ETAPA = {"ingreso": "Ingreso", "extrajudicial": "Extrajudicial",
                 "para_demanda": "Para demanda", "judicial": "Judicial"}
 ABIERTAS = ("activa", "acuerdo_pago", "judicial")
 
-PESOS = '"$"#,##0'
+# Montos y cantidades con punto de miles (19.000) en cualquier computador: app/formato_excel.py.
 FECHA = "DD-MM-YYYY"
-PORCENTAJE = "0.0%"
 
 # Paleta sobria: encabezados en pizarra, bandas de grupo en tonos suaves.
 PIZARRA = "1F2A37"
 PIZARRA_SUAVE = "374151"
 GRIS_TEXTO = "6B7280"
-LINEA = "D1D5DB"
+LINEA = "BFC4CC"
 BANDAS = {"deuda": "E5E7EB", "extrajudicial": "DCE9F7", "judicial": "EDE4F7"}
 
 F_TITULO = Font(name="Calibri", size=16, bold=True, color=PIZARRA)
@@ -62,8 +64,9 @@ R_KPI = PatternFill("solid", start_color="F9FAFB", end_color="F9FAFB")
 RELLENOS = {tono: PatternFill("solid", start_color=hex_, end_color=hex_) for tono, hex_ in TONOS.items()}
 
 FINA = Side(style="thin", color=LINEA)
-BORDE = Border(bottom=FINA)
-BORDE_CAJA = Border(left=FINA, right=FINA, top=FINA, bottom=FINA)
+# Cada celda con su recuadro: en una fila larga no se pierde de qué cobranza es cada dato.
+BORDE = Border(left=FINA, right=FINA, top=FINA, bottom=FINA)
+BORDE_CAJA = BORDE
 
 A_IZQ = Alignment(vertical="top", wrap_text=False)
 A_TEXTO = Alignment(vertical="top", wrap_text=True)
@@ -153,22 +156,26 @@ def _tabla_resolucion(ws: Worksheet, fila: int, titulo: str, grupos: "OrderedDic
     fila += 1
     for col, texto in enumerate(["Resolución", etiqueta_cantidad, "% del total", "Monto asignado",
                                  "Recuperado", "Saldo por cobrar"], start=1):
-        _celda(ws, fila, col, texto, F_ENCABEZADO, alineacion=A_CENTRO, relleno=R_ENCABEZADO)
+        _celda(ws, fila, col, texto, F_ENCABEZADO, alineacion=A_CENTRO, relleno=R_ENCABEZADO, borde=BORDE)
     inicio = fila + 1
+    totales = [Decimal(0)] * 3
     for nombre, grupo in grupos.items():
         fila += 1
+        montos = [sum((f.monto_original for f in grupo), Decimal(0)), sum((f.recuperado for f in grupo), Decimal(0)),
+                  sum((f.saldo for f in grupo if f.estado in ABIERTAS), Decimal(0))]
         _celda(ws, fila, 1, nombre, F_NEGRITA, relleno=RELLENOS.get(tonos.get(nombre, "neutro")), borde=BORDE)
-        _celda(ws, fila, 2, len(grupo), borde=BORDE, formato="#,##0")
+        _celda(ws, fila, 2, len(grupo), borde=BORDE, formato=MILES)
         _celda(ws, fila, 3, len(grupo) / total if total else 0, formato=PORCENTAJE, borde=BORDE)
-        _celda(ws, fila, 4, sum((f.monto_original for f in grupo), Decimal(0)), formato=PESOS, borde=BORDE)
-        _celda(ws, fila, 5, sum((f.recuperado for f in grupo), Decimal(0)), formato=PESOS, borde=BORDE)
-        _celda(ws, fila, 6, sum((f.saldo for f in grupo if f.estado in ABIERTAS), Decimal(0)),
-               formato=PESOS, borde=BORDE)
+        for col, monto in enumerate(montos, start=4):
+            _celda(ws, fila, col, monto, formato=pesos(monto), borde=BORDE)
+        totales = [t + m for t, m in zip(totales, montos)]
     fila += 1
-    _celda(ws, fila, 1, "Total", F_NEGRITA, relleno=R_TOTAL)
-    for col, formato in ((2, "#,##0"), (3, PORCENTAJE), (4, PESOS), (5, PESOS), (6, PESOS)):
+    _celda(ws, fila, 1, "Total", F_NEGRITA, relleno=R_TOTAL, borde=BORDE)
+    formatos = [MILES, PORCENTAJE] + [pesos(t) for t in totales]
+    for col, formato in enumerate(formatos, start=2):
         letra = get_column_letter(col)
-        _celda(ws, fila, col, f"=SUM({letra}{inicio}:{letra}{fila - 1})", F_NEGRITA, formato, relleno=R_TOTAL)
+        _celda(ws, fila, col, f"=SUM({letra}{inicio}:{letra}{fila - 1})", F_NEGRITA, formato, relleno=R_TOTAL,
+               borde=BORDE)
     return fila + 2
 
 
@@ -180,15 +187,16 @@ def _hoja_resumen(wb: Workbook, filas: list[EstadoCobranza], titulo: str, emisor
     for col, ancho in enumerate([34, 16, 18, 18, 18, 18, 14, 14], start=1):
         ws.column_dimensions[get_column_letter(col)].width = ancho
 
-    _celda(ws, 1, 1, "Estado de cartera", F_TITULO)
+    _celda(ws, 1, 1, "Informe general", F_TITULO)
     _celda(ws, 2, 1, titulo, F_SUBTITULO)
     _celda(ws, 3, 1, f"Información al {fecha_larga(corte)} · {emisor}", F_NOTA)
 
     # Cifras principales, en recuadros.
     c = _cifras(filas)
-    kpis = [("Cobranzas", c["cobranzas"], "#,##0"), ("En cobranza (abiertas)", c["abiertas"], "#,##0"),
-            ("Monto asignado", c["asignado"], PESOS), ("Recuperado", c["recuperado"], PESOS),
-            ("Saldo por cobrar", c["saldo"], PESOS), ("% recuperado", c["pct"], PORCENTAJE)]
+    kpis = [("Cobranzas", c["cobranzas"], MILES), ("En cobranza (abiertas)", c["abiertas"], MILES),
+            ("Monto asignado", c["asignado"], pesos(c["asignado"])),
+            ("Recuperado", c["recuperado"], pesos(c["recuperado"])),
+            ("Saldo por cobrar", c["saldo"], pesos(c["saldo"])), ("% recuperado", c["pct"], PORCENTAJE)]
     for i, (etiqueta, valor, formato) in enumerate(kpis, start=1):
         _celda(ws, 5, i, etiqueta, F_KPI_ETIQUETA, alineacion=A_CENTRO, relleno=R_KPI, borde=BORDE_CAJA)
         _celda(ws, 6, i, valor, F_KPI_VALOR, formato, alineacion=A_CENTRO, relleno=R_KPI, borde=BORDE_CAJA)
@@ -225,32 +233,34 @@ def _hoja_resumen(wb: Workbook, filas: list[EstadoCobranza], titulo: str, emisor
         fila += 1
         for col, texto in enumerate([grupo_nombre, "Cobranzas", "Abiertas", "Monto asignado", "Recuperado",
                                      "Saldo por cobrar", "% recuperado"], start=1):
-            _celda(ws, fila, col, texto, F_ENCABEZADO, alineacion=A_CENTRO, relleno=R_ENCABEZADO)
+            _celda(ws, fila, col, texto, F_ENCABEZADO, alineacion=A_CENTRO, relleno=R_ENCABEZADO, borde=BORDE)
         inicio = fila + 1
         for nombre, grupo in grupos.items():
             fila += 1
             g = _cifras(grupo)
             _celda(ws, fila, 1, nombre, F_NEGRITA, borde=BORDE)
-            _celda(ws, fila, 2, g["cobranzas"], formato="#,##0", borde=BORDE)
-            _celda(ws, fila, 3, g["abiertas"], formato="#,##0", borde=BORDE)
-            _celda(ws, fila, 4, g["asignado"], formato=PESOS, borde=BORDE)
-            _celda(ws, fila, 5, g["recuperado"], formato=PESOS, borde=BORDE)
-            _celda(ws, fila, 6, g["saldo"], formato=PESOS, borde=BORDE)
+            _celda(ws, fila, 2, g["cobranzas"], formato=MILES, borde=BORDE)
+            _celda(ws, fila, 3, g["abiertas"], formato=MILES, borde=BORDE)
+            _celda(ws, fila, 4, g["asignado"], formato=pesos(g["asignado"]), borde=BORDE)
+            _celda(ws, fila, 5, g["recuperado"], formato=pesos(g["recuperado"]), borde=BORDE)
+            _celda(ws, fila, 6, g["saldo"], formato=pesos(g["saldo"]), borde=BORDE)
             _celda(ws, fila, 7, g["pct"], formato=PORCENTAJE, borde=BORDE)
         fila += 1
-        _celda(ws, fila, 1, "Total", F_NEGRITA, relleno=R_TOTAL)
-        for col in range(2, 7):
+        _celda(ws, fila, 1, "Total", F_NEGRITA, relleno=R_TOTAL, borde=BORDE)
+        formatos = [MILES, MILES, pesos(c["asignado"]), pesos(c["recuperado"]), pesos(c["saldo"])]
+        for col, formato in enumerate(formatos, start=2):
             letra = get_column_letter(col)
-            _celda(ws, fila, col, f"=SUM({letra}{inicio}:{letra}{fila - 1})", F_NEGRITA,
-                   "#,##0" if col < 4 else PESOS, relleno=R_TOTAL)
-        _celda(ws, fila, 7, f"=IF(D{fila}=0,0,E{fila}/D{fila})", F_NEGRITA, PORCENTAJE, relleno=R_TOTAL)
+            _celda(ws, fila, col, f"=SUM({letra}{inicio}:{letra}{fila - 1})", F_NEGRITA, formato, relleno=R_TOTAL,
+                   borde=BORDE)
+        _celda(ws, fila, 7, f"=IF(D{fila}=0,0,E{fila}/D{fila})", F_NEGRITA, PORCENTAJE, relleno=R_TOTAL,
+               borde=BORDE)
         fila += 2
 
         # Cuántas en cada resolución, por filial (cuadro de doble entrada).
         nombres = list(por_extra)
         _celda(ws, fila, 1, f"Resolución por {grupo_nombre.lower()} (cantidad de cobranzas)", F_SECCION)
         fila += 1
-        _celda(ws, fila, 1, grupo_nombre, F_ENCABEZADO, alineacion=A_CENTRO, relleno=R_ENCABEZADO)
+        _celda(ws, fila, 1, grupo_nombre, F_ENCABEZADO, alineacion=A_CENTRO, relleno=R_ENCABEZADO, borde=BORDE)
         for j, nombre in enumerate(nombres, start=2):
             _celda(ws, fila, j, nombre, F_BANDA, alineacion=A_CENTRO,
                    relleno=RELLENOS.get(tonos.get(nombre, "neutro")), borde=BORDE_CAJA)
@@ -261,7 +271,7 @@ def _hoja_resumen(wb: Workbook, filas: list[EstadoCobranza], titulo: str, emisor
             conteo = Counter(f.resolucion.nombre for f in grupo)
             _celda(ws, fila, 1, nombre, F_NEGRITA, borde=BORDE)
             for j, res in enumerate(nombres, start=2):
-                _celda(ws, fila, j, conteo.get(res) or None, formato="#,##0",
+                _celda(ws, fila, j, conteo.get(res) or None, formato=MILES,
                        alineacion=Alignment(horizontal="center"), borde=BORDE)
         fila += 2
 
@@ -320,13 +330,13 @@ def _hoja_detalle(wb: Workbook, nombre_hoja: str, titulo: str, corte: date, fila
     inicio_grupo = 1
     for col, (texto, ancho, grupo) in enumerate(columnas, start=1):
         ws.column_dimensions[get_column_letter(col)].width = ancho
-        _celda(ws, 5, col, texto, F_ENCABEZADO, alineacion=A_CENTRO, relleno=R_ENCABEZADO)
+        _celda(ws, 5, col, texto, F_ENCABEZADO, alineacion=A_CENTRO, relleno=R_ENCABEZADO, borde=BORDE)
         siguiente = columnas[col][2] if col < len(columnas) else None
         if siguiente != grupo:
             relleno = PatternFill("solid", start_color=BANDAS[grupo], end_color=BANDAS[grupo])
             for k in range(inicio_grupo, col + 1):
-                _celda(ws, 4, k, None, relleno=relleno)
-            _celda(ws, 4, inicio_grupo, nombres_banda[grupo], F_BANDA, relleno=relleno)
+                _celda(ws, 4, k, None, relleno=relleno, borde=BORDE)
+            _celda(ws, 4, inicio_grupo, nombres_banda[grupo], F_BANDA, relleno=relleno, borde=BORDE)
             if col > inicio_grupo:
                 ws.merge_cells(start_row=4, start_column=inicio_grupo, end_row=4, end_column=col)
             ws.cell(row=4, column=inicio_grupo).alignment = Alignment(horizontal="center")
@@ -357,7 +367,7 @@ def _hoja_detalle(wb: Workbook, nombre_hoja: str, titulo: str, corte: date, fila
             celda.font = F_NORMAL
             celda.border = BORDE
             if titulo_col in ("Monto asignado", "Recuperado", "Saldo"):
-                celda.number_format = PESOS
+                celda.number_format = pesos(valor)
                 celda.alignment = A_DER
             elif titulo_col.startswith("Fecha"):
                 celda.number_format = FECHA

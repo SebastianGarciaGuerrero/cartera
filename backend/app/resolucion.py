@@ -1,7 +1,7 @@
 """
 Resolución de cada cobranza: en qué está, en palabras que entiende el cliente.
 
-Es la columna que más se mira del informe de estado de cartera. Hay dos:
+Es la columna que más se mira del informe general (estado de la cartera). Hay dos:
 
   Extrajudicial → sale de los datos, en este orden:
       1. Cobranza cerrada: pagada, castigo, deudor fallecido, devuelta…
