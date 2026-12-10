@@ -372,11 +372,6 @@
   .ficha-caso-fila { align-items: flex-start; }
   .lista-cambios-etapa li { grid-template-columns: 1fr; gap: 2px; }
 }
-/* Los resultados de "Registrar gestión" en 2 columnas (en pantallas muy anchas, en una fila). */
-.ficha-gestiones .resultados { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (min-width: 1500px) {
-  .ficha-gestiones .resultados { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
 .ficha-grilla .lista-contactos { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
 .ficha-grilla .lista-contactos .suave { min-width: 70px; font-size: 13px; }
 
@@ -467,7 +462,7 @@
 .campo-gestion { display: flex; flex-direction: column; gap: 6px; }
 .campo-gestion .etiqueta-campo { margin-bottom: 0; font-size: 14px; }
 textarea.texto-gestion {
-  width: 100%; min-height: 104px; font: inherit; font-size: 15px; line-height: 1.45; padding: 10px 12px;
+  width: 100%; min-height: 76px; font: inherit; font-size: 15px; line-height: 1.45; padding: 10px 12px;
   border: 2px solid var(--acento); border-radius: 10px; background: #fff; resize: vertical;
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.04);
 }
@@ -509,23 +504,21 @@ textarea.texto-gestion:focus { outline: none; box-shadow: 0 0 0 4px rgba(63, 63,
 .menu-d-detalle { color: var(--texto-suave); font-size: 12px; white-space: nowrap; }
 .menu-d-lista hr { border: none; border-top: 1px solid var(--borde); margin: 4px 0; }
 
-/* Registrar gestión compacto: resultados en una fila y el botón junto al próximo contacto */
-.resultados.resultados-fila { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; border: 1px solid var(--borde); border-radius: 10px; overflow: hidden; margin-bottom: 12px; }
-.ficha-gestiones .resultados.resultados-fila { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.resultados-fila .resultado-opcion {
-  border: none; border-left: 1px solid var(--borde); border-radius: 0; box-shadow: none; padding: 8px 4px;
-  justify-content: center; text-align: center; font-weight: 600; font-size: 13px; color: var(--texto-suave); background: var(--tarjeta);
+/* Registrar gestión minimalista: pestañas chicas en la línea del título, sin etiquetas que sobren */
+.resultados-pestanas { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: var(--fondo); border-radius: 9px; }
+.resultados-pestanas button {
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--texto-suave); background: none; border: none;
+  border-radius: 7px; padding: 5px 11px; cursor: pointer; white-space: nowrap;
 }
-.resultados-fila .resultado-opcion:first-child { border-left: none; }
-.resultados-fila .resultado-opcion.elegida { background: var(--acento); color: #fff; box-shadow: none; }
+.resultados-pestanas button:hover { color: var(--texto); }
+.resultados-pestanas button.elegida { background: var(--tarjeta); color: var(--texto); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+.chips-tipo .chip { font-size: 12px; padding: 3px 9px; }
 .pie-gestion { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .proximo-en-linea { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
-.proximo-en-linea input { padding: 4px 6px; }
+.proximo-en-linea input { padding: 3px 6px; font-size: 13px; }
 .boton-registrar { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
 .boton-registrar kbd { font: 11px Consolas, monospace; background: rgba(255, 255, 255, 0.18); border-radius: 4px; padding: 1px 5px; }
 @media (max-width: 760px) {
-  .resultados.resultados-fila, .ficha-gestiones .resultados.resultados-fila { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .resultados-fila .resultado-opcion:last-child:nth-child(odd) { grid-column: span 2; }
   .ficha-der { margin-left: 0; }
   .boton-registrar { margin-left: 0; width: 100%; justify-content: center; }
 }
@@ -536,9 +529,6 @@ textarea.texto-gestion:focus { outline: none; box-shadow: 0 0 0 4px rgba(63, 63,
 @media (max-width: 1500px) {
   .ficha-l2 .ciclo-texto .suave { display: none; }
   .ficha-gestiones { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
-}
-@media (max-height: 820px) {
-  textarea.texto-gestion { min-height: 76px; }
 }
 
 /* ---------- Gestiones editables: "editado" como en WhatsApp ---------- */
@@ -594,7 +584,8 @@ textarea.texto-gestion:focus { outline: none; box-shadow: 0 0 0 4px rgba(63, 63,
 /* Título del formulario de gestión con el menú "Gestión rápida" a la derecha */
 .titulo-gestion { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .titulo-gestion h2 { margin: 0; }
-#registrar-gestion .titulo-gestion { margin-bottom: 10px; }
+#registrar-gestion .titulo-gestion { margin-bottom: 10px; flex-wrap: wrap; }
+#registrar-gestion .form-gestion { gap: 10px; }
 /* Aviso de gestión registrada con "Editar (10)" */
 .aviso-registrada { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .aviso-registrada .btn { flex-shrink: 0; }
@@ -797,7 +788,7 @@ button.copiable:hover { filter: brightness(0.95); text-decoration: underline dot
 /* Agenda: mes completo a la vista (celdas altas que llenan la pantalla) y, al lado, el día */
 .agenda-amplia { grid-template-columns: minmax(0, 2.1fr) minmax(320px, 1fr); margin-top: 8px; }
 .agenda-amplia > .tarjeta, .agenda-lateral > .tarjeta { margin: 0; }
-.agenda-calendario .calendario { grid-template-rows: auto; grid-auto-rows: max(64px, calc((100vh - 370px) / 6)); }
+.agenda-calendario .calendario { grid-template-rows: auto; grid-auto-rows: max(56px, calc((100vh - 470px) / 6)); }
 .agenda-calendario .calendario-dia-semana { grid-row: auto; }
 .agenda-calendario .calendario-celda { min-height: 0; justify-content: flex-start; gap: 2px; overflow: hidden; }
 .calendario-numero { font-weight: 600; }
@@ -809,7 +800,7 @@ button.copiable:hover { filter: brightness(0.95); text-decoration: underline dot
 .calendario-celda.elegido .calendario-evento, .calendario-celda.elegido .calendario-mas { color: #fff; }
 .agenda-calendario .calendario-puntos { display: none; }
 .agenda-lateral { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 16px;
-  max-height: calc(100vh - 32px); overflow: auto; }
+  max-height: calc(100vh - 270px); overflow: auto; }
 .agenda-dia-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .agenda-dia-cabecera h2 { margin: 0; }
 .agenda-dia-cabecera form { flex-basis: 100%; }
@@ -1088,3 +1079,45 @@ ul.acuerdos-pasados > li:last-child { border-bottom: none; }
 .carga-dato-fijo { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .carga-dato-fijo .etiqueta-campo { font-weight: 600; }
 .revision-comparacion .btn { align-self: flex-start; margin-top: 6px; }
+/* Registrar gestión: comentario opcional de una línea (promesa) y la cuota que se paga en un selector */
+#registrar-gestion textarea.texto-gestion[rows="1"] { min-height: 42px; }
+label.elegir-cuota { display: flex; flex-direction: row; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 13px; }
+.elegir-cuota select { flex: 1; min-width: 0; }
+/* Listas paginadas (sin scroll de la página): la versión chica "‹ 1 de 3 ›" para secciones de la agenda */
+.paginacion-compacta { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
+.paginacion-compacta button {
+  font: inherit; font-size: 16px; line-height: 1; width: 24px; height: 24px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--borde); background: var(--tarjeta); color: var(--texto);
+}
+.paginacion-compacta button:disabled { opacity: 0.35; cursor: default; }
+.agenda-seccion-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.agenda-seccion-cabecera .subtitulo { margin: 14px 0 4px; }
+.paginacion { margin-top: 12px; }
+/* El menú lateral no alarga la página: queda fijo a la altura de la ventana y, si no cabe, se desplaza solo él. */
+@media (min-width: 761px) {
+  .sidebar { position: sticky; top: 0; height: 100vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.2) transparent; }
+}
+/* Panel: las cifras en una sola fila en pantallas anchas (antes la última bajaba sola a otra fila) */
+@media (min-width: 1200px) {
+  .kpis.kpis-panel { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}
+/* Gestiones rápidas como autocompletado bajo "¿Qué pasó?" (flota: no empuja el formulario) */
+.campo-gestion { position: relative; }
+.sugerencias-gestion {
+  position: absolute; top: 100%; left: 0; right: 0; z-index: 20; margin: 4px 0 0; padding: 4px; list-style: none;
+  background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+.sugerencias-gestion li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 10px; border-radius: 7px; cursor: pointer; font-size: 13px; }
+.sugerencias-gestion li .suave { font-size: 12px; white-space: nowrap; }
+.sugerencias-gestion li:hover, .sugerencias-gestion li.activa { background: var(--fondo); }
+/* Etapa de resolución: etiqueta con punto de color (detalle al pasar el mouse) */
+.resolucion { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 2px 9px;
+  border-radius: 999px; white-space: nowrap; cursor: help; background: #f1f1f3; color: var(--texto); }
+.resolucion i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.resolucion-detalle { font-weight: 400; opacity: 0.85; }
+.resolucion-por_contactar { background: #f1f1f3; color: #52525b; }
+.resolucion-compromiso { background: #d3f5e2; color: #067647; }
+.resolucion-en_riesgo { background: #fee4e2; color: #b42318; }
+.resolucion-en_espera { background: #fef0c7; color: #b54708; }
+.resolucion-judicial { background: #e0edff; color: #175cd3; }
+.resolucion-terminada { background: #e7ebef; color: #475467; }

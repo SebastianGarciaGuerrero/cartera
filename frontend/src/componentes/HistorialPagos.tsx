@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { DetallePago } from './DetallePago'
 import type { Pago } from '../api/tipos'
+import { Paginacion, useFilasQueCaben, usePaginado } from './Paginacion'
 import { BotonCerrar, cierreDeFondo, fechaLegible, NOMBRE_FORMA, nombreCuota, Plata } from './utiles'
 
 // Cuánto debía al llegar, cuánto ha pagado y cuánto debe hoy, con el
@@ -113,10 +114,14 @@ export function ListaPagos({ deudorId, cobranzaId, filtro, alNavegar }: {
   const varias = Boolean(deudorId || filtro)
   const { data: pagos, isLoading } = usePagos(filtro ?? (deudorId ? { deudor_id: deudorId } : { cobranza_id: cobranzaId }))
   const [abierto, setAbierto] = useState<string | null>(null)
+  // Los que caben en la pantalla, en páginas.
+  const [refLista, porPagina] = useFilasQueCaben(Boolean(pagos))
+  const { visibles, ...paginas } = usePaginado(pagos, porPagina, JSON.stringify(filtro ?? null))
   if (isLoading) return <p className="suave">Cargando…</p>
   return (
-    <ul className="historial-pagos">
-      {pagos?.map((p) => {
+    <>
+    <ul className="historial-pagos" ref={refLista}>
+      {visibles.map((p) => {
         const abiertoEste = abierto === p.id
         return (
           <li key={p.id} className={[abiertoEste ? 'abierto' : '', p.anulado_at ? 'pago-anulado' : ''].join(' ')}>
@@ -138,5 +143,7 @@ export function ListaPagos({ deudorId, cobranzaId, filtro, alNavegar }: {
       })}
       {pagos?.length === 0 && <li className="vacio">{filtro ? 'No hay pagos en estas fechas.' : 'Aún no hay pagos registrados.'}</li>}
     </ul>
+    <Paginacion {...paginas} nombre="pagos" />
+    </>
   )
 }

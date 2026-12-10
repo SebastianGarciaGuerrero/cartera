@@ -1275,6 +1275,48 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       ejecutivo_id: ejecutivoDe(c), ejecutivo_nombre: db.usuarios.find((u) => u.id === ejecutivoDe(c))?.nombre ?? null,
       filial_nombre: db.filiales.find((f) => f.id === c.filial_id)?.nombre ?? null }
   }
+  // Resolución de la cobranza con su etapa (versión simple de app/resolucion.py, solo para la demo).
+  if (metodo === 'GET' && url === '/cobranzas/resoluciones') {
+    const ETAPAS: Record<string, [string, string]> = {
+      por_contactar: ['Por contactar', 'Aún sin compromiso: recién asignada o en gestión.'],
+      compromiso: ['Con compromiso', 'El deudor se comprometió: promesa de pago, acuerdo al día o abonos.'],
+      en_riesgo: ['En riesgo', 'Acuerdo con cuotas atrasadas, se niega a pagar o no hay cómo contactarlo.'],
+      en_espera: ['En espera', 'Depende de otro: reclamo, pago por confirmar, gastos de cobranza, suspendida, fallecido u otra.'],
+      judicial: ['Judicial', 'Para demandar o con demanda: ver la resolución judicial.'],
+      terminada: ['Terminada', 'Pagada, devuelta al cliente, cerrada o castigo.'],
+    }
+    const res = (clave: string, nombre: string, etapa: string, detalle = '') => ({
+      clave, nombre, tono: 'neutro', detalle, significado: '',
+      etapa: { clave: etapa, nombre: ETAPAS[etapa][0], tono: 'neutro', significado: ETAPAS[etapa][1] }, judicial: null,
+    })
+    const diaHoy = hoy()
+    const ids = ([] as string[]).concat((config.params?.ids as string[] | string | undefined) ?? [])
+    const salida: Record<string, unknown> = {}
+    for (const id of ids) {
+      const c = db.cobranzas.find((x) => x.id === id)
+      if (!c) continue
+      const sit = (c as { situacion?: string | null }).situacion
+      const acuerdo = db.acuerdos.find((a) => a.cobranza_id === c.id && a.estado === 'vigente')
+      const vencidas = acuerdo ? acuerdo.cuotas.filter((q) => q.estado !== 'pagada' && q.fecha_vencimiento < diaHoy).length : 0
+      const ultima = db.gestiones.filter((g) => g.cobranza_id === c.id).sort((a, b) => b.fecha_gestion.localeCompare(a.fecha_gestion))[0]
+      const codigo = ultima ? db.tiposGestion.find((t) => t.id === ultima.tipo_id)?.codigo : null
+      const etapa = etapaDe(c)
+      salida[id] = c.estado === 'pagada' ? res('pagado', 'Pagado', 'terminada')
+        : c.estado === 'castigo' ? res('castigo', 'Castigo', 'terminada')
+          : !['activa', 'acuerdo_pago', 'judicial'].includes(c.estado) ? res('cerrada', 'Cerrada', 'terminada')
+            : sit ? res(sit, NOMBRE_SITUACION[sit] ?? 'Otra situación', 'en_espera', (c as { situacion_nota?: string | null }).situacion_nota ?? '')
+              : acuerdo && vencidas ? res('acuerdo_atrasado', 'Acuerdo con cuotas atrasadas', 'en_riesgo', `${vencidas} cuota(s) vencida(s)`)
+                : acuerdo ? res('acuerdo_al_dia', 'Acuerdo de pago al día', 'compromiso')
+                  : db.pagos.some((x) => x.cobranza_id === c.id && !(x as { anulado_at?: string }).anulado_at) ? res('abona_sin_acuerdo', 'Abona sin acuerdo', 'compromiso')
+                    : etapa === 'para_demanda' ? res('para_demanda', 'Para demanda', 'judicial')
+                      : etapa === 'judicial' ? res('judicial', 'En cobranza judicial', 'judicial')
+                        : codigo === 'promesa_pago' ? res('promesa', 'Promesa de pago', 'compromiso')
+                          : codigo === 'negativa_pago' ? res('negativa', 'Se niega a pagar', 'en_riesgo')
+                            : !ultima ? res('sin_gestion', 'Sin gestiones aún', 'por_contactar')
+                              : res('en_gestion', 'En gestión', 'por_contactar')
+    }
+    return ok(config, salida)
+  }
   if (metodo === 'GET' && url === '/cobranzas/buscar') {
     const q = (params.q ?? '').toLowerCase()
     const lista = db.cobranzas.filter((c) => {

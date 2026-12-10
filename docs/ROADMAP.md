@@ -41,6 +41,16 @@
   filial y glosario; una hoja por filial con las 3 últimas gestiones y
   trámites, siguiendo el formato del informe que ya se enviaba.
 
+## Gestiones rápidas propias de cada usuario (pendiente)
+
+- Hoy las gestiones rápidas son una lista fija (no contesta, buzón de voz,
+  número equivocado, WhatsApp enviado…) que se sugiere al escribir en
+  "¿Qué pasó?" y deja listos tipo, texto y próximo contacto.
+- Pendiente: que cada usuario pueda agregar, editar, ordenar y ocultar las
+  suyas (nombre, tipo de gestión, texto y en cuántos días hábiles va el
+  próximo contacto), con las del sistema como punto de partida; y que el
+  administrador pueda dejar un juego por defecto para toda la organización.
+
 ## Pendientes en pausa
 
 Acordados, pero en espera hasta que se pidan:

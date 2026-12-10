@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, mensajeDeError } from '../api/client'
 import { useAuth } from '../auth'
 import type { Cobranza, ItemAgenda, SeccionAgenda, TipoItemAgenda, TipoRecordatorio, Usuario } from '../api/tipos'
 import { Plata, fechaLegible } from '../componentes/utiles'
+import { Paginacion, usePaginado } from '../componentes/Paginacion'
 
 // Agenda: lo que hay que hacer cada día, armado solo con lo que ya está en
 // el sistema (próximos contactos y promesas de las gestiones, cuotas por
@@ -178,20 +179,12 @@ export default function Agenda() {
     )
   }
 
-  function Secciones({ lista, vacio }: { lista: ItemAgenda[]; vacio: string }) {
-    if (lista.length === 0) return <p className="suave">{vacio}</p>
-    return (
-      <>
-        {porSeccion(lista).map((g) => (
-          <div key={g.seccion} className="agenda-seccion">
-            <h3 className="subtitulo">{g.nombre} ({g.items.length})</h3>
-            <ul className="agenda-lista">
-              {g.items.map((i, n) => <Item key={n} i={i} />)}
-            </ul>
-          </div>
-        ))}
-      </>
-    )
+  // Se llama como función (no como componente): así cada sección paginada conserva su página.
+  function secciones(lista: ItemAgenda[], vacio: string) {
+    if (lista.length === 0) return vacio ? <p className="suave">{vacio}</p> : null
+    return porSeccion(lista).map((g) => (
+      <SeccionPaginada key={g.seccion} nombre={g.nombre} items={g.items} render={(i, n) => <Item key={n} i={i} />} />
+    ))
   }
 
   return (
@@ -260,16 +253,35 @@ export default function Agenda() {
               <h2>{dia === hoy ? 'Hoy' : fechaLegible(dia)}</h2>
               <NuevoRecordatorio fecha={dia} />
             </div>
-            <Secciones lista={delDia} vacio="Nada agendado para este día." />
+            {secciones(delDia, 'Nada agendado para este día.')}
           </section>
           {atrasados.length > 0 && (
             <section className="tarjeta agenda-atrasados">
               <h2>Atrasado ({atrasados.length})</h2>
-              <Secciones lista={atrasados} vacio="" />
+              {secciones(atrasados, '')}
             </section>
           )}
         </div>
       </div>
+    </div>
+  )
+}
+
+/** Una sección de la agenda (llamadas, cuotas…) de a pocas: el resto, con ‹ › sin alargar la página. */
+const POR_SECCION = 4
+function SeccionPaginada({ nombre, items, render }: {
+  nombre: string; items: ItemAgenda[]; render: (i: ItemAgenda, n: number) => ReactNode
+}) {
+  const { visibles, ...paginas } = usePaginado(items, POR_SECCION)
+  return (
+    <div className="agenda-seccion">
+      <div className="agenda-seccion-cabecera">
+        <h3 className="subtitulo">{nombre} ({items.length})</h3>
+        <Paginacion {...paginas} nombre="" compacta />
+      </div>
+      <ul className="agenda-lista">
+        {visibles.map((i, n) => render(i, paginas.pagina * POR_SECCION + n))}
+      </ul>
     </div>
   )
 }

@@ -10,6 +10,7 @@ import {
   EtiquetaEstado, MESES, MESES_CORTOS, NOMBRE_ESTADO, Plata, clp, compacto, fechaLegible, rutConPuntos,
   nombreCuota,
 } from '../componentes/utiles'
+import { Paginacion, useFilasQueCaben } from '../componentes/Paginacion'
 import { CLASE_CUOTA, NOMBRE_CUOTA, NOMBRE_FORMA } from '../componentes/Finanzas'
 
 // Portal de clientes (rol 'mandante'): lo que el cliente del estudio ve de
@@ -156,17 +157,18 @@ function GraficoRecupero({ meses }: { meses: ResumenPortal['meses'] }) {
 // ------------------------------------------------------------ cartera
 
 const ESTADOS = Object.keys(NOMBRE_ESTADO) as EstadoCobranza[]
-const POR_PAGINA = 25
 
 export function PortalCartera() {
   const { etiqueta } = useAuth()
   const [busqueda, setBusqueda] = useState('')
   const [estado, setEstado] = useState('')
   const [pagina, setPagina] = useState(0)
+  // Solo los casos que caben en la pantalla; el resto, en más páginas.
+  const [refTabla, POR_PAGINA] = useFilasQueCaben()
   const q = busqueda.trim()
 
   const { data, isLoading } = useQuery({
-    queryKey: ['portal', 'cobranzas', q, estado, pagina],
+    queryKey: ['portal', 'cobranzas', q, estado, pagina, POR_PAGINA],
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const params: Record<string, string> = { skip: String(pagina * POR_PAGINA), limit: String(POR_PAGINA) }
@@ -193,7 +195,7 @@ export function PortalCartera() {
       </div>
 
       {isLoading ? <div className="pantalla-carga">Cargando…</div> : (
-        <div className="tabla-desplazable">
+        <div className="tabla-desplazable" ref={refTabla}>
           <table className="tabla">
             <thead>
               <tr>
@@ -225,15 +227,8 @@ export function PortalCartera() {
         </div>
       )}
 
-      {total > POR_PAGINA && (
-        <div className="paginacion">
-          <button className="btn btn-chico btn-secundario" disabled={pagina === 0}
-            onClick={() => setPagina((p) => Math.max(0, p - 1))}>← Anterior</button>
-          <span className="suave">Página {pagina + 1} de {totalPaginas} · {total} casos</span>
-          <button className="btn btn-chico btn-secundario" disabled={pagina + 1 >= totalPaginas}
-            onClick={() => setPagina((p) => p + 1)}>Siguiente →</button>
-        </div>
-      )}
+      <Paginacion pagina={Math.min(pagina, totalPaginas - 1)} setPagina={setPagina} total={total}
+        porPagina={POR_PAGINA} nombre="casos" />
     </>
   )
 }

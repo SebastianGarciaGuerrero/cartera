@@ -106,7 +106,7 @@ function Contenido({ p }: { p: DatosPanel }) {
 
   return (
     <>
-      <section className="kpis">
+      <section className="kpis kpis-panel">
         <div className="kpi kpi-hero">
           <span className="kpi-titulo">Recuperado en el período</span>
           <span className="kpi-valor">{clp(total)}</span>
@@ -213,8 +213,9 @@ function Contenido({ p }: { p: DatosPanel }) {
 function GraficoMeses({ meses }: { meses: Mes[] }) {
   const [activo, setActivo] = useState<number | null>(null)
   const maximo = useMemo(() => Math.max(1, ...meses.map((m) => Number(m.total))), [meses])
-  const ancho = 720
-  const alto = 220
+  // Más ancho que alto: el gráfico no alarga la página en pantallas anchas.
+  const ancho = 960
+  const alto = 200
   const margenIzq = 56
   const margenAbajo = 26
   const altoUtil = alto - margenAbajo - 10
