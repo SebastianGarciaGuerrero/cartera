@@ -17,7 +17,11 @@ import type { TrabajoReciente } from '../componentes/TrabajosEnCurso'
 //    actualizar las cobranzas que ya existen.
 //  - Gestiones: con su tipo, fecha, persona y próximo contacto; cada fila
 //    se ubica por N° de cobranza, ID cliente o RUT del deudor.
+//  - Acuerdos: uno por fila, con el pie y las cuotas ya pagadas (misma
+//    lógica que la ficha: descuentan el saldo y entran al recupero).
 // Las cargas corren en segundo plano: se ve el avance y el resultado.
+
+type Pestana = 'cobranzas' | 'gestiones' | 'acuerdos'
 
 export default function CargaMasiva() {
   const { puede } = useAuth()
@@ -27,8 +31,7 @@ export default function CargaMasiva() {
   const pedida = params.get('trabajo')
   const retomar = (trabajos ?? []).find((t) => t.id === pedida)
     ?? (trabajos ?? []).find((t) => enCurso(t) && PESTANA_TRABAJO[t.tipo])
-  const [elegida, setElegida] = useState<'cobranzas' | 'gestiones' | null>(
-    (params.get('tipo') as 'cobranzas' | 'gestiones' | null) ?? null)
+  const [elegida, setElegida] = useState<Pestana | null>((params.get('tipo') as Pestana | null) ?? null)
   const pestana = elegida ?? (retomar ? PESTANA_TRABAJO[retomar.tipo] : null)
     ?? (puede('carga_masiva') ? 'cobranzas' : 'gestiones')
   const setPestana = setElegida
@@ -51,11 +54,18 @@ export default function CargaMasiva() {
             Gestiones
           </button>
         )}
+        {puede('carga_masiva') && (
+          <button className={pestana === 'acuerdos' ? 'pestana activa' : 'pestana'} onClick={() => setPestana('acuerdos')}>
+            Acuerdos y pagos
+          </button>
+        )}
       </div>
 
       {pestana === 'cobranzas'
         ? <CargaCobranzas retomar={enEsta('carga_cobranzas')} />
-        : <CargaGestiones retomar={enEsta('carga_gestiones')} />}
+        : pestana === 'acuerdos'
+          ? <CargaPorFila key="acuerdos" tipo="acuerdos" retomar={enEsta('carga_acuerdos')} />
+          : <CargaPorFila key="gestiones" tipo="gestiones" retomar={enEsta('carga_gestiones')} />}
     </>
   )
 }
@@ -136,7 +146,7 @@ function Progreso({ trabajoId, alTerminar, revision }: {
   trabajoId: string
   alTerminar?: () => void
   /** Revisión antes de subir: se muestra el resumen con "Subir" en vez del resultado. */
-  revision?: { tipo: 'cobranzas' | 'gestiones'; informado?: Informado; alSubir?: () => void; subiendo?: boolean }
+  revision?: { tipo: Pestana; informado?: Informado; alSubir?: () => void; subiendo?: boolean }
 }) {
   const qc = useQueryClient()
   const { data: t } = useTrabajo(trabajoId)
@@ -174,6 +184,7 @@ function Progreso({ trabajoId, alTerminar, revision }: {
             {r.ya_existian > 0 && <li><span>Ya existían (no se tocaron)</span><strong>{r.ya_existian.toLocaleString('es-CL')}</strong></li>}
             {r.deudores_nuevos > 0 && <li><span>Deudores nuevos</span><strong>{r.deudores_nuevos.toLocaleString('es-CL')}</strong></li>}
             {r.contactos_agregados > 0 && <li><span>Teléfonos y correos agregados a deudores existentes</span><strong>{r.contactos_agregados.toLocaleString('es-CL')}</strong></li>}
+            {(r.acuerdos_creados ?? 0) > 0 && <li><span>{r.simulacion ? 'Acuerdos que se registrarían' : 'Acuerdos registrados'}</span><strong>{(r.acuerdos_creados ?? 0).toLocaleString('es-CL')}</strong></li>}
             {r.gestiones_creadas > 0 && <li><span>{r.simulacion ? 'Gestiones que se registrarían' : 'Gestiones registradas'}</span><strong>{r.gestiones_creadas.toLocaleString('es-CL')}</strong></li>}
             {r.filiales_creadas.length > 0 && <li><span>Filiales creadas</span><strong>{r.filiales_creadas.join(', ')}</strong></li>}
             {r.campos_creados.length > 0 && <li><span>Datos adicionales creados</span><strong>{r.campos_creados.join(', ')}</strong></li>}
@@ -248,20 +259,22 @@ interface Informado { cuentas: string; monto: string }
 function ResumenRevision({ r, trabajoId, tipo, informado, alSubir, subiendo }: {
   r: ResultadoCarga
   trabajoId: string
-  tipo: 'cobranzas' | 'gestiones'
+  tipo: Pestana
   informado?: Informado
   alSubir?: () => void
   subiendo?: boolean
 }) {
   const errores = r.total_errores
-  const validas = tipo === 'cobranzas' ? r.cobranzas_creadas + r.cobranzas_actualizadas : r.gestiones_creadas
+  const validas = tipo === 'cobranzas' ? r.cobranzas_creadas + r.cobranzas_actualizadas
+    : tipo === 'acuerdos' ? (r.acuerdos_creados ?? 0) : r.gestiones_creadas
   const filiales = Object.entries(r.nuevas_por_filial ?? {})
   const capital = filiales.reduce((s, [, f]) => s + f.capital, 0)
   const cuentasInf = informado?.cuentas ? Number(informado.cuentas) : null
   const montoInf = informado?.monto ? Number(soloDigitos(informado.monto)) : null
   const cuadraCuentas = cuentasInf == null ? null : cuentasInf === r.cobranzas_creadas
   const cuadraMonto = montoInf == null ? null : montoInf === capital
-  const que = tipo === 'cobranzas' ? (validas === 1 ? 'cuenta nueva' : 'cuentas nuevas') : (validas === 1 ? 'gestión' : 'gestiones')
+  const que = tipo === 'cobranzas' ? (validas === 1 ? 'cuenta nueva' : 'cuentas nuevas')
+    : tipo === 'acuerdos' ? (validas === 1 ? 'acuerdo' : 'acuerdos') : (validas === 1 ? 'gestión' : 'gestiones')
 
   return (
     <div className="revision">
@@ -271,7 +284,7 @@ function ResumenRevision({ r, trabajoId, tipo, informado, alSubir, subiendo }: {
           <strong>{errores ? `${errores.toLocaleString('es-CL')} fila${errores === 1 ? '' : 's'} con problemas` : 'Todo listo para subir'}</strong>
           <span>
             {r.filas_procesadas.toLocaleString('es-CL')} filas revisadas · {validas.toLocaleString('es-CL')} {que} listas
-            {tipo === 'cobranzas' && r.ya_existian > 0 && ` · ${r.ya_existian.toLocaleString('es-CL')} ya estaban (se saltan)`}
+            {tipo !== 'gestiones' && r.ya_existian > 0 && ` · ${r.ya_existian.toLocaleString('es-CL')} ya estaban (se saltan)`}
           </span>
         </div>
       </div>
@@ -623,16 +636,54 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
   )
 }
 
-// ------------------------------------------------------------ gestiones
+// ------------------------------------------------------------ gestiones y acuerdos
 
-function CargaGestiones({ retomar }: { retomar: TrabajoReciente | null }) {
+/** Lo que cambia entre la carga de gestiones y la de acuerdos (las dos: una fila = un registro). */
+const POR_FILA = {
+  gestiones: {
+    ruta: '/importar/gestiones', plantilla: '/importar/plantilla-gestiones', trabajo: 'carga_gestiones',
+    descripcion: 'Un Excel con una gestión por fila.',
+    columnas: (
+      <>
+        <li><strong>Para ubicar la cuenta</strong> (una basta): N° cobranza, llave (filial + ID, ej. VITACURA123456), ID cliente o RUT del deudor.</li>
+        <li><strong>Gestión</strong>: el texto. <strong>Tipo</strong>: Llamada, WhatsApp, Correo… (opcional).</li>
+        <li><strong>Fecha</strong>, <strong>Persona</strong> y <strong>Próximo contacto</strong> (opcionales).</li>
+      </>
+    ),
+    titulo: '¿Subir estas gestiones?',
+    detalle: (n: number) => <p>Se van a registrar <strong>{n.toLocaleString('es-CL')} gestiones</strong> como masivas.
+      Las filas con errores no se suben. Si algo sale mal, el administrador puede deshacer la carga completa.</p>,
+    cuenta: (r?: ResultadoCarga | null) => r?.gestiones_creadas ?? 0,
+  },
+  acuerdos: {
+    ruta: '/importar/acuerdos', plantilla: '/importar/plantilla-acuerdos', trabajo: 'carga_acuerdos',
+    descripcion: 'Un Excel con un acuerdo de pago por fila: se registra igual que en la ficha, con el pie y las cuotas que ya se pagaron.',
+    columnas: (
+      <>
+        <li><strong>Para ubicar la cuenta</strong> (una basta): N° cobranza, llave, ID cliente (con Filial) o RUT del deudor.</li>
+        <li><strong>Monto cuota</strong>, <strong>N° cuotas</strong> y <strong>Primera cuota</strong> (fecha). Opcionales: Pie, Fecha pie, Fecha acuerdo, Monto total.</li>
+        <li><strong>Cuotas pagadas</strong> y <strong>Pie pagado</strong> (Sí/No): se registran como pagos en su fecha de vencimiento y descuentan el saldo.</li>
+        <li>Desglose de la cuota (opcional): <strong>Capital</strong>, <strong>Interés</strong>, <strong>Honorarios</strong>, <strong>Comisión</strong>.</li>
+        <li><strong>Estado</strong>: Vigente, Pagado (paga todas las cuotas) o Suspendido (lo da de baja). <strong>Etapas</strong>: aceptado, tarjeta, notaría, legalizado, en marcha.</li>
+      </>
+    ),
+    titulo: '¿Subir estos acuerdos?',
+    detalle: (n: number) => <p>Se van a registrar <strong>{n.toLocaleString('es-CL')} acuerdos</strong> con sus pagos.
+      Cada uno queda en la ficha de su cobranza como si se hubiera ingresado a mano. Las filas con errores no se suben,
+      y si vuelves a subir la misma planilla, los acuerdos que ya están se saltan.</p>,
+    cuenta: (r?: ResultadoCarga | null) => r?.acuerdos_creados ?? 0,
+  },
+} as const
+
+function CargaPorFila({ tipo, retomar }: { tipo: 'gestiones' | 'acuerdos'; retomar: TrabajoReciente | null }) {
+  const cfg = POR_FILA[tipo]
   const yo = useAuth().usuario?.id
   const qc = useQueryClient()
-  const [clienteId, setClienteId] = useEnMemoria(`${yo}.gestiones.clienteId`, '')
-  const [archivo, setArchivo] = useEnMemoria<File | null>(`${yo}.gestiones.archivo`, null)
-  const [revisionId, setRevisionId] = useEnMemoria<string | null>(`${yo}.gestiones.revisionId`, null)
-  const [subidaId, setSubidaId] = useEnMemoria<string | null>(`${yo}.gestiones.subidaId`, null)
-  const [descartado, setDescartado] = useEnMemoria<string | null>(`${yo}.gestiones.descartado`, null)
+  const [clienteId, setClienteId] = useEnMemoria(`${yo}.${tipo}.clienteId`, '')
+  const [archivo, setArchivo] = useEnMemoria<File | null>(`${yo}.${tipo}.archivo`, null)
+  const [revisionId, setRevisionId] = useEnMemoria<string | null>(`${yo}.${tipo}.revisionId`, null)
+  const [subidaId, setSubidaId] = useEnMemoria<string | null>(`${yo}.${tipo}.subidaId`, null)
+  const [descartado, setDescartado] = useEnMemoria<string | null>(`${yo}.${tipo}.descartado`, null)
   const [confirmando, setConfirmando] = useState(false)
   const [error, setError] = useState('')
   const { data: clientes } = useQuery({
@@ -645,11 +696,11 @@ function CargaGestiones({ retomar }: { retomar: TrabajoReciente | null }) {
       form.append('archivo', f)
       if (clienteId) form.append('cliente_id', clienteId)
       if (simular) form.append('simular', 'true')
-      return (await api.post<{ trabajo_id: string }>('/importar/gestiones', form)).data.trabajo_id
+      return (await api.post<{ trabajo_id: string }>(cfg.ruta, form)).data.trabajo_id
     },
     onSuccess: (id, { f, simular }) => {
       setError('')
-      vigilarTrabajo(qc, { id, tipo: 'carga_gestiones', archivo: f.name })
+      vigilarTrabajo(qc, { id, tipo: cfg.trabajo, archivo: f.name })
       if (simular) { setRevisionId(id); return }
       setConfirmando(false); setSubidaId(id)
     },
@@ -664,7 +715,7 @@ function CargaGestiones({ retomar }: { retomar: TrabajoReciente | null }) {
     <>
       {activo ? (
         <section className="tarjeta carga-tarjeta">
-          <h2>Subiendo {archivo?.name ?? retomar?.archivo ?? 'gestiones'}</h2>
+          <h2>Subiendo {archivo?.name ?? retomar?.archivo ?? tipo}</h2>
           <Progreso trabajoId={activo} />
           <button className="btn btn-secundario separado"
             onClick={() => { setSubidaId(null); setDescartado(activo); setArchivo(null); setRevisionId(null) }}>
@@ -676,16 +727,12 @@ function CargaGestiones({ retomar }: { retomar: TrabajoReciente | null }) {
           <section className="tarjeta carga-tarjeta">
             <h2><span className="paso-numero">1</span> Archivo</h2>
             <p className="carga-descripcion">
-              Un Excel con una gestión por fila. Primero se revisa completo y te muestra el resultado;
+              {cfg.descripcion} Primero se revisa completo y te muestra el resultado;
               recién al confirmar se guarda.
             </p>
             <details className="carga-mas">
               <summary>Qué columnas lleva</summary>
-              <ul className="lista-ayuda">
-                <li><strong>Para ubicar la cuenta</strong> (una basta): N° cobranza, llave (filial + ID, ej. VITACURA123456), ID cliente o RUT del deudor.</li>
-                <li><strong>Gestión</strong>: el texto. <strong>Tipo</strong>: Llamada, WhatsApp, Correo… (opcional).</li>
-                <li><strong>Fecha</strong>, <strong>Persona</strong> y <strong>Próximo contacto</strong> (opcionales).</li>
-              </ul>
+              <ul className="lista-ayuda">{cfg.columnas}</ul>
             </details>
             <label className="carga-campo">
               Cliente <span className="suave">(si el archivo usa ID y no trae la columna Cliente)</span>
@@ -703,7 +750,7 @@ function CargaGestiones({ retomar }: { retomar: TrabajoReciente | null }) {
                   if (f) { setArchivo(f); setRevisionId(null); enviar.mutate({ f, simular: true }) }
                 }} />
               </label>
-              <button className="btn btn-secundario" onClick={() => descargarArchivo('/importar/plantilla-gestiones')}>
+              <button className="btn btn-secundario" onClick={() => descargarArchivo(cfg.plantilla)}>
                 Descargar formato
               </button>
             </div>
@@ -715,7 +762,7 @@ function CargaGestiones({ retomar }: { retomar: TrabajoReciente | null }) {
             <section className="tarjeta carga-tarjeta">
               <h2><span className="paso-numero">2</span> Revisión</h2>
               <Progreso trabajoId={revisionId}
-                revision={{ tipo: 'gestiones', alSubir: archivo ? () => setConfirmando(true) : undefined, subiendo: enviar.isPending }} />
+                revision={{ tipo, alSubir: archivo ? () => setConfirmando(true) : undefined, subiendo: enviar.isPending }} />
             </section>
           )}
         </div>
@@ -723,13 +770,12 @@ function CargaGestiones({ retomar }: { retomar: TrabajoReciente | null }) {
 
       {confirmando && archivo && (
         <ConfirmarSubida
-          titulo="¿Subir estas gestiones?"
-          detalle={<p>Se van a registrar <strong>{(revisado?.resultado?.gestiones_creadas ?? 0).toLocaleString('es-CL')} gestiones</strong> como masivas.
-            Las filas con errores no se suben. Si algo sale mal, el administrador puede deshacer la carga completa.</p>}
+          titulo={cfg.titulo}
+          detalle={cfg.detalle(cfg.cuenta(revisado?.resultado))}
           pendiente={enviar.isPending} error={error}
           alConfirmar={() => enviar.mutate({ f: archivo, simular: false })} alCancelar={() => setConfirmando(false)} />
       )}
-      <CargasAnteriores />
+      {tipo === 'gestiones' && <CargasAnteriores />}
     </>
   )
 }
