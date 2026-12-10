@@ -1,5 +1,5 @@
 """
-Resolución de la cobranza y Excel del estado de cartera: la situación que
+Resolución de la cobranza y Excel del informe general: la situación que
 marca el equipo como resultado de la gestión (reclamo, pendiente solo gastos
 de cobranza…) y la resolución que sale sola de pagos, acuerdos, gestiones y
 trámites judiciales.
@@ -137,11 +137,14 @@ def test_excel_estado_de_cartera(cliente_http, org_a, org_b):
 
     r = cliente_http.get("/api/exportar/estado-cartera", params={"cliente_id": cliente_id}, headers=h)
     assert r.status_code == 200, r.text
-    assert "Estado_de_cartera" in r.headers["content-disposition"]
+    assert "Informe_general" in r.headers["content-disposition"]
     wb = load_workbook(BytesIO(r.content))
     assert wb.sheetnames == ["Resumen", "Iquique", "Temuco"]
 
     resumen = wb["Resumen"]
+    assert resumen["A1"].value == "Informe general"
+    # Montos con punto de miles escrito en el formato (19.000 en cualquier computador).
+    assert '"."' in resumen["C6"].number_format and "," not in resumen["C6"].number_format
     textos = [c for fila in resumen.iter_rows(values_only=True) for c in fila if c is not None]
     for nombre in ("Sin gestiones aún", "En gestión", "Promesa de pago", "Acuerdo de pago al día",
                    "Acuerdo con cuotas atrasadas", "Abona sin acuerdo", "Reclamo", "En cobranza judicial",
@@ -168,6 +171,11 @@ def test_excel_estado_de_cartera(cliente_http, org_a, org_b):
     assert por_deudor["Deudor 008"]["Rol"] == "C-3494-2026"
     assert "Receptor Pérez" in por_deudor["Deudor 008"]["Trámite 1"]
     assert por_deudor["Deudor 601"]["Resolución"] == "Sin gestiones aún"
+    # Cada celda del detalle con su recuadro, para no perderse en la fila.
+    ws = wb["Iquique"]
+    borde = ws.cell(row=6, column=10).border
+    assert all(getattr(borde, lado).style == "thin" for lado in ("left", "right", "top", "bottom"))
+    assert '"."' in ws.cell(row=6, column=5).number_format  # Monto asignado
 
     _, sur_filas = detalle("Temuco")
     por_deudor = {f["Deudor"]: f for f in sur_filas}

@@ -25,7 +25,7 @@ export default function Informes() {
     if (!todos && !clienteId && clientes?.length) setClienteId(clientes[0].id)
   }, [todos, clienteId, clientes])
 
-  // Filiales del cliente elegido (el estado de cartera puede pedirse de una sola).
+  // Filiales del cliente elegido (el informe general puede pedirse de una sola).
   const { data: filiales } = useQuery({
     queryKey: ['filiales', clienteId],
     enabled: Boolean(clienteId),
@@ -59,17 +59,10 @@ export default function Informes() {
       <div className="informes-grilla">
         <section className="tarjeta informe-destacado">
           <div>
-            <h2>Estado de cartera</h2>
+            <h2>Informe general</h2>
             <p className="suave">
-              En qué está cada cobranza, para el equipo y para enviarle al {etiqueta('cliente', 'cliente').toLowerCase()}:
-              su <strong>resolución</strong> (pagado, acuerdo al día o atrasado, abona sin acuerdo, promesa de pago,
-              reclamo, pendiente solo gastos de cobranza…) y, si está demandada, su resolución judicial (encargada a
-              receptor, notificado, embargo…), con sus 3 últimas gestiones y trámites.
-            </p>
-            <p className="suave">
-              Trae una hoja de resumen (cifras, cuántas hay en cada resolución, por {etiqueta('filial', 'filial').toLowerCase()} y
-              qué significa cada una) y una hoja por {etiqueta('filial', 'filial').toLowerCase()}. El reclamo y las demás situaciones
-              se marcan en la cobranza, en "Registrar gestión" → "Reclamo / situación".
+              En qué está cada cobranza (su resolución y, si está demandada, su estado judicial), con un resumen y
+              una hoja por {etiqueta('filial', 'filial').toLowerCase()}. Para el equipo y para el {etiqueta('cliente', 'cliente').toLowerCase()}.
             </p>
           </div>
           <div className="fila">
@@ -91,7 +84,7 @@ export default function Informes() {
             className="btn btn-primario"
             onClick={() => descargar('/exportar/estado-cartera', {
               ...filtroCliente, ...(filialId ? { filial_id: filialId } : {}), cerradas: String(cerradas),
-            }, 'Generando el informe de estado de cartera…')}
+            }, 'Generando el informe general…')}
           >
             Descargar Excel
           </button>

@@ -126,7 +126,7 @@ export default function CobranzaDetalle() {
             <EtiquetaEstado estado={cob.estado} />
             {cob.situacion && ['activa', 'acuerdo_pago', 'judicial'].includes(cob.estado) && (
               <button type="button" className="etiqueta etiqueta-situacion"
-                title={`${cob.situacion_nota ? `${cob.situacion_nota.replace(/[.\s]+$/, '')}. ` : ''}Así sale en el informe de estado de cartera. Clic para registrar que se resolvió.`}
+                title={`${cob.situacion_nota ? `${cob.situacion_nota.replace(/[.\s]+$/, '')}. ` : ''}Así sale en el informe general. Clic para registrar que se resolvió.`}
                 onClick={() => abrirFormulario('situacion')}>
                 {SITUACIONES[cob.situacion].nombre}
               </button>

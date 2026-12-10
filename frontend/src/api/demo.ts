@@ -1478,7 +1478,7 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       const texto = `PROMESA DE PAGO${p.monto ? ` de ${clp(Number(p.monto))}` : ''} para el ${ddmmaaaa(p.fecha)}.`
       gestion = gestionAutomatica(db, cob.id, u.id, 'promesa_pago', conNota(texto, nota, canal), p.fecha)
     } else if (resultado === 'situacion') {
-      // Reclamo, solo gastos…: la resolución del informe de estado de cartera (como app/resolucion.py).
+      // Reclamo, solo gastos…: la resolución del informe general (como app/resolucion.py).
       const marca = cob as { situacion?: string | null; situacion_nota?: string | null; situacion_desde?: string | null }
       const elegida = datos.situacion
       if (!elegida) return error(422, 'Elige la situación de la cobranza.')

@@ -27,7 +27,7 @@
 - Pendiente (Fase C): barra inferior en el celular, pantallas vacías con
   ayuda y "primeros pasos" para el administrador.
 
-## Informe de estado de cartera ✅ (diciembre 2026)
+## Informe general (estado de cartera) ✅ (diciembre 2026)
 
 - Resolución de cada cobranza (en qué está hoy) calculada desde los datos:
   pagado, acuerdo al día o atrasado, abona sin acuerdo, promesa, en gestión,

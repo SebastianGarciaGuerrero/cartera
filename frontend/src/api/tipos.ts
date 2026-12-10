@@ -142,7 +142,7 @@ export type TipoDocumento =
   | 'pagare' | 'factura' | 'letra' | 'cheque' | 'contrato' | 'boleta' | 'credito' | 'otro'
 
 // Situación que marca el equipo como resultado de la gestión (lo que el sistema no puede saber):
-// es la resolución que sale en el informe de estado de cartera. Ver backend app/resolucion.py.
+// es la resolución que sale en el informe general. Ver backend app/resolucion.py.
 export type SituacionCobranza =
   | 'reclamo' | 'solo_gastos' | 'pago_por_confirmar' | 'suspendida_cliente' | 'fallecido' | 'sin_contacto' | 'otra'
 

@@ -146,7 +146,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
   const [proximo, setProximo] = useState('')
   const [promesaFecha, setPromesaFecha] = useState('')
   const [promesaMonto, setPromesaMonto] = useState('')
-  // Situación (reclamo, solo gastos…): es la resolución del informe de estado de cartera. 'ninguna' la quita.
+  // Situación (reclamo, solo gastos…): es la resolución del informe general. 'ninguna' la quita.
   const [situacion, setSituacion] = useState<SituacionCobranza | 'ninguna' | ''>('')
   const [error, setError] = useState('')
   const [listo, setListo] = useState('')
@@ -343,7 +343,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
             : resultado === 'acuerdo' ? 'Acuerdo registrado. El pie y cada cuota te aparecerán en la agenda y en los avisos (el día antes y el día que vence).'
               : resultado === 'situacion' ? (situacion === 'ninguna'
                 ? 'Situación resuelta: la resolución del informe vuelve a calcularse sola.'
-                : `Situación registrada: en el informe de estado de cartera sale como «${SITUACIONES[situacion as SituacionCobranza].nombre}».`)
+                : `Situación registrada: en el informe general sale como «${SITUACIONES[situacion as SituacionCobranza].nombre}».`)
               : proximo ? `Gestión registrada. Próximo contacto el ${fechaLegible(proximo)}.` : 'Gestión registrada.',
       )
       if (eraAntiguo) alAcuerdoAntiguo?.()
@@ -540,7 +540,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
                   </button>
                 ))}
               </div>
-              <p className="nota">Es la resolución que verá el cliente en el informe de estado de cartera, hasta que registres que se resolvió (o se pague o cierre).</p>
+              <p className="nota">Es la resolución que verá el cliente en el informe general, hasta que registres que se resolvió (o se pague o cierre).</p>
             </div>
           )}
 
