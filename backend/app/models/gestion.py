@@ -180,6 +180,9 @@ class GestionVersion(TenantMixin, Base):
 TIPOS_DE_SISTEMA = {
     "automatica", "ingreso", "acuerdo", "abono", "pagado", "demanda", "gasto", "tramite", "embargo",
     "etapa", "cambio_datos", "pago_anulado", "eliminada_cartera", "acuerdo_baja",
+    # Situaciones de la cobranza (migración 0023): se marcan como resultado de la gestión.
+    "situacion_reclamo", "situacion_solo_gastos", "situacion_pago_por_confirmar", "situacion_suspendida_cliente",
+    "situacion_fallecido", "situacion_sin_contacto", "situacion_otra", "situacion_fin",
 }
 
 

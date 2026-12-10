@@ -27,6 +27,20 @@
 - Pendiente (Fase C): barra inferior en el celular, pantallas vacías con
   ayuda y "primeros pasos" para el administrador.
 
+## Informe de estado de cartera ✅ (diciembre 2026)
+
+- Resolución de cada cobranza (en qué está hoy) calculada desde los datos:
+  pagado, acuerdo al día o atrasado, abona sin acuerdo, promesa, en gestión,
+  para demandar…; y la resolución judicial según el último trámite
+  (encargada a receptor, búsqueda negativa, notificado, embargo…).
+- Situaciones que se marcan al registrar una gestión ("Reclamo /
+  situación"): reclamo, pendiente solo gastos de cobranza, pago por
+  confirmar, suspendida por el cliente, fallecido, sin datos de contacto u
+  otra, hasta que se registra que se resolvió.
+- Excel para el equipo y el cliente: resumen con cifras, resolución por
+  filial y glosario; una hoja por filial con las 3 últimas gestiones y
+  trámites, siguiendo el formato del informe que ya se enviaba.
+
 ## Pendientes en pausa
 
 Acordados, pero en espera hasta que se pidan:

@@ -7,6 +7,9 @@ Endpoints de exportación a Excel (openpyxl).
       Excel de recupero mensual). Usa la vista SQL vista_recupero.
   GET /api/exportar/rendicion → cuadro resumen por cliente/filial de un mes
       (lo que se envía al cliente). Usa la vista SQL vista_rendicion.
+  GET /api/exportar/estado-cartera → en qué está cada cobranza (resolución
+      extrajudicial y judicial), con hoja de resumen y una hoja por filial.
+      Ver app/resolucion.py y app/informe_cartera.py.
 
 Los archivos se generan en memoria (BytesIO): no se escribe nada a disco.
 """
@@ -369,3 +372,45 @@ def exportar_rendicion(
             celda.number_format = FORMATO_PESOS
 
     return _responder_xlsx(wb, f"rendicion_{nombre_filtro}_{anio}-{mes:02d}.xlsx")
+
+
+@router.get("/estado-cartera", dependencies=[Depends(acceso_informe)])
+def exportar_estado_cartera(
+    request: Request,
+    cliente_id: Optional[UUID] = Query(None, description="Filtrar por cliente"),
+    filial_id: Optional[int] = Query(None, description="Filtrar por filial (del cliente)"),
+    cerradas: bool = Query(True, description="Incluir las pagadas y cerradas"),
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_current_user),
+):
+    """
+    ESTADO DE CARTERA: cada cobranza con su resolución (pagada, acuerdo al
+    día, abona sin acuerdo, reclamo, encargada a receptor…), sus últimas
+    gestiones y trámites; con una hoja de resumen. Para el equipo y para
+    enviarle al cliente.
+    """
+    from app import informe_cartera, resolucion
+    from app.indicadores import hoy_chile
+    from app.models.empresa import Empresa
+    from app.routers.configuracion import ETIQUETAS_DEFECTO
+
+    cliente = _validar_cliente(db, cliente_id) if cliente_id is not None else None
+    filial = None
+    if filial_id is not None:
+        filial = db.get(Filial, filial_id)
+        if filial is None or (cliente is not None and filial.cliente_id != cliente.id):
+            raise HTTPException(status_code=404, detail="Filial no encontrada")
+
+    corte = hoy_chile()
+    filas = resolucion.estado_cartera(db, usuario.organizacion_id, cliente_id=cliente_id,
+                                      filial_id=filial_id, incluir_cerradas=cerradas, hoy=corte)
+    org = request.state.organizacion
+    etiquetas = {**ETIQUETAS_DEFECTO, **((org.configuracion or {}).get("etiquetas") or {})}
+    empresa = db.query(Empresa).first()
+    emisor = (empresa.nombre_fantasia or empresa.razon_social) if empresa else org.nombre
+    nombre_cliente = (cliente.nombre_fantasia or cliente.razon_social) if cliente else None
+    wb = informe_cartera.libro(filas, cliente=nombre_cliente, filial=filial.nombre if filial else None,
+                               emisor=emisor, corte=corte, etiquetas=etiquetas)
+    partes = ["Estado de cartera", nombre_cliente or "todos", filial.nombre if filial else None,
+              corte.strftime("%d-%m-%Y")]
+    return _responder_xlsx(wb, " - ".join(p for p in partes if p) + ".xlsx")

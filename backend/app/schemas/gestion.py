@@ -131,17 +131,20 @@ class GestionCompleta(BaseModel):
     """
     Lo que pasó y su resultado, en un solo envío:
       gestion → solo la gestión; promesa → con fecha (y monto) prometidos;
-      acuerdo → crea el acuerdo con sus cuotas.
+      acuerdo → crea el acuerdo con sus cuotas;
+      situacion → marca la situación de la cobranza (reclamo, pendiente solo
+        gastos de cobranza…; "ninguna" la quita). Ver app/resolucion.py.
     `tipo_id` es el tipo de gestión, o el canal (llamada, WhatsApp...) cuando
-    el resultado es promesa o acuerdo.
+    el resultado es promesa, acuerdo o situación.
     """
     cobranza_id: UUID
-    resultado: Literal["gestion", "promesa", "acuerdo"] = "gestion"
+    resultado: Literal["gestion", "promesa", "acuerdo", "situacion"] = "gestion"
     tipo_id: Optional[int] = None
     descripcion: Optional[str] = Field(None, max_length=5000)
     fecha_proximo_contacto: Optional[date] = None
     promesa: Optional[PromesaEntrada] = None
     acuerdo: Optional[TerminosAcuerdo] = None
+    situacion: Optional[str] = Field(None, max_length=30)
 
     @model_validator(mode="after")
     def _segun_resultado(self):
@@ -151,4 +154,6 @@ class GestionCompleta(BaseModel):
             raise ValueError("Indica la fecha de la promesa de pago.")
         if self.resultado == "acuerdo" and self.acuerdo is None:
             raise ValueError("Faltan los términos del acuerdo.")
+        if self.resultado == "situacion" and not self.situacion:
+            raise ValueError("Elige la situación de la cobranza.")
         return self

@@ -6,7 +6,8 @@ import { api, descargarArchivo, mensajeDeError } from '../api/client'
 import { refrescarCaso } from '../api/refrescar'
 import type { AcuerdoDetalle, CobranzaDetalle as Ficha, DeudorDetalle, Gestion } from '../api/tipos'
 import {
-  EtiquetaEstado, EtiquetaReincidente, copiar, NOMBRE_CONTACTO, NOMBRE_DOCUMENTO, Plata, fechaLegible, fechaLocal, rutConPuntos, soloDigitos,
+  EtiquetaEstado, EtiquetaReincidente, copiar, NOMBRE_CONTACTO, NOMBRE_DOCUMENTO, Plata, SITUACIONES, fechaLegible, fechaLocal, rutConPuntos,
+  soloDigitos,
 } from '../componentes/utiles'
 import Finanzas from '../componentes/Finanzas'
 import { useCampos, VistaCamposExtra } from '../componentes/CamposExtra'
@@ -123,6 +124,13 @@ export default function CobranzaDetalle() {
               onClick={() => copiar(String(cob.numero), 'N° copiado')}>N° {cob.numero}</button>
             <h1>{cob.deudor?.nombre ?? 'Sin deudor'}</h1>
             <EtiquetaEstado estado={cob.estado} />
+            {cob.situacion && ['activa', 'acuerdo_pago', 'judicial'].includes(cob.estado) && (
+              <button type="button" className="etiqueta etiqueta-situacion"
+                title={`${cob.situacion_nota ? `${cob.situacion_nota.replace(/[.\s]+$/, '')}. ` : ''}Así sale en el informe de estado de cartera. Clic para registrar que se resolvió.`}
+                onClick={() => abrirFormulario('situacion')}>
+                {SITUACIONES[cob.situacion].nombre}
+              </button>
+            )}
             {cob.deudor?.en_boletin_comercial && <span className="etiqueta etiqueta-dicom">DICOM</span>}
             {deudor?.reincidente && <EtiquetaReincidente cerradas={deudor.cobranzas_cerradas ?? 0} />}
             <span className="ficha-caso-meta">

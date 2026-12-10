@@ -3,9 +3,9 @@ import type { FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, mensajeDeError } from '../api/client'
 import { refrescarCaso } from '../api/refrescar'
-import type { Acuerdo, AcuerdoDetalle, CobranzaDetalle, Gestion, PlanAcuerdo, TipoGestion } from '../api/tipos'
+import type { Acuerdo, AcuerdoDetalle, CobranzaDetalle, Gestion, PlanAcuerdo, SituacionCobranza, TipoGestion } from '../api/tipos'
 import { FormPago } from './Finanzas'
-import { Plata, clp, enDias, fechaLegible, fechaLocal, nombreCuota, sumarMeses } from './utiles'
+import { Plata, SITUACIONES, clp, enDias, fechaLegible, fechaLocal, nombreCuota, sumarMeses } from './utiles'
 import { useAuth } from '../auth'
 import AcuerdoCalculado from './AcuerdoCalculado'
 import type { CuerpoAcuerdo } from './AcuerdoCalculado'
@@ -58,19 +58,22 @@ const SEGUNDOS_EDICION = 10
 // Todo lo demás es opcional: quien prefiera anotar a mano, usa los
 // recordatorios de la agenda.
 
-export type ResultadoGestion = 'gestion' | 'promesa' | 'acuerdo' | 'pago'
+export type ResultadoGestion = 'gestion' | 'promesa' | 'acuerdo' | 'pago' | 'situacion'
 
 const RESULTADOS: { valor: ResultadoGestion; nombre: string; ayuda: string }[] = [
   { valor: 'gestion', nombre: 'Gestión', ayuda: 'Llamada, mensaje, visita…' },
   { valor: 'promesa', nombre: 'Promesa de pago', ayuda: 'Pagará en una fecha' },
   { valor: 'acuerdo', nombre: 'Acuerdo de pago', ayuda: 'Pago en cuotas' },
   { valor: 'pago', nombre: 'Pago / abono', ayuda: 'Ya pagó' },
+  { valor: 'situacion', nombre: 'Reclamo / situación', ayuda: 'Reclamo, pendiente solo gastos de cobranza, pago por confirmar…' },
 ]
+const ABIERTAS = ['activa', 'acuerdo_pago', 'judicial']
 
 // Los que deja el sistema solo (al registrar el acuerdo, el pago, la demanda, una
 // anulación, una baja o un cambio): no se eligen a mano.
 export const TIPOS_AUTOMATICOS = new Set(['automatica', 'ingreso', 'acuerdo', 'abono', 'pagado', 'promesa_pago', 'demanda',
-  'gasto', 'tramite', 'embargo', 'etapa', 'cambio_datos', 'pago_anulado', 'eliminada_cartera', 'acuerdo_baja'])
+  'gasto', 'tramite', 'embargo', 'etapa', 'cambio_datos', 'pago_anulado', 'eliminada_cartera', 'acuerdo_baja',
+  ...Object.keys(SITUACIONES).map((s) => `situacion_${s}`), 'situacion_fin'])
 
 // Se ven primero los 5 tipos que más usa cada persona (últimos 90 días);
 // el resto, con "Más…". Sin historial, este orden.
@@ -143,6 +146,8 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
   const [proximo, setProximo] = useState('')
   const [promesaFecha, setPromesaFecha] = useState('')
   const [promesaMonto, setPromesaMonto] = useState('')
+  // Situación (reclamo, solo gastos…): es la resolución del informe de estado de cartera. 'ninguna' la quita.
+  const [situacion, setSituacion] = useState<SituacionCobranza | 'ninguna' | ''>('')
   const [error, setError] = useState('')
   const [listo, setListo] = useState('')
   // La recién guardada se puede corregir unos segundos (vuelve al formulario y se guarda encima).
@@ -230,7 +235,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
   const tiposOcultos = opcionesTipo.length - tiposVisibles.length
 
   function terminar(texto: string) {
-    setDescripcion(''); setProximo(''); setPromesaFecha(''); setPromesaMonto('')
+    setDescripcion(''); setProximo(''); setPromesaFecha(''); setPromesaMonto(''); setSituacion('')
     setTipoId(null); setCuotasEditadas(null); setCuota(''); setTodosLosTipos(false); setError('')
     setFechaAcuerdo(fechaLocal())
     setListo(texto)
@@ -297,7 +302,8 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
       const cuerpo: Record<string, unknown> = {
         cobranza_id: cobranza.id, resultado, tipo_id: tipoId, descripcion: descripcion.trim() || null,
       }
-      if (resultado === 'gestion') cuerpo.fecha_proximo_contacto = proximo || null
+      if (resultado === 'gestion' || resultado === 'situacion') cuerpo.fecha_proximo_contacto = proximo || null
+      if (resultado === 'situacion') cuerpo.situacion = situacion
       if (resultado === 'promesa') cuerpo.promesa = { fecha: promesaFecha, monto: Number(promesaMonto) || null }
       if (resultado === 'acuerdo' && modoAcuerdo === 'calculado' && cuerpoCalculado) {
         // Mismo cálculo de la calculadora 3-6-9; deja el acuerdo y su gestión.
@@ -335,6 +341,9 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
         resultado === 'promesa' ? `Promesa registrada: te aparecerá en la agenda el ${fechaLegible(promesaFecha)}.`
           : eraAntiguo ? 'Acuerdo antiguo registrado con sus cuotas impagas. Marca las que ya pagó con "Ya pagada".'
             : resultado === 'acuerdo' ? 'Acuerdo registrado. El pie y cada cuota te aparecerán en la agenda y en los avisos (el día antes y el día que vence).'
+              : resultado === 'situacion' ? (situacion === 'ninguna'
+                ? 'Situación resuelta: la resolución del informe vuelve a calcularse sola.'
+                : `Situación registrada: en el informe de estado de cartera sale como «${SITUACIONES[situacion as SituacionCobranza].nombre}».`)
               : proximo ? `Gestión registrada. Próximo contacto el ${fechaLegible(proximo)}.` : 'Gestión registrada.',
       )
       if (eraAntiguo) alAcuerdoAntiguo?.()
@@ -381,7 +390,10 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
 
   const textoBoton = {
     gestion: 'Registrar gestión', promesa: 'Registrar promesa', acuerdo: 'Registrar acuerdo', pago: '',
+    situacion: situacion === 'ninguna' ? 'Registrar que se resolvió' : 'Registrar situación',
   }[resultado]
+  const abierta = ABIERTAS.includes(cobranza.estado)
+  const marcada = cobranza.situacion ? SITUACIONES[cobranza.situacion] : null
 
   return (
     <div id="registrar-gestion">
@@ -389,9 +401,9 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
         <h2>{editandoId ? 'Corregir la gestión recién registrada' : 'Registrar gestión'}</h2>
         {!editandoId && <MenuDesplegable etiqueta={rapida.isPending ? 'Guardando…' : 'Gestión rápida'} items={menuRapidas} />}
       </div>
-      {/* Los 4 resultados en una sola fila (la ayuda va al pasar el mouse) */}
+      {/* Los resultados en una sola fila (la ayuda va al pasar el mouse) */}
       <div className="resultados resultados-fila" role="group" aria-label="Resultado">
-        {RESULTADOS.map((r) => (
+        {RESULTADOS.filter((r) => r.valor !== 'situacion' || abierta || resultado === 'situacion').map((r) => (
           <button key={r.valor} type="button" className={`resultado-opcion ${resultado === r.valor ? 'elegida' : ''}`}
             aria-pressed={resultado === r.valor} title={r.ayuda} onClick={() => {
               setResultado(r.valor); setError('')
@@ -503,6 +515,34 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
               )}
             </div>
           </div>}
+
+          {resultado === 'situacion' && (
+            <div>
+              <span className="etiqueta-campo">¿En qué situación está? *</span>
+              {marcada && (
+                <p className="nota situacion-actual">
+                  Hoy está en <strong>{marcada.nombre}</strong>
+                  {cobranza.situacion_desde && ` desde el ${fechaLegible(cobranza.situacion_desde)}`}
+                  {cobranza.situacion_nota ? `: ${cobranza.situacion_nota.replace(/[.\s]+$/, '')}.` : '.'}
+                </p>
+              )}
+              <div className="chips" role="radiogroup" aria-label="Situación">
+                {marcada && (
+                  <button type="button" role="radio" aria-checked={situacion === 'ninguna'} title="Ya no está en esa situación: vuelve a calcularse sola"
+                    className={`chip ${situacion === 'ninguna' ? 'elegido' : ''}`} onClick={() => setSituacion('ninguna')}>
+                    Se resolvió
+                  </button>
+                )}
+                {(Object.entries(SITUACIONES) as [SituacionCobranza, { nombre: string; ayuda: string }][]).map(([clave, s]) => (
+                  <button key={clave} type="button" role="radio" aria-checked={situacion === clave} title={s.ayuda}
+                    className={`chip ${situacion === clave ? 'elegido' : ''}`} onClick={() => setSituacion(clave)}>
+                    {s.nombre}
+                  </button>
+                ))}
+              </div>
+              <p className="nota">Es la resolución que verá el cliente en el informe de estado de cartera, hasta que registres que se resolvió (o se pague o cierre).</p>
+            </div>
+          )}
 
           {resultado === 'promesa' && (
             <div className="fila">
@@ -618,24 +658,27 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
           </>))}
 
           <label className="campo-gestion">
-            <span className="etiqueta-campo">{resultado === 'gestion' ? '¿Qué pasó? *' : 'Comentario (opcional)'}</span>
+            <span className="etiqueta-campo">{resultado === 'gestion' ? '¿Qué pasó? *'
+              : resultado === 'situacion' ? `Detalle (sale en el informe)${situacion === 'otra' ? ' *' : ''}` : 'Comentario (opcional)'}</span>
             <textarea ref={texto} className="texto-gestion"
-              rows={resultado === 'acuerdo' ? 1 : 4} value={descripcion} onChange={(e) => setDescripcion(e.target.value)} required={resultado === 'gestion'}
+              rows={resultado === 'acuerdo' ? 1 : 4} value={descripcion} onChange={(e) => setDescripcion(e.target.value)}
+              required={resultado === 'gestion' || (resultado === 'situacion' && situacion === 'otra')}
               onKeyDown={(e) => {
                 // Ctrl+Enter (o Cmd+Enter) guarda sin usar el mouse.
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit() }
               }}
               placeholder={resultado === 'gestion' ? 'Ej.: llamada a don Pedro, se compromete a pagar el día 5…'
-                : 'Queda en la misma gestión'} />
+                : resultado === 'situacion' ? 'Ej.: reclama que la cuenta la cubre su Isapre; se consulta al cliente'
+                  : 'Queda en la misma gestión'} />
           </label>
 
           {error && <div className="alerta-error">{error}</div>}
           {/* Próximo contacto y el botón en la misma fila: se registra sin hacer scroll */}
           <div className="pie-gestion">
-            {resultado === 'gestion' && (
+            {(resultado === 'gestion' || resultado === 'situacion') && (
               <>
                 <label className="proximo-en-linea">
-                  <span className="suave">Próximo contacto</span>
+                  <span className="suave">{resultado === 'situacion' ? 'Revisar el' : 'Próximo contacto'}</span>
                   <input type="date" value={proximo} min={fechaLocal()} onChange={(e) => setProximo(e.target.value)}
                     aria-label="Próximo contacto (opcional)" />
                 </label>
@@ -648,7 +691,8 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
               </>
             )}
             <button className="btn btn-primario boton-registrar" title="También con Ctrl+Enter desde el texto"
-              disabled={guardar.isPending || (resultado === 'acuerdo' && ((Boolean(vigente) && !renegocia) || faltaMotivoRenegocia
+              disabled={guardar.isPending || (resultado === 'situacion' && !situacion)
+                || (resultado === 'acuerdo' && ((Boolean(vigente) && !renegocia) || faltaMotivoRenegocia
                 || !fechaAcuerdo || (modoAcuerdo === 'calculado' ? !cuerpoCalculado : !cuadra)))}>
               {guardar.isPending ? 'Guardando…' : editandoId ? 'Guardar corrección' : textoBoton}
             </button>
@@ -669,7 +713,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
           )}
           {resultado !== 'acuerdo' && <p className="nota">
             {'Puedes editar tus gestiones después (queda la versión anterior); nunca se borran.'}
-            {resultado === 'gestion' && ' El próximo contacto aparece solo en tu agenda.'}
+            {(resultado === 'gestion' || resultado === 'situacion') && ' El próximo contacto aparece solo en tu agenda.'}
           </p>}
         </form>
       )}

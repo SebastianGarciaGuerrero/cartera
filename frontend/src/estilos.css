@@ -589,6 +589,8 @@ label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-w
 .informes-grilla .tarjeta { display: flex; flex-direction: column; gap: 12px; }
 .informes-grilla .btn { align-self: start; }
 .informes-grilla p { margin: 0; }
+.informes-grilla .informe-destacado { grid-column: 1 / -1; border-color: var(--acento); }
+.informe-destacado p + p { margin-top: 6px; }
 
 /* ---------- Varios ---------- */
 
