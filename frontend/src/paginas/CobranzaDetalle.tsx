@@ -6,7 +6,7 @@ import { api, descargarArchivo, mensajeDeError } from '../api/client'
 import { refrescarCaso } from '../api/refrescar'
 import type { AcuerdoDetalle, CobranzaDetalle as Ficha, DeudorDetalle, Gestion } from '../api/tipos'
 import {
-  EtiquetaEstado, EtiquetaReincidente, copiar, NOMBRE_CONTACTO, NOMBRE_DOCUMENTO, Plata, SITUACIONES, fechaLegible, fechaLocal, rutConPuntos,
+  EtiquetaEstado, EtiquetaReincidente, copiar, NOMBRE_CONTACTO, NOMBRE_DOCUMENTO, Plata, nombreSituacion, fechaLegible, fechaLocal, rutConPuntos,
   soloDigitos,
 } from '../componentes/utiles'
 import Finanzas from '../componentes/Finanzas'
@@ -23,6 +23,7 @@ import MenuDesplegable from '../componentes/MenuDesplegable'
 import Documentos from '../componentes/Documentos'
 import PagosCobranza from '../componentes/TablaPagos'
 import LineaTiempo from '../componentes/LineaTiempo'
+import EditarMonto from '../componentes/EditarMonto'
 
 // La pantalla más usada del sistema: la ficha de una cobranza.
 //  - Arriba, siempre a la vista: quién debe, a quién, cuánto, en qué etapa
@@ -39,10 +40,11 @@ const PESTANAS: PestanaCobranza[] = ['gestiones', 'acuerdos', 'pagos', 'datos', 
 
 export default function CobranzaDetalle() {
   const { id } = useParams()
-  const { usuario, etiqueta, tiene, puede } = useAuth()
+  const { usuario, etiqueta, tiene, puede, esAdmin } = useAuth()
   const [params, setParams] = useSearchParams()
   const [mensaje, setMensaje] = useState(false)
   const [enlace, setEnlace] = useState(false)
+  const [editarMonto, setEditarMonto] = useState(false)
 
   const { data: cob, isLoading } = useQuery({
     queryKey: ['cobranza', id],
@@ -123,12 +125,12 @@ export default function CobranzaDetalle() {
             <button type="button" className="ficha-caso-numero copiable" title="Copiar el N° de cobranza"
               onClick={() => copiar(String(cob.numero), 'N° copiado')}>N° {cob.numero}</button>
             <h1>{cob.deudor?.nombre ?? 'Sin deudor'}</h1>
-            <EtiquetaEstado estado={cob.estado} />
-            {cob.situacion && ['activa', 'acuerdo_pago', 'judicial'].includes(cob.estado) && (
+            <EtiquetaEstado estado={cob.estado} situacion={cob.situacion} />
+            {cob.situacion && cob.situacion !== 'solo_gastos' && ['activa', 'acuerdo_pago', 'judicial'].includes(cob.estado) && (
               <button type="button" className="etiqueta etiqueta-situacion"
                 title={`${cob.situacion_nota ? `${cob.situacion_nota.replace(/[.\s]+$/, '')}. ` : ''}Así sale en el informe general. Clic para registrar que se resolvió.`}
                 onClick={() => abrirFormulario('situacion')}>
-                {SITUACIONES[cob.situacion].nombre}
+                {nombreSituacion(cob.situacion, etiqueta('cliente', 'Cliente'))}
               </button>
             )}
             {cob.deudor?.en_boletin_comercial && <span className="etiqueta etiqueta-dicom">DICOM</span>}
@@ -147,6 +149,10 @@ export default function CobranzaDetalle() {
               <span>Ejecutivo: <strong>{cob.ejecutivo_nombre ?? 'sin asignar'}</strong></span>
             </span>
             <div className="ficha-der">
+              {esAdmin && (
+                <button type="button" className="btn btn-chico btn-secundario" onClick={() => setEditarMonto(true)}
+                  title="Solo administración: cambiar el monto que debe (no es un pago)">Editar datos</button>
+              )}
               <MenuDesplegable etiqueta="Contactar" primario items={[
                 ...(celular ? [
                   { texto: 'Llamar', detalle: celular.valor, href: `tel:${celular.valor.replace(/[^\d+]/g, '')}` },
@@ -319,6 +325,7 @@ export default function CobranzaDetalle() {
 
       {pestana === 'judicial' && conJudicial && <DetalleCiclo cobranzaId={cob.id} />}
 
+      {editarMonto && <EditarMonto cobranzaId={cob.id} actual={cob.monto_actual} alCerrar={() => setEditarMonto(false)} />}
       {mensaje && <MensajePago cobranzaId={cob.id} alCerrar={() => setMensaje(false)} />}
       {enlace && cob.deudor && (
         <EnlaceDeudor deudorId={cob.deudor.id} deudorNombre={cob.deudor.nombre} cobranzaId={cob.id}

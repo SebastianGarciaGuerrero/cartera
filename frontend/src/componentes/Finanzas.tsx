@@ -282,6 +282,8 @@ export function FormPago({
   const [error, setError] = useState('')
   const [esTotal, setEsTotal] = useState(false)
   const [calculandoTotal, setCalculandoTotal] = useState(false)
+  // El pago salda el capital pero el deudor aún debe los gastos de cobranza.
+  const [quedanGgcc, setQuedanGgcc] = useState(false)
   const { data: uf, isError: sinUF } = useUF(fecha < fechaLocal() ? fecha : undefined)
 
   // Automático: lo recibido se separa en capital + honorarios (salvo que la
@@ -293,6 +295,12 @@ export function FormPago({
     if (desgloseGuardado && monto === Math.round(saldoCuota)) return
     const conHonorarios = conCalculadora && (judicial || Boolean(uf))
     const tope = saldo == null ? null : Math.round(Number(saldo))
+    if (tope === 0) {
+      // El capital ya está pagado: lo que llega son los gastos de cobranza (GGCC).
+      setCapital('0'); setHonorarios(String(monto)); setInteres('0'); setGastos('0'); setComision('0')
+      setOrigen('El capital ya está pagado: todo va a honorarios (gastos de cobranza). Ajusta en "Editar desglose" si corresponde.')
+      return
+    }
     const t = setTimeout(async () => {
       let cap = monto
       let hon = 0
@@ -364,6 +372,8 @@ export function FormPago({
   const cuadra = Math.round(suma) === Math.round(monto)
   const saldoCapital = saldo == null ? null : Number(saldo)
   const excede = saldoCapital != null && Math.round(Number(capital) || 0) > Math.round(saldoCapital)
+  const restante = saldoCapital != null ? Math.max(0, saldoCapital - (Number(capital) || 0)) : null
+  const saldaCapital = saldoCapital != null && saldoCapital > 0 && restante === 0
   const pctEquivalente = Number(capital) > 0 ? (Number(honorarios) || 0) / Number(capital) * 100 : 0
 
   function cambiarCapital(v: string) {
@@ -447,6 +457,7 @@ export function FormPago({
         numero_comprobante: comprobante || null,
         observaciones: comentario.trim() || null,
         estado_pago: cuota ? 'cuota' : 'abono',
+        quedan_ggcc: saldaCapital && quedanGgcc,
       })).data.id
     },
     onSuccess: (id) => {
@@ -476,14 +487,15 @@ export function FormPago({
     Number(gastos) > 0 && `Gastos judiciales: ${clp(Number(gastos))}`,
     Number(comision) > 0 && `Comisión pago en línea: ${clp(Number(comision))}`,
   ].filter(Boolean)
-  const restante = saldoCapital != null ? Math.max(0, saldoCapital - (Number(capital) || 0)) : null
   const textoGestion = [
     (cuota ? `Pago de ${cuota.numero_cuota === 0 ? 'pie' : `cuota ${cuota.numero_cuota}`}` : 'Se realizó un abono')
       + ` por un total de ${clp(monto)}.`
       + (conceptos.length ? ` Desglose: ${conceptos.join(' · ')}.` : '')
       + (restante != null ? ` Saldo capital restante: ${clp(restante)}.` : ''),
     comentario.trim(),
-    restante === 0
+    saldaCapital && quedanGgcc
+      ? 'Además: PENDIENTE GGCC. El capital está pagado; la cobranza sigue abierta hasta que se paguen los gastos de cobranza.'
+      : restante === 0
       ? `Además: CUENTA SALDADA. La cobranza queda en estado pagada.${!cuota && acuerdoVigente
         ? ' El acuerdo de pago queda cumplido (pagó el total por adelantado).' : ''}`
       : '',
@@ -597,6 +609,12 @@ export function FormPago({
         </div>
       )}
 
+      {saldaCapital && (
+        <label className="check" title="La cobranza no se cierra: queda como Pendiente GGCC hasta que se paguen los gastos de cobranza">
+          <input type="checkbox" checked={quedanGgcc} onChange={(e) => setQuedanGgcc(e.target.checked)} />
+          Quedan pendientes los gastos de cobranza (GGCC): no cerrar la cobranza
+        </label>
+      )}
       <label className="campo-ancho">
         Comentario (opcional)
         <input value={comentario} onChange={(e) => setComentario(e.target.value)} maxLength={500}

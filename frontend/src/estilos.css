@@ -1101,6 +1101,8 @@ tr.pago-anulado td:nth-child(5) { text-decoration: none; }
   .menu-seccion, .menu-items { display: contents; }
   .menu-grupo-boton { display: none; }
 }
+/* Pendiente GGCC: capital pagado, gastos de cobranza por pagar (no es un estado de la base) */
+.etiqueta-ggcc         { background: #ffe8d1; color: #b54708; }
 
 /* ---------- Historial de cargas (Carga masiva → Historial) ---------- */
 .historial-cargas .filtros { align-items: center; }

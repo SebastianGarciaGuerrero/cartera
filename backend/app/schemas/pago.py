@@ -49,6 +49,10 @@ class PagoBase(BaseModel):
 class PagoCreate(PagoBase):
     """Datos para registrar un pago. POST /api/pagos."""
 
+    # Si el pago deja el capital en 0 pero el deudor aún debe los gastos de
+    # cobranza: la cobranza no se cierra, queda "Pendiente GGCC". No se guarda en el pago.
+    quedan_ggcc: bool = False
+
     @model_validator(mode="after")
     def _validar_desglose(self):
         """Si se informó desglose, la suma debe igualar el monto total."""

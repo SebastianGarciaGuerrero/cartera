@@ -25,15 +25,25 @@ export const NOMBRE_ESTADO: Record<EstadoCobranza, string> = {
 // Situaciones que se marcan como resultado de la gestión (mismo catálogo que el backend).
 export const SITUACIONES: Record<SituacionCobranza, { nombre: string; ayuda: string }> = {
   reclamo: { nombre: 'Reclamo', ayuda: 'El deudor reclama la deuda o su monto; se espera respuesta del cliente.' },
-  solo_gastos: { nombre: 'Pendiente solo gastos de cobranza', ayuda: 'Pagó la deuda directamente al cliente; quedan pendientes los gastos de cobranza.' },
+  solo_gastos: { nombre: 'Pendiente GGCC', ayuda: 'El capital está pagado; quedan pendientes los gastos de cobranza (GGCC).' },
   pago_por_confirmar: { nombre: 'Pago por confirmar', ayuda: 'El deudor informa que pagó; se está verificando con el cliente.' },
-  suspendida_cliente: { nombre: 'Suspendida por el cliente', ayuda: 'El cliente pidió detener la cobranza por ahora.' },
+  suspendida_cliente: { nombre: 'Suspendida por el cliente', ayuda: 'El cliente pidió detener la cobranza por ahora. En 15 días te llega a la agenda revisar el estado de cuenta.' },
   fallecido: { nombre: 'Deudor fallecido', ayuda: 'El deudor falleció; se espera instrucción o se gestiona con herederos.' },
   sin_contacto: { nombre: 'Sin datos de contacto', ayuda: 'No hay teléfono, correo ni dirección que funcionen.' },
   otra: { nombre: 'Otra situación', ayuda: 'Escribe cuál en el detalle.' },
 }
 
-export function EtiquetaEstado({ estado }: { estado: EstadoCobranza }) {
+/** Pendiente GGCC no es un estado de la base: es una cobranza abierta con el capital pagado y los gastos de cobranza por pagar. */
+/** Nombre de la situación con la palabra de la organización para "cliente" (ej. "Suspendida por clínica"). */
+export function nombreSituacion(clave: SituacionCobranza, cliente = 'Cliente'): string {
+  const nombre = SITUACIONES[clave].nombre
+  return clave === 'suspendida_cliente' && cliente !== 'Cliente' ? `Suspendida por ${cliente.toLowerCase()}` : nombre
+}
+
+export function EtiquetaEstado({ estado, situacion }: { estado: EstadoCobranza; situacion?: string | null }) {
+  if (situacion === 'solo_gastos' && ['activa', 'acuerdo_pago', 'judicial'].includes(estado)) {
+    return <span className="etiqueta etiqueta-ggcc" title={SITUACIONES.solo_gastos.ayuda}>Pendiente GGCC</span>
+  }
   return <span className={`etiqueta etiqueta-${estado}`}>{NOMBRE_ESTADO[estado]}</span>
 }
 
