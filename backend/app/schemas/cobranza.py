@@ -140,6 +140,15 @@ class CobranzaUpdate(BaseModel):
     motivo_cierre: Optional[str] = Field(None, max_length=30)
 
 
+class AjusteMonto(BaseModel):
+    """
+    El administrador cambia lo que se cobra (descuento por reclamo, error de
+    carga…). No es un pago: no entra al recupero ni a las rendiciones.
+    """
+    monto_actual: Decimal = Field(..., ge=0, max_digits=15, decimal_places=2)
+    motivo: str = Field(..., min_length=3, max_length=500)
+
+
 class CobranzaResponse(CobranzaBase):
     """Cobranza tal como se devuelve al frontend (datos planos)."""
     id: UUID

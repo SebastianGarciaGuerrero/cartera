@@ -381,7 +381,9 @@ def registrar_pago(db: Session, cobranza: Cobranza, datos: PagoCreate, usuario: 
       1. SOLO el capital descuenta el saldo de la cobranza (sin bajar de 0).
       2. Pago de cuota → suma a monto_pagado y recalcula su estado.
       3. Todas las cuotas pagadas → acuerdo 'cumplido' y cobranza 'pagada'.
-      4. Saldo en 0 (aunque sea abono libre) → cobranza 'pagada'.
+      4. Saldo en 0 (aunque sea abono libre) → cobranza 'pagada', salvo que
+         queden los gastos de cobranza (`quedan_ggcc`): sigue abierta como
+         "Pendiente GGCC" hasta el pago de los GGCC, que la cierra.
     Deja una gestión con el desglose y el comentario (observaciones).
     """
     cuota = None
@@ -398,7 +400,7 @@ def registrar_pago(db: Session, cobranza: Cobranza, datos: PagoCreate, usuario: 
                     f"supera el saldo capital de {clp(cobranza.monto_actual)}."),
         )
 
-    pago = Pago(**datos.model_dump(), usuario_id=usuario.id)
+    pago = Pago(**datos.model_dump(exclude={"quedan_ggcc"}), usuario_id=usuario.id)
     if pago.fecha_pago is None:
         pago.fecha_pago = hoy_chile()  # no la de la base (UTC: de noche ya es mañana)
     db.add(pago)
@@ -433,6 +435,17 @@ def registrar_pago(db: Session, cobranza: Cobranza, datos: PagoCreate, usuario: 
                 if a.estado == "vigente":
                     a.estado = "cumplido"
                     acuerdo_liquidado = a
+    ggcc_pendientes = False
+    if cobranza.estado == "pagada" and datos.quedan_ggcc:
+        # Capital pagado, gastos de cobranza no: no es un cierre.
+        cobranza.estado = "activa"
+        ggcc_pendientes = cobranza.situacion != "solo_gastos"
+        cobranza.situacion, cobranza.situacion_nota = "solo_gastos", None
+        if ggcc_pendientes:
+            cobranza.situacion_desde = datos.fecha_pago or hoy_chile()
+    ggcc_pagados = cobranza.estado == "pagada" and cobranza.situacion == "solo_gastos"
+    if ggcc_pagados:
+        cobranza.situacion = cobranza.situacion_nota = cobranza.situacion_desde = None
     if cobranza.estado == "pagada" and not cobranza.motivo_cierre:
         # Ciclo de vida: la cobranza termina por pago.
         cobranza.motivo_cierre = "pagada"
@@ -465,9 +478,15 @@ def registrar_pago(db: Session, cobranza: Cobranza, datos: PagoCreate, usuario: 
     gestion.pago_id = pago.id
     if cobranza.estado == "pagada":
         texto = "CUENTA SALDADA. La cobranza queda en estado pagada."
+        if ggcc_pagados:
+            texto = "GGCC PAGADOS. " + texto
         if acuerdo_liquidado is not None:
             texto += " El acuerdo de pago queda cumplido (pagó el total por adelantado)."
         gestion_automatica(db, cobranza.id, usuario.id, "pagado", texto)
+    elif ggcc_pendientes:
+        gestion_automatica(db, cobranza.id, usuario.id, "situacion_solo_gastos",
+                           "PENDIENTE GGCC. El capital está pagado; la cobranza sigue abierta "
+                           "hasta que se paguen los gastos de cobranza.")
     return pago, gestion
 
 
