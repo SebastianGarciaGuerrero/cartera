@@ -144,7 +144,8 @@ export type TipoDocumento =
 // Situación que marca el equipo como resultado de la gestión (lo que el sistema no puede saber):
 // es la resolución que sale en el informe general. Ver backend app/resolucion.py.
 export type SituacionCobranza =
-  | 'reclamo' | 'solo_gastos' | 'pago_por_confirmar' | 'suspendida_cliente' | 'fallecido' | 'sin_contacto' | 'otra'
+  | 'reclamo' | 'solo_gastos' | 'pago_por_confirmar' | 'suspendida_cliente' | 'fallecido' | 'quiebra'
+  | 'inubicable' | 'sin_contacto' | 'antieconomico' | 'otra'
 
 // Ciclo de vida: la etapa abierta (el término sale del estado).
 export type EtapaCobranza = 'ingreso' | 'extrajudicial' | 'para_demanda' | 'judicial'

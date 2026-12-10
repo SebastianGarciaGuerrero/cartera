@@ -49,7 +49,7 @@ TONOS = {
     "neutro": "F5F5F6",
 }
 
-# Marca manual (`cobranzas.situacion`): debe calzar con el CHECK de la migración 0023.
+# Marca manual (`cobranzas.situacion`): debe calzar con el CHECK de las migraciones 0023 y 0027.
 # codigo → (nombre, qué significa)
 SITUACIONES = {
     "reclamo": ("Reclamo", "El deudor reclama la deuda o su monto; se espera respuesta del cliente."),
@@ -58,6 +58,11 @@ SITUACIONES = {
     "pago_por_confirmar": ("Pago por confirmar", "El deudor informa que pagó; se está verificando con el cliente."),
     "suspendida_cliente": ("Suspendida por el cliente", "El cliente pidió detener la cobranza por ahora."),
     "fallecido": ("Deudor fallecido", "El deudor falleció; se espera instrucción o se gestiona con herederos."),
+    "quiebra": ("Deudor en quiebra",
+                "El deudor está en liquidación o reorganización (Ley 20.720); se verifica el crédito en el procedimiento."),
+    "inubicable": ("Inubicable", "No se ubica al deudor: desconocido en el domicilio y sin teléfono que funcione."),
+    "antieconomico": ("Antieconómico demandar",
+                      "No conviene demandar (monto bajo o sin bienes); se recomienda al cliente devolver o castigar."),
     "sin_contacto": ("Sin datos de contacto", "No hay teléfono, correo ni dirección que funcionen."),
     "otra": ("Otra situación", "Ver el detalle."),
 }
@@ -75,11 +80,14 @@ EXTRAJUDICIAL = {
     "reclamo": ("Reclamo", "rojo", SITUACIONES["reclamo"][1]),
     "negativa": ("Se niega a pagar", "rojo", "En el último contacto el deudor se negó a pagar."),
     "sin_contacto": ("Sin datos de contacto", "gris", SITUACIONES["sin_contacto"][1]),
+    "inubicable": ("Inubicable", "gris", SITUACIONES["inubicable"][1]),
     "otra": ("Otra situación", "gris", SITUACIONES["otra"][1]),
     "para_demanda": ("Para demanda", "ambar", "Se agotó la cobranza extrajudicial; se prepara la demanda."),
     "judicial": ("En cobranza judicial", "azul", "Está demandada: ver la resolución judicial."),
     "suspendida_cliente": ("Suspendida por el cliente", "gris", SITUACIONES["suspendida_cliente"][1]),
     "fallecido": ("Deudor fallecido", "gris", SITUACIONES["fallecido"][1]),
+    "quiebra": ("Deudor en quiebra", "gris", SITUACIONES["quiebra"][1]),
+    "antieconomico": ("Antieconómico demandar", "gris", SITUACIONES["antieconomico"][1]),
     "pagado": ("Pagado", "verde", "La deuda está pagada."),
     "devuelta": ("Devuelta al cliente", "gris", "Se devolvió al cliente sin terminar la cobranza."),
     "cerrada": ("Cerrada", "gris", "Se dejó de cobrar (ver el detalle: inubicable, sin bienes, prescrita…)."),
@@ -93,9 +101,10 @@ EXTRAJUDICIAL = {
 ETAPAS_RESOLUCION = {
     "por_contactar": ("Por contactar", "neutro", "Aún sin compromiso: recién asignada o en gestión."),
     "compromiso": ("Con compromiso", "verde", "El deudor se comprometió: promesa de pago, acuerdo al día o abonos."),
-    "en_riesgo": ("En riesgo", "rojo", "Acuerdo con cuotas atrasadas, se niega a pagar o no hay cómo contactarlo."),
+    "en_riesgo": ("En riesgo", "rojo", "Acuerdo con cuotas atrasadas, se niega a pagar, inubicable o sin datos de contacto."),
     "en_espera": ("En espera", "ambar",
-                  "Depende de otro: reclamo, pago por confirmar, gastos de cobranza, suspendida, fallecido u otra."),
+                  "Depende de otro: reclamo, pago por confirmar, gastos de cobranza, suspendida, fallecido, quiebra, "
+                  "antieconómico demandar u otra."),
     "judicial": ("Judicial", "azul", "Para demandar o con demanda: ver la resolución judicial."),
     "terminada": ("Terminada", "gris", "Pagada, devuelta al cliente, cerrada o castigo."),
 }
@@ -103,8 +112,10 @@ ETAPA_DE = {
     "sin_gestion": "por_contactar", "en_gestion": "por_contactar",
     "promesa": "compromiso", "acuerdo_al_dia": "compromiso", "abona_sin_acuerdo": "compromiso",
     "acuerdo_atrasado": "en_riesgo", "negativa": "en_riesgo", "sin_contacto": "en_riesgo",
+    "inubicable": "en_riesgo",
     "reclamo": "en_espera", "pago_por_confirmar": "en_espera", "solo_gastos": "en_espera",
     "suspendida_cliente": "en_espera", "fallecido": "en_espera", "otra": "en_espera",
+    "quiebra": "en_espera", "antieconomico": "en_espera",
     "para_demanda": "judicial", "judicial": "judicial",
     "pagado": "terminada", "devuelta": "terminada", "cerrada": "terminada", "castigo": "terminada",
 }

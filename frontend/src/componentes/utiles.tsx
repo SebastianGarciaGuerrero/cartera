@@ -29,7 +29,10 @@ export const SITUACIONES: Record<SituacionCobranza, { nombre: string; ayuda: str
   pago_por_confirmar: { nombre: 'Pago por confirmar', ayuda: 'El deudor informa que pagó; se está verificando con el cliente.' },
   suspendida_cliente: { nombre: 'Suspendida por el cliente', ayuda: 'El cliente pidió detener la cobranza por ahora. En 15 días te llega a la agenda revisar el estado de cuenta.' },
   fallecido: { nombre: 'Deudor fallecido', ayuda: 'El deudor falleció; se espera instrucción o se gestiona con herederos.' },
+  quiebra: { nombre: 'Deudor en quiebra', ayuda: 'El deudor está en liquidación o reorganización (Ley 20.720); se verifica el crédito en el procedimiento.' },
+  inubicable: { nombre: 'Inubicable', ayuda: 'No se ubica al deudor: desconocido en el domicilio y sin teléfono que funcione.' },
   sin_contacto: { nombre: 'Sin datos de contacto', ayuda: 'No hay teléfono, correo ni dirección que funcionen.' },
+  antieconomico: { nombre: 'Antieconómico demandar', ayuda: 'No conviene demandar (monto bajo o sin bienes); se recomienda al cliente devolver o castigar.' },
   otra: { nombre: 'Otra situación', ayuda: 'Escribe cuál en el detalle.' },
 }
 

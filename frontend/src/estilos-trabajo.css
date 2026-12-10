@@ -1103,13 +1103,9 @@ label.elegir-cuota { display: flex; flex-direction: row; align-items: center; ga
 }
 /* Gestiones rápidas como autocompletado bajo "¿Qué pasó?" (flota: no empuja el formulario) */
 .campo-gestion { position: relative; }
-.sugerencias-gestion {
-  position: absolute; top: 100%; left: 0; right: 0; z-index: 20; margin: 4px 0 0; padding: 4px; list-style: none;
-  background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-}
-.sugerencias-gestion li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 10px; border-radius: 7px; cursor: pointer; font-size: 13px; }
-.sugerencias-gestion li .suave { font-size: 12px; white-space: nowrap; }
-.sugerencias-gestion li:hover, .sugerencias-gestion li.activa { background: var(--fondo); }
+/* Gestión predefinida: menú bajo "¿Qué pasó?" */
+.form-gestion select.gestion-predefinida { width: auto; align-self: flex-start; max-width: 100%; font-size: 13px; padding: 5px 8px; color: var(--texto-suave); }
+.chip.chip-peligro { color: #b42318; border-color: #fda29b; }
 /* Etapa de resolución: etiqueta con punto de color (detalle al pasar el mouse) */
 .resolucion { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 2px 9px;
   border-radius: 999px; white-space: nowrap; cursor: help; background: #f1f1f3; color: var(--texto); }
