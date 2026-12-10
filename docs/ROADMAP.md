@@ -45,6 +45,11 @@
 
 Acordados, pero en espera hasta que se pidan:
 
+- **SQLAlchemy 2.1**: usa por defecto el conector psycopg 3 en vez de
+  psycopg2, así que con la URL actual (`postgresql://`) la app no arranca.
+  Para actualizar: instalar `psycopg[binary]` (o escribir
+  `postgresql+psycopg2://` en `DATABASE_URL`), correr los tests y probar
+  la conexión a Supabase. Dependabot no lo propone (`.github/dependabot.yml`).
 - **Optimizar tiempos de espera (marzo 2027, tercer mes de operación)**: a
   ~15.000 gestiones por semana, en marzo habrá ~200 mil. Antes de que se
   note: totales de Panel, Equipo, informe por ejecutivo y agenda del equipo
