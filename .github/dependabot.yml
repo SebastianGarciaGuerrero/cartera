@@ -1,16 +1,43 @@
 # Revisa una vez por semana si hay versiones nuevas (sobre todo parches de
 # seguridad) de las dependencias y abre un pull request con el cambio.
+#
+# Las versiones menores y parches de cada parte llegan JUNTOS en un solo pull
+# request (uno para el backend, uno para el frontend): se prueban y se publican
+# de una vez. Los saltos de versión mayor siguen llegando de a uno, porque
+# suelen traer cambios que hay que revisar.
 version: 2
 updates:
   - package-ecosystem: pip
     directory: /backend
     schedule:
       interval: weekly
+    groups:
+      backend:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      # SQLAlchemy 2.1 usa por defecto otro conector de PostgreSQL (psycopg 3,
+      # que no está instalado): con él la app no arranca. Se actualiza aparte,
+      # ajustando la conexión, no con un pull request automático.
+      - dependency-name: sqlalchemy
+        versions: [">=2.1"]
   - package-ecosystem: npm
     directory: /frontend
     schedule:
       interval: weekly
+    groups:
+      frontend:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      # Los tipos de Node siguen a la versión que corre el servidor (Node 22,
+      # ver Dockerfile y CI): un salto mayor no corresponde.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    groups:
+      acciones:
+        patterns: ["*"]
