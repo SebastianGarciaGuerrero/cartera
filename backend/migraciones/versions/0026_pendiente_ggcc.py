@@ -4,13 +4,13 @@ La situación `solo_gastos` pasa a llamarse "Pendiente GGCC" (gastos de
 cobranza) en el tipo de gestión de sistema que deja en el historial. Las
 gestiones ya registradas no cambian: apuntan al tipo por su id.
 
-Revisión: 0025
+Revisión: 0026 (después de 0025, historial de cargas)
 """
 
 from alembic import op
 
-revision = "0025"
-down_revision = "0024"
+revision = "0026"
+down_revision = "0025"
 branch_labels = None
 depends_on = None
 
