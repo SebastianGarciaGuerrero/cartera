@@ -13,7 +13,7 @@ pydantic[email]==2.9.2
 pydantic-settings==2.16.1
 python-dotenv==1.2.4
 # Zona horaria de Chile (Windows no trae la base de zonas horarias)
-tzdata==2025.2
+tzdata==2026.6
 
 # Seguridad: JWT, contraseñas Argon2id (+ bcrypt para hashes heredados),
 # 2FA TOTP con QR, cifrado de secretos
