@@ -359,9 +359,7 @@ def cargar_acuerdos(db: Session, usuario: Usuario, contenido: bytes, cliente_id:
             res.error(ws.title, numero_fila, "No se pudo guardar la fila.")
             res.para_corregir(ws.title, titulos, m, numero_fila, fila, "No se pudo guardar la fila.")
         if hechas % LOTE == 0:
-            avance(hechas)
-            if not simular:
-                db.commit()
+            avance(hechas)  # todo el archivo es una transacción: se confirma al final
     avance(len(datos))
     db.commit()
     return {**res.dict(), "acuerdos_creados": creados, "ya_existian": ya_existian, "simulacion": simular}

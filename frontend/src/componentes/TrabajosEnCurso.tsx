@@ -13,7 +13,7 @@ import { api } from '../api/client'
 export interface TrabajoReciente {
   id: string
   tipo: string
-  estado: 'en_cola' | 'procesando' | 'terminado' | 'error'
+  estado: 'en_cola' | 'procesando' | 'cancelando' | 'terminado' | 'cancelado' | 'error'
   archivo: string | null
   total: number
   procesadas: number
@@ -22,7 +22,7 @@ export interface TrabajoReciente {
   resumen: Record<string, number | string>
 }
 
-export const enCurso = (t: TrabajoReciente) => t.estado === 'en_cola' || t.estado === 'procesando'
+export const enCurso = (t: { estado: string }) => t.estado === 'en_cola' || t.estado === 'procesando' || t.estado === 'cancelando'
 
 /** Pestaña de "Carga masiva" de cada tipo de trabajo. */
 export const PESTANA_TRABAJO: Record<string, 'cobranzas' | 'gestiones' | 'acuerdos'> = {
@@ -64,6 +64,7 @@ const n = (v: number | string | undefined) => Number(v ?? 0).toLocaleString('es-
 function resumenFinal(t: TrabajoReciente): string {
   const r = t.resumen
   if (t.estado === 'error') return String(r.error ?? 'No se pudo completar.')
+  if (t.estado === 'cancelado') return 'Cancelada: no se guardó nada de este archivo.'
   const errores = Number(r.total_errores ?? 0)
   const conError = errores > 0 ? ` · ${n(errores)} con error` : ''
   if (r.simulacion) return `Revisión lista${conError}. Nada se ha guardado todavía: entra para confirmar y subir.`
@@ -78,7 +79,7 @@ function resumenFinal(t: TrabajoReciente): string {
 }
 
 function tituloFinal(t: TrabajoReciente): string {
-  return `${NOMBRE_TIPO[t.tipo] ?? 'Carga'} ${t.estado === 'error' ? 'con problemas' : t.resumen.simulacion ? 'revisada' : 'terminada'}`
+  return `${NOMBRE_TIPO[t.tipo] ?? 'Carga'} ${t.estado === 'error' ? 'con problemas' : t.estado === 'cancelado' ? 'cancelada' : t.resumen.simulacion ? 'revisada' : 'terminada'}`
 }
 
 function notificar(t: TrabajoReciente) {
@@ -101,7 +102,7 @@ export default function TrabajosEnCurso() {
     const antes = estados.current
     estados.current = new Map(data.map((t) => [t.id, t.estado]))
     if (!antes) return
-    const terminados = data.filter((t) => !enCurso(t) && (antes.get(t.id) === 'en_cola' || antes.get(t.id) === 'procesando'))
+    const terminados = data.filter((t) => !enCurso(t) && enCurso({ estado: antes.get(t.id) ?? '' }))
     if (terminados.length === 0) return
     setAvisos((actuales) => [...terminados, ...actuales.filter((a) => !terminados.some((t) => t.id === a.id))].slice(0, 4))
     terminados.forEach(notificar)

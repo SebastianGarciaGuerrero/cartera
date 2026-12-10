@@ -1085,3 +1085,6 @@ ul.acuerdos-pasados > li:last-child { border-bottom: none; }
 }
 .etiqueta-situacion:hover { text-decoration: underline; }
 .situacion-actual { margin: 0 0 8px; }
+.carga-dato-fijo { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.carga-dato-fijo .etiqueta-campo { font-weight: 600; }
+.revision-comparacion .btn { align-self: flex-start; margin-top: 6px; }

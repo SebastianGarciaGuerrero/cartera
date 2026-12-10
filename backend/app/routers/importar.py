@@ -14,6 +14,8 @@ Carga masiva desde Excel (el motor está en app/carga_masiva.py).
   GET  /api/importar/trabajos             → mis cargas de las últimas 24 h (retomar y avisar al terminar)
   GET  /api/importar/trabajos/{id}        → avance y resultado de una carga
   GET  /api/importar/trabajos/{id}/errores → Excel con las filas que no entraron (para corregir)
+  GET  /api/importar/trabajos/{id}/nuevas  → Excel con las cuentas nuevas y por qué podrían no serlo
+  POST /api/importar/trabajos/{id}/cancelar → detiene la carga (no guarda nada de ese archivo)
 
 Actualizar cobranzas que ya existen (modo "actualizar") es solo para el
 administrador: cada cambio queda como gestión en el caso.
@@ -36,6 +38,7 @@ from sqlalchemy.orm import Session
 from app import carga_acuerdos, carga_masiva, trabajos
 from app.config import settings
 from app.database import get_db
+from app.formato_excel import pesos
 from app.models.campo_personalizado import CampoPersonalizado
 from app.models.cliente import Cliente
 from app.models.gestion import Gestion
@@ -306,7 +309,7 @@ def deshacer_carga_gestiones(trabajo_id: UUID, db: Session = Depends(get_db),
     trabajo = db.get(Trabajo, trabajo_id)
     if trabajo is None or trabajo.tipo != "carga_gestiones":
         raise HTTPException(status_code=404, detail="Carga de gestiones no encontrada")
-    if trabajo.estado in ("en_cola", "procesando"):
+    if trabajo.estado in trabajos.EN_CURSO:
         raise HTTPException(status_code=409, detail="La carga sigue en curso: espera a que termine.")
     q = db.query(Gestion).filter(Gestion.carga_id == trabajo.id, Gestion.es_masivo.is_(True))
     editadas = q.filter(Gestion.ediciones > 0).count()
@@ -342,7 +345,7 @@ class TrabajoReciente(BaseModel):
 
 # Lo que se muestra en el aviso de "terminó" (sin la lista de errores ni las filas para corregir).
 CLAVES_RESUMEN = ("cobranzas_creadas", "cobranzas_actualizadas", "ya_existian", "gestiones_creadas", "acuerdos_creados",
-                  "total_errores", "error", "simulacion", "deshecha", "filas_procesadas")
+                  "total_errores", "error", "simulacion", "deshecha", "filas_procesadas", "cancelada")
 
 
 @router.get("/trabajos", response_model=List[TrabajoReciente])
@@ -376,6 +379,7 @@ def ver_trabajo(trabajo_id: UUID, db: Session = Depends(get_db)):
     resultado = dict(trabajo.resultado) if trabajo.resultado else None
     if resultado is not None:
         resultado["excel_errores"] = bool(resultado.pop("correccion", None))
+        resultado["excel_nuevas"] = bool(resultado.pop("nuevas_detalle", None))
     return EstadoTrabajo(id=trabajo.id, tipo=trabajo.tipo, estado=trabajo.estado, archivo=trabajo.archivo,
                          total=trabajo.total, procesadas=trabajo.procesadas, resultado=resultado)
 
@@ -394,3 +398,57 @@ def excel_para_corregir(trabajo_id: UUID, db: Session = Depends(get_db)):
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="corregir_{nombre}.xlsx"'},
     )
+
+
+@router.post("/trabajos/{trabajo_id}/cancelar", response_model=EstadoTrabajo)
+def cancelar_trabajo(trabajo_id: UUID, db: Session = Depends(get_db),
+                     usuario: Usuario = Depends(usuario_autorizado)):
+    """Detiene una carga (o revisión) en curso: se deshace entera, no queda nada a medias."""
+    trabajo = db.get(Trabajo, trabajo_id)
+    if trabajo is None or not trabajo.tipo.startswith("carga_"):
+        raise HTTPException(status_code=404, detail="Carga no encontrada")
+    if trabajo.creado_por != usuario.id and usuario.rol_nombre != "admin":
+        raise HTTPException(status_code=403, detail="Solo quien la lanzó (o un administrador) puede cancelarla.")
+    if trabajo.estado not in trabajos.EN_CURSO:
+        raise HTTPException(status_code=409, detail="Esa carga ya terminó: no hay nada que cancelar.")
+    trabajos.cancelar(db, trabajo)
+    return EstadoTrabajo(id=trabajo.id, tipo=trabajo.tipo, estado=trabajo.estado, archivo=trabajo.archivo,
+                         total=trabajo.total, procesadas=trabajo.procesadas, resultado=None)
+
+
+@router.get("/trabajos/{trabajo_id}/nuevas")
+def excel_cuentas_nuevas(trabajo_id: UUID, db: Session = Depends(get_db)):
+    """Las cuentas que la carga trata como nuevas, con una columna que avisa si podrían ya estar
+    (el mismo ID en otra filial o cliente, o el deudor ya tiene otras cuentas del cliente)."""
+    trabajo = db.get(Trabajo, trabajo_id)
+    nuevas = (trabajo.resultado or {}).get("nuevas_detalle") if trabajo is not None else None
+    if not nuevas:
+        raise HTTPException(status_code=404, detail="Esa carga no tiene cuentas nuevas.")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Cuentas nuevas"
+    titulos = [("Hoja", 14), ("Fila", 7), ("Cliente", 20), ("Filial", 16), ("ID cliente", 14), ("RUT deudor", 13),
+               ("Nombre deudor", 32), ("Monto", 13), ("¿Podría ya estar?", 70)]
+    relleno = PatternFill(start_color="3F3F46", end_color="3F3F46", fill_type="solid")
+    amarillo = PatternFill("solid", fgColor="FFEB3B")
+    for col, (titulo, ancho) in enumerate(titulos, start=1):
+        celda = ws.cell(row=1, column=col, value=titulo)
+        celda.font = Font(bold=True, color="FFFFFF")
+        celda.fill = relleno
+        ws.column_dimensions[celda.column_letter].width = ancho
+    # Primero las que tienen señales de que podrían estar repetidas.
+    for n in sorted(nuevas, key=lambda x: (not x.get("pista"), x.get("hoja", ""), x.get("fila", 0))):
+        ws.append([n.get("hoja"), n.get("fila"), n.get("cliente"), n.get("filial"), n.get("id"), n.get("rut"),
+                   n.get("nombre"), n.get("monto"), n.get("pista") or ""])
+        ws.cell(row=ws.max_row, column=8).number_format = pesos(n.get("monto"))
+        if n.get("pista"):
+            ws.cell(row=ws.max_row, column=9).fill = amarillo
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
+    buffer = BytesIO()
+    wb.save(buffer)
+    buffer.seek(0)
+    base = (trabajo.archivo or "carga").rsplit(".", 1)[0][:60] or "carga"
+    nombre = "".join(ch if ch.isalnum() or ch in "-_ " else "_" for ch in base).strip() or "carga"
+    return StreamingResponse(buffer, media_type=XLSX_MIME,
+                             headers={"Content-Disposition": f'attachment; filename="nuevas_{nombre}.xlsx"'})
