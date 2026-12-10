@@ -74,6 +74,21 @@ def test_situacion_como_resultado_de_la_gestion(cliente_http, org_a):
     assert r.status_code == 422 and "cerrada" in r.json()["detail"]
 
 
+def test_situaciones_nuevas_y_su_etapa(cliente_http, org_a):
+    """Quiebra, inubicable y antieconómico demandar (del sistema antiguo): cada una en su etapa."""
+    h = login(cliente_http, org_a["email"])
+    cid = crear_cartera(cliente_http, h, monto=150_000, n=502)["cobranza_id"]
+    for situacion, nombre, etapa in [("inubicable", "Inubicable", "en_riesgo"),
+                                     ("quiebra", "Deudor en quiebra", "en_espera"),
+                                     ("antieconomico", "Antieconómico demandar", "en_espera")]:
+        r = _completa(cliente_http, h, cobranza_id=cid, resultado="situacion", situacion=situacion)
+        assert r.status_code == 201, r.text
+        detalle = cliente_http.get(f"/api/gestiones/{r.json()['id']}", headers=h).json()
+        assert detalle["tipo"]["codigo"] == f"situacion_{situacion}" and detalle["tipo"]["nombre"] == nombre
+        res = cliente_http.get("/api/cobranzas/resoluciones", headers=h, params={"ids": [cid]}).json()[cid]
+        assert res["clave"] == situacion and res["etapa"]["clave"] == etapa, res
+
+
 def _nueva(cliente_http, h, cliente_id, n, monto=100_000, filial_id=None):
     r = cliente_http.post("/api/deudores/", headers=h, json={"rut": rut_valido(n + 5000), "nombre": f"Deudor {n:03d}"})
     assert r.status_code == 201, r.text

@@ -82,11 +82,14 @@ const TIPOS_SISTEMA: [string, string, string][] = [
   ['Pago por confirmar', 'situacion_pago_por_confirmar', 'pago'], ['Suspendida por el cliente', 'situacion_suspendida_cliente', 'otro'],
   ['Deudor fallecido', 'situacion_fallecido', 'negativo'], ['Sin datos de contacto', 'situacion_sin_contacto', 'negativo'],
   ['Otra situación', 'situacion_otra', 'otro'], ['Situación resuelta', 'situacion_fin', 'otro'],
+  // Migración 0027.
+  ['Deudor en quiebra', 'situacion_quiebra', 'negativo'], ['Inubicable', 'situacion_inubicable', 'negativo'],
+  ['Antieconómico demandar', 'situacion_antieconomico', 'otro'],
 ]
 const NOMBRE_SITUACION: Record<string, string> = {
   reclamo: 'Reclamo', solo_gastos: 'Pendiente GGCC', pago_por_confirmar: 'Pago por confirmar',
   suspendida_cliente: 'Suspendida por el cliente', fallecido: 'Deudor fallecido', sin_contacto: 'Sin datos de contacto',
-  otra: 'Otra situación',
+  quiebra: 'Deudor en quiebra', inubicable: 'Inubicable', antieconomico: 'Antieconómico demandar', otra: 'Otra situación',
 }
 
 // Quita la contraseña antes de devolver un usuario (nunca se expone) y
@@ -1280,8 +1283,8 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
     const ETAPAS: Record<string, [string, string]> = {
       por_contactar: ['Por contactar', 'Aún sin compromiso: recién asignada o en gestión.'],
       compromiso: ['Con compromiso', 'El deudor se comprometió: promesa de pago, acuerdo al día o abonos.'],
-      en_riesgo: ['En riesgo', 'Acuerdo con cuotas atrasadas, se niega a pagar o no hay cómo contactarlo.'],
-      en_espera: ['En espera', 'Depende de otro: reclamo, pago por confirmar, gastos de cobranza, suspendida, fallecido u otra.'],
+      en_riesgo: ['En riesgo', 'Acuerdo con cuotas atrasadas, se niega a pagar, inubicable o sin datos de contacto.'],
+      en_espera: ['En espera', 'Depende de otro: reclamo, pago por confirmar, gastos de cobranza, suspendida, fallecido, quiebra, antieconómico demandar u otra.'],
       judicial: ['Judicial', 'Para demandar o con demanda: ver la resolución judicial.'],
       terminada: ['Terminada', 'Pagada, devuelta al cliente, cerrada o castigo.'],
     }
@@ -1304,7 +1307,7 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       salida[id] = c.estado === 'pagada' ? res('pagado', 'Pagado', 'terminada')
         : c.estado === 'castigo' ? res('castigo', 'Castigo', 'terminada')
           : !['activa', 'acuerdo_pago', 'judicial'].includes(c.estado) ? res('cerrada', 'Cerrada', 'terminada')
-            : sit ? res(sit, NOMBRE_SITUACION[sit] ?? 'Otra situación', 'en_espera', (c as { situacion_nota?: string | null }).situacion_nota ?? '')
+            : sit ? res(sit, NOMBRE_SITUACION[sit] ?? 'Otra situación', ['inubicable', 'sin_contacto'].includes(sit) ? 'en_riesgo' : 'en_espera', (c as { situacion_nota?: string | null }).situacion_nota ?? '')
               : acuerdo && vencidas ? res('acuerdo_atrasado', 'Acuerdo con cuotas atrasadas', 'en_riesgo', `${vencidas} cuota(s) vencida(s)`)
                 : acuerdo ? res('acuerdo_al_dia', 'Acuerdo de pago al día', 'compromiso')
                   : db.pagos.some((x) => x.cobranza_id === c.id && !(x as { anulado_at?: string }).anulado_at) ? res('abona_sin_acuerdo', 'Abona sin acuerdo', 'compromiso')

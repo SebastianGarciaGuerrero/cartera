@@ -183,6 +183,7 @@ TIPOS_DE_SISTEMA = {
     # Situaciones de la cobranza (migración 0023): se marcan como resultado de la gestión.
     "situacion_reclamo", "situacion_solo_gastos", "situacion_pago_por_confirmar", "situacion_suspendida_cliente",
     "situacion_fallecido", "situacion_sin_contacto", "situacion_otra", "situacion_fin",
+    "situacion_quiebra", "situacion_inubicable", "situacion_antieconomico",
 }
 
 
