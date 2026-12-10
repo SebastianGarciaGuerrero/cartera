@@ -695,12 +695,19 @@ export interface ResultadoCarga {
   deshecha?: number
   /** Cuentas nuevas por filial (carga de cobranzas): para comparar con lo que informó el cliente. */
   nuevas_por_filial?: Record<string, { cuentas: number; capital: number }>
+  /** Hay un Excel con las cuentas nuevas y por qué podrían ya estar: GET /importar/trabajos/{id}/nuevas. */
+  excel_nuevas?: boolean
+  /** Cuentas nuevas con señales de que podrían estar repetidas (mismo ID en otra filial, deudor con otras cuentas). */
+  nuevas_con_pista?: number
+  /** La persona canceló la carga: no se guardó nada. */
+  cancelada?: boolean
 }
 
 export interface Trabajo {
   id: string
   tipo: string
-  estado: 'en_cola' | 'procesando' | 'terminado' | 'error'
+  /** cancelando: se pidió cancelar y se detiene en el próximo lote; cancelado: no guardó nada. */
+  estado: 'en_cola' | 'procesando' | 'cancelando' | 'terminado' | 'cancelado' | 'error'
   archivo: string | null
   total: number
   procesadas: number

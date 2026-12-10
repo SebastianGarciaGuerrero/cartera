@@ -77,7 +77,7 @@ export function useTrabajo(id: string | null) {
     queryKey: ['trabajo', id],
     enabled: Boolean(id),
     queryFn: async () => (await api.get<Trabajo>(`/importar/trabajos/${id}`)).data,
-    refetchInterval: (q) => (q.state.data && ['terminado', 'error'].includes(q.state.data.estado) ? false : 1500),
+    refetchInterval: (q) => (q.state.data && !enCurso(q.state.data) ? false : 1500),
   })
 }
 
@@ -146,11 +146,21 @@ function Progreso({ trabajoId, alTerminar, revision }: {
   trabajoId: string
   alTerminar?: () => void
   /** Revisión antes de subir: se muestra el resumen con "Subir" en vez del resultado. */
-  revision?: { tipo: Pestana; informado?: Informado; alSubir?: () => void; subiendo?: boolean }
+  revision?: { tipo: Pestana; informado?: Informado; alSubir?: () => void; subiendo?: boolean; alDescartar?: () => void }
 }) {
   const qc = useQueryClient()
   const { data: t } = useTrabajo(trabajoId)
-  const termino = Boolean(t) && !['en_cola', 'procesando'].includes(t!.estado)
+  const termino = Boolean(t) && !enCurso(t!)
+  const [errorCancelar, setErrorCancelar] = useState('')
+  const cancelar = useMutation({
+    mutationFn: async () => (await api.post<Trabajo>(`/importar/trabajos/${trabajoId}/cancelar`)).data,
+    onSuccess: (nuevo) => {
+      setErrorCancelar('')
+      qc.setQueryData<Trabajo>(['trabajo', trabajoId], (antes) => (antes ? { ...antes, estado: nuevo.estado } : antes))
+      qc.invalidateQueries({ queryKey: ['mis-trabajos'] })
+    },
+    onError: (e) => setErrorCancelar(mensajeDeError(e)),
+  })
   // Al terminar, lo cargado aparece en el resto de las pantallas.
   useEffect(() => {
     if (!termino) return
@@ -160,12 +170,25 @@ function Progreso({ trabajoId, alTerminar, revision }: {
     alTerminar?.()
   }, [termino, qc, alTerminar])
   if (!t) return <div className="pantalla-carga">Subiendo el archivo…</div>
-  const enCurso = !termino
+  const corriendo = !termino
   const pct = t.total > 0 ? Math.round((t.procesadas / t.total) * 100) : 0
   const r = t.resultado
   return (
     <div className="resultado-carga">
-      {enCurso && <AvanceCarga archivo={t.archivo} estado={t.estado} procesadas={t.procesadas} total={t.total} pct={pct} />}
+      {corriendo && <AvanceCarga archivo={t.archivo} estado={t.estado} procesadas={t.procesadas} total={t.total} pct={pct} />}
+      {corriendo && (
+        <div className="acciones-fila">
+          <button className="btn btn-secundario" disabled={t.estado === 'cancelando' || cancelar.isPending}
+            onClick={() => cancelar.mutate()}>
+            {t.estado === 'cancelando' ? 'Cancelando…' : revision ? 'Cancelar la revisión' : 'Cancelar la carga'}
+          </button>
+          {!revision && <span className="suave">Si cancelas, no se guarda nada de este archivo.</span>}
+        </div>
+      )}
+      {errorCancelar && <div className="alerta-error">{errorCancelar}</div>}
+      {t.estado === 'cancelado' && (
+        <div className="observaciones">Carga cancelada: no se guardó nada de este archivo.</div>
+      )}
       {t.estado === 'error' && <div className="alerta-error">{r?.error ?? 'La carga falló.'}</div>}
       {t.estado === 'terminado' && r && r.simulacion && revision && (
         <ResumenRevision r={r} trabajoId={t.id} {...revision} />
@@ -256,13 +279,15 @@ function nombreColumna(clave: string, rol: string | null) {
 interface Informado { cuentas: string; monto: string }
 
 /** Resultado de la revisión (nada guardado): resumen, comparación, errores y "Subir". */
-function ResumenRevision({ r, trabajoId, tipo, informado, alSubir, subiendo }: {
+function ResumenRevision({ r, trabajoId, tipo, informado, alSubir, subiendo, alDescartar }: {
   r: ResultadoCarga
   trabajoId: string
   tipo: Pestana
   informado?: Informado
   alSubir?: () => void
   subiendo?: boolean
+  /** Cancelar: descarta esta revisión sin subir nada. */
+  alDescartar?: () => void
 }) {
   const errores = r.total_errores
   const validas = tipo === 'cobranzas' ? r.cobranzas_creadas + r.cobranzas_actualizadas
@@ -314,6 +339,26 @@ function ResumenRevision({ r, trabajoId, tipo, informado, alSubir, subiendo }: {
         </div>
       )}
 
+      {tipo === 'cobranzas' && r.cobranzas_creadas > 0 && (
+        <div className={`revision-comparacion ${r.nuevas_con_pista ? 'no-cuadra' : 'cuadra'}`}>
+          <strong>
+            {r.nuevas_con_pista
+              ? `${r.nuevas_con_pista.toLocaleString('es-CL')} de las cuentas nuevas podrían ya estar en el sistema`
+              : 'Ninguna cuenta nueva coincide con otra del sistema'}
+          </strong>
+          <span>
+            {r.nuevas_con_pista
+              ? 'Tienen el mismo ID en otra filial o cliente, o el deudor ya tiene otras cuentas de este cliente. Revísalas en el Excel (salen primero, en amarillo) antes de subir.'
+              : 'Se compararon cliente, filial e ID (sin importar puntos, guiones ni ceros a la izquierda) y el RUT del deudor.'}
+          </span>
+          {r.excel_nuevas && (
+            <button className="btn btn-chico btn-secundario" onClick={() => descargarArchivo(`/importar/trabajos/${trabajoId}/nuevas`, undefined, 'Preparando las cuentas nuevas…')}>
+              Descargar las cuentas nuevas (Excel)
+            </button>
+          )}
+        </div>
+      )}
+
       {r.avisos.length > 0 && <p className="nota">Avisos: {r.avisos.join(' · ')}</p>}
 
       {errores > 0 && (
@@ -335,6 +380,7 @@ function ResumenRevision({ r, trabajoId, tipo, informado, alSubir, subiendo }: {
               {errores ? `Subir igual las ${validas.toLocaleString('es-CL')} válidas` : `Subir ${validas.toLocaleString('es-CL')} ${que}`}
             </button>
           ) : <span className="suave">Vuelve a elegir el archivo para subirlo.</span>}
+        {alDescartar && <button className="btn btn-secundario" disabled={subiendo} onClick={alDescartar}>Cancelar</button>}
       </div>
     </div>
   )
@@ -417,7 +463,7 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
     form.append('columnas_extra', JSON.stringify(extras))
     form.append('crear_filiales', String(crearFiliales))
     form.append('actualizar', String(actualizar))
-    if (fechaAsignacion) form.append('fecha_asignacion', fechaAsignacion)
+    if (fechaAsignacion && pideFecha) form.append('fecha_asignacion', fechaAsignacion)
     if (asignarA.length) form.append('ejecutivos', JSON.stringify(asignarA))
     if (simular) form.append('simular', 'true')
     return form
@@ -452,7 +498,18 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
 
   const seleccion = (hojas ?? []).filter((h) => elegidas.includes(h.nombre))
   const filas = seleccion.reduce((s, h) => s + h.filas, 0)
-  const faltaCliente = seleccion.some((h) => !h.columnas.some((c) => c.clave === 'cliente'))
+  // Sin columna Cliente, la Filial dice de qué cliente es cada fila (Santiago, Providencia…).
+  const faltaCliente = seleccion.some((h) => !h.columnas.some((c) => c.clave === 'cliente' || c.clave === 'filial'))
+  const porFilial = !faltaCliente && seleccion.some((h) => !h.columnas.some((c) => c.clave === 'cliente'))
+  // Fecha de traspaso: la de la planilla ("Fecha ingreso cobranza" o "Fecha traspaso"); la de pantalla
+  // solo hace falta para las filas que no la traen.
+  const columnaFecha = (h: HojaAnalizada) => h.columnas
+    .filter((c) => c.clave === 'fecha_ingreso' || c.clave === 'fecha_traspaso')
+    .sort((a, b) => b.llenas - a.llenas)[0]
+  const fechasPlanilla = seleccion.map(columnaFecha)
+  const fechaEnPlanilla = seleccion.length > 0 && fechasPlanilla.every((c) => c && c.llenas > 0)
+  const sinFecha = seleccion.reduce((s, h, i) => s + Math.max(0, h.filas - (fechasPlanilla[i]?.llenas ?? 0)), 0)
+  const pideFecha = !fechaEnPlanilla || sinFecha > 0
   // Columnas sin reconocer (con datos) de las hojas elegidas: se pueden guardar como datos adicionales.
   const sinReconocer = useMemo(() => {
     const vistas = new Map<string, number>()
@@ -529,14 +586,21 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
             <label>
               Cliente {faltaCliente ? '*' : ''}
               <select value={clienteId} onChange={(e) => setClienteId(e.target.value)} required={faltaCliente}>
-                <option value="">{faltaCliente ? 'Elige el cliente' : 'Según la columna Cliente'}</option>
+                <option value="">{faltaCliente ? 'Elige el cliente' : porFilial ? 'Según la filial de cada fila' : 'Según la columna Cliente'}</option>
                 {clientes?.map((c) => <option key={c.id} value={c.id}>{c.nombre_fantasia ?? c.razon_social}</option>)}
               </select>
             </label>
-            <label>
-              Fecha de traspaso al estudio
-              <input type="date" value={fechaAsignacion} max={fechaLocal()} onChange={(e) => setFechaAsignacion(e.target.value)} />
-            </label>
+            {pideFecha ? (
+              <label>
+                Fecha de traspaso al estudio{fechaEnPlanilla && <span className="suave"> (para {sinFecha.toLocaleString('es-CL')} filas sin fecha)</span>}
+                <input type="date" value={fechaAsignacion} max={fechaLocal()} onChange={(e) => setFechaAsignacion(e.target.value)} />
+              </label>
+            ) : (
+              <div className="carga-dato-fijo">
+                <span className="etiqueta-campo">Fecha de traspaso</span>
+                <span>Se toma de la columna «{fechasPlanilla[0]?.titulo}» de la planilla</span>
+              </div>
+            )}
             <label>
               Cuentas informadas <span className="suave">(opcional)</span>
               <input inputMode="numeric" value={informado.cuentas} placeholder="Ej. 5"
@@ -620,7 +684,8 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
         <section className="tarjeta carga-tarjeta carga-ancha">
           <h2><span className="paso-numero">3</span> Revisión</h2>
           <Progreso trabajoId={revision.id}
-            revision={{ tipo: 'cobranzas', informado, alSubir: () => setConfirmando(true), subiendo: subir.isPending }} />
+            revision={{ tipo: 'cobranzas', informado, alSubir: () => setConfirmando(true), subiendo: subir.isPending,
+              alDescartar: () => { setRevision(null); setHojas(null); setArchivo(null); setError('') } }} />
         </section>
       )}
 
@@ -628,7 +693,8 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
         <ConfirmarSubida
           titulo="¿Subir estas cuentas?"
           detalle={<p>Se van a crear <strong>{nuevas.toLocaleString('es-CL')} cuentas nuevas</strong> por <strong><Plata valor={capitalNuevo} /></strong> de capital
-            {fechaAsignacion && <>, con fecha de traspaso {fechaLegible(fechaAsignacion)}</>}. Las que tienen errores y las que ya estaban no se suben.</p>}
+            {fechaEnPlanilla ? <>, con la fecha de traspaso de la planilla{sinFecha > 0 && fechaAsignacion && <> ({fechaLegible(fechaAsignacion)} para las que no la traen)</>}</>
+              : fechaAsignacion && <>, con fecha de traspaso {fechaLegible(fechaAsignacion)}</>}. Las que tienen errores y las que ya estaban no se suben.</p>}
           pendiente={subir.isPending} error={error}
           alConfirmar={() => subir.mutate()} alCancelar={() => setConfirmando(false)} />
       )}
@@ -762,7 +828,8 @@ function CargaPorFila({ tipo, retomar }: { tipo: 'gestiones' | 'acuerdos'; retom
             <section className="tarjeta carga-tarjeta">
               <h2><span className="paso-numero">2</span> Revisión</h2>
               <Progreso trabajoId={revisionId}
-                revision={{ tipo, alSubir: archivo ? () => setConfirmando(true) : undefined, subiendo: enviar.isPending }} />
+                revision={{ tipo, alSubir: archivo ? () => setConfirmando(true) : undefined, subiendo: enviar.isPending,
+                  alDescartar: () => { setRevisionId(null); setArchivo(null) } }} />
             </section>
           )}
         </div>

@@ -18,7 +18,10 @@ Gestiones: cada fila identifica su cobranza por N° de cobranza, ID cliente
 (y filial) o RUT del deudor, con su tipo, fecha, persona y próximo contacto.
 
 Cada fila es independiente (punto de guardado propio): una mala no frena
-las demás. Se confirma cada LOTE filas y se informa el avance.
+las demás. Todo el archivo es UNA transacción: se confirma al final, así una
+carga cancelada (o cortada) no deja nada a medias. Cada LOTE filas se
+informa el avance (en otra sesión, ver trabajos.py) y se revisa si la
+persona canceló.
 """
 
 import re
@@ -56,6 +59,7 @@ LOTE = 200
 MAX_ERRORES = 1000
 # Filas con error que se devuelven en el Excel para corregir (con sus datos).
 MAX_CORRECCION = 5000
+MAX_NUEVAS_DETALLE = 20000
 # Columna con el motivo en el Excel para corregir: al volver a subirlo se ignora.
 TITULO_ERROR = "Motivo del error"
 # Título de la columna que se agrega al Excel para corregir cuando la planilla no la traía.
@@ -203,7 +207,7 @@ COLUMNAS_COBRANZA: dict[str, list[str]] = {
     "fecha_origen": ["fecha origen", "fecha deuda", "fecha emision"],
     "fecha_ingreso": ["fecha ingreso cobranza", "fecha asignacion", "fecha envio a empresa de cobranza",
                       "fecha envio cobranza"],
-    "fecha_traspaso": ["fecha traspaso"],
+    "fecha_traspaso": ["fecha traspaso", "fecha de traspaso", "fecha traspaso cobranza", "traspaso", "f traspaso"],
     "dicom": ["dicom", "boletin comercial", "en dicom"],
     "estado": ["estado", "estado cobranza", "estado de cobranza", "etapa", "etapas de cobranza",
                "etapa de cobranza", "etapa cobranza"],
@@ -396,6 +400,8 @@ class Resultado:
     _en_correccion: int = 0
     # filial → [cuentas nuevas, capital] (lo que el cliente informa: "5 cuentas por $42 millones en Vitacura")
     por_filial: dict = field(default_factory=dict)
+    # Cada cuenta nueva con el porqué (para revisar antes de subir que de verdad no estaba).
+    nuevas: list = field(default_factory=list)
 
     def error(self, hoja: str, fila: int, mensaje: str):
         if len(self.errores) < MAX_ERRORES:
@@ -438,6 +444,8 @@ class Resultado:
             "avisos": [f"{n} × {texto_aviso}" for texto_aviso, n in self.avisos.most_common()],
             **({"correccion": self.correccion} if self.correccion else {}),
             "nuevas_por_filial": {f: {"cuentas": n, "capital": c} for f, (n, c) in sorted(self.por_filial.items())},
+            **({"nuevas_detalle": self.nuevas} if self.nuevas else {}),
+            "nuevas_con_pista": sum(1 for x in self.nuevas if x["pista"]),
         }
 
     _total_errores: int = 0
@@ -461,7 +469,8 @@ class OpcionesCarga:
     turno: int = 0
     # Revisar sin guardar: corre todo (cuentas nuevas, errores) y al final se deshace.
     simular: bool = False
-    # Fecha en que el cliente traspasó estas cuentas (fecha de ingreso de las nuevas), si la planilla no la trae.
+    # Fecha en que el cliente traspasó estas cuentas (fecha de ingreso de las nuevas) para las filas que no
+    # la traen: la columna "Fecha ingreso cobranza" o "Fecha traspaso" de la planilla manda.
     fecha_asignacion: Optional[date] = None
 
 
@@ -480,6 +489,149 @@ def _tipo_campo(titulo: str, valores: list) -> str:
         dinero = re.search(r"monto|capital|honorario|interes|gasto|total|deuda|saldo|descuento", normalizar(titulo))
         return "monto" if dinero else "numero"
     return "texto"
+
+
+def clave_id(valor) -> str:
+    """ID cliente para comparar: sin espacios, puntos ni guiones, en mayúsculas y sin ceros
+    a la izquierda ("0613705-9", "613.705-9" y "6137059" son la misma cuenta)."""
+    return re.sub(r"[\s.\-_/]", "", texto(valor)).upper().lstrip("0")
+
+
+@dataclass
+class Hallada:
+    id: UUID
+    filial_id: Optional[int]
+    id_externo: str
+    rut: str
+
+
+class Existentes:
+    """
+    Las cuentas que ya estaban en el sistema al empezar la carga, para saber si
+    una fila es nueva (lo repetido dentro del mismo archivo se ve aparte).
+    La cuenta es la misma si coincide cliente + filial + ID (el ID se compara
+    sin puntos, guiones ni ceros a la izquierda). Además:
+      - fila sin filial y el cliente tiene ese ID en una sola filial → es esa;
+      - fila con filial y la cuenta del sistema quedó sin filial → es esa.
+    También recuerda lo que ya vino en este archivo (un ID no se repite en la
+    misma filial) y explica por qué una cuenta nueva podría no serlo.
+    """
+
+    def __init__(self, db: Session):
+        self.por_clave: dict[tuple, Hallada] = {}
+        self.por_id: dict[tuple, list[Hallada]] = {}      # (cliente, id) → en sus filiales
+        self.por_id_global: dict[str, list[tuple]] = {}   # id → [(cliente, filial)]
+        self.por_rut: dict[tuple, list[str]] = {}         # (cliente, rut) → IDs de sus cuentas
+        self.archivo: dict[tuple, str] = {}               # lo que ya vino en este archivo → dónde
+        self.nombres_filial = {f.id: f.nombre for f in db.query(Filial).all()}
+        filas = (db.query(Cobranza.id, Cobranza.cliente_id, Cobranza.filial_id, Cobranza.id_externo, Deudor.rut)
+                 .join(Deudor, Deudor.id == Cobranza.deudor_id))
+        for cid, cliente_id, filial_id, id_externo, rut in filas:
+            self._sumar(cid, cliente_id, filial_id, id_externo, rut)
+
+    def _filial(self, filial_id) -> str:
+        return "sin filial" if filial_id is None else self.nombres_filial.get(filial_id, "otra filial")
+
+    def _sumar(self, cid, cliente_id, filial_id, id_externo, rut):
+        self.por_rut.setdefault((cliente_id, rut), []).append(id_externo or "")
+        if not id_externo:
+            return
+        idn = clave_id(id_externo)
+        h = Hallada(cid, filial_id, id_externo, rut)
+        self.por_clave.setdefault((cliente_id, filial_id, idn), h)
+        self.por_id.setdefault((cliente_id, idn), []).append(h)
+        self.por_id_global.setdefault(idn, []).append((cliente_id, filial_id))
+
+    def en_archivo(self, cliente_id, filial_id, id_externo) -> Optional[str]:
+        return self.archivo.get((cliente_id, filial_id, clave_id(id_externo)))
+
+    def marcar_en_archivo(self, cliente_id, filial_id, id_externo, donde: str) -> tuple:
+        clave = (cliente_id, filial_id, clave_id(id_externo))
+        self.archivo[clave] = donde
+        return (self.archivo, clave)
+
+    def buscar(self, cliente_id, filial_id, id_externo) -> Optional[Hallada]:
+        idn = clave_id(id_externo)
+        if not idn:
+            return None
+        exacta = self.por_clave.get((cliente_id, filial_id, idn))
+        if exacta is not None:
+            return exacta
+        otras = self.por_id.get((cliente_id, idn), [])
+        if filial_id is None:
+            if len(otras) == 1:
+                return otras[0]
+            if len(otras) > 1:
+                nombres = ", ".join(sorted(self._filial(o.filial_id) for o in otras))
+                raise ErrorFila(f"El ID cliente '{id_externo}' está en varias filiales de este cliente ({nombres}): "
+                                "indica la filial", "filial", "id_externo")
+            return None
+        sin_filial = [o for o in otras if o.filial_id is None]
+        return sin_filial[0] if len(sin_filial) == 1 else None
+
+    def pista(self, cliente_id, filial_id, id_externo, rut, nombres_cliente: dict) -> str:
+        """Por qué una cuenta nueva podría ya estar en el sistema ("" si no hay señales)."""
+        pistas = []
+        idn = clave_id(id_externo)
+        if idn:
+            otras = [(c, f) for c, f in self.por_id_global.get(idn, []) if (c, f) != (cliente_id, filial_id)]
+            for c, f in otras[:3]:
+                donde = self._filial(f)
+                if c != cliente_id:
+                    donde = f"{nombres_cliente.get(c, 'otro cliente')} / {donde}"
+                pistas.append(f"el mismo ID está en {donde}")
+        ids = [x for x in self.por_rut.get((cliente_id, rut), []) if clave_id(x) != idn]
+        if ids:
+            muestra = ", ".join(x or "sin ID" for x in ids[:3]) + ("…" if len(ids) > 3 else "")
+            pistas.append(f"el deudor ya tiene {len(ids)} cuenta{'s' if len(ids) > 1 else ''} "
+                          f"de este cliente (ID {muestra})")
+        return "; ".join(pistas)
+
+
+def _ubicar_filial(db, op, res, filiales: dict, buscar_cliente, nombres_cliente: dict, cliente_id, elegido: bool,
+                   nombre_filial: str, deshacer: list) -> tuple:
+    """
+    (cliente, filial) de una fila con filial. Sin cliente elegido ni columna Cliente,
+    la filial dice de quién es: una filial que ya existe en un solo cliente, o un
+    cliente que se llama como la filial (Santiago, Providencia, Vitacura).
+    El nombre se compara sin tildes, mayúsculas ni espacios, y "Vitacura" calza con
+    "Clínica Vitacura": así no se crea una filial repetida (y sus cuentas como nuevas).
+    """
+    lista = [(cid, n.replace(" ", ""), fid) for (cid, n), fid in filiales.items()]
+    if cliente_id is None:
+        clientes_ = {f[0] for f in _filiales_de(lista, None, nombre_filial)}
+        if len(clientes_) > 1:
+            raise ErrorFila(f"La filial '{nombre_filial}' existe en varios clientes: agrega la columna Cliente "
+                            "o elige el cliente", "filial")
+        cliente_id = clientes_.pop() if clientes_ else buscar_cliente(nombre_filial, parecido=True)
+        if cliente_id is None:
+            raise ErrorFila(f"No hay un cliente ni una filial que se llame '{nombre_filial}': agrega la columna "
+                            "Cliente o elige el cliente", "filial")
+    calzan = _filiales_de(lista, cliente_id, nombre_filial)
+    if len(calzan) == 1:
+        return cliente_id, calzan[0][2]
+    if len(calzan) > 1:
+        raise ErrorFila(f"La filial '{nombre_filial}' se parece a varias de ese cliente: escribe el nombre exacto",
+                        "filial")
+    # No existe en este cliente. Si es de otro (o es el nombre de otro cliente), no se crea aquí.
+    if elegido:
+        otro = {f[0] for f in _filiales_de(lista, None, nombre_filial)} - {cliente_id}
+        dueno = buscar_cliente(nombre_filial, parecido=True)
+        if dueno is not None and dueno != cliente_id:
+            otro.add(dueno)
+        if otro:
+            nombres = ", ".join(sorted(nombres_cliente.get(c, "otro cliente") for c in otro))
+            raise ErrorFila(f"La filial '{nombre_filial}' es de {nombres}, no de "
+                            f"{nombres_cliente.get(cliente_id, 'este cliente')}: revisa el cliente elegido", "filial")
+    if not op.crear_filiales:
+        raise ErrorFila(f"La filial '{nombre_filial}' no existe para ese cliente", "filial")
+    filial = Filial(cliente_id=cliente_id, nombre=nombre_filial.strip().title()[:100])
+    db.add(filial)
+    db.flush()
+    filiales[(cliente_id, normalizar(nombre_filial))] = filial.id
+    deshacer.append((filiales, (cliente_id, normalizar(nombre_filial))))
+    res.filiales_creadas.append(filial.nombre)
+    return cliente_id, filial.id
 
 
 def preparar_hojas(db: Session, contenido: bytes, op: "OpcionesCarga") -> list[Hoja]:
@@ -504,17 +656,14 @@ def preparar_hojas(db: Session, contenido: bytes, op: "OpcionesCarga") -> list[H
                   if not h.tiene(c)]
         if faltan:
             raise ValueError(f"A la hoja «{h.nombre}» le faltan columnas: {', '.join(faltan)}.")
-        if "cliente" not in h.claves and op.cliente_id is None:
-            raise ValueError(f"La hoja «{h.nombre}» no tiene columna Cliente: elige el cliente de la carga.")
+        if "cliente" not in h.claves and "filial" not in h.claves and op.cliente_id is None:
+            raise ValueError(f"La hoja «{h.nombre}» no tiene columna Cliente ni Filial: elige el cliente de la carga.")
     return hojas
 
 
 def cargar_cobranzas(db: Session, usuario: Usuario, contenido: bytes, op: OpcionesCarga,
                      avance: Avance = lambda n, total=None: None) -> dict:
     res = Resultado()
-    if op.simular:
-        # La revisión no guarda nada: sin avances intermedios (cada uno confirma la transacción).
-        avance = lambda n, total=None: None  # noqa: E731
     hojas = preparar_hojas(db, contenido, op)
 
     # ---- campos adicionales nuevos (columnas elegidas para guardar)
@@ -543,19 +692,29 @@ def cargar_cobranzas(db: Session, usuario: Usuario, contenido: bytes, op: Opcion
     db.flush()
 
     # ---- catálogos en memoria (valores planos)
-    clientes = [(c.id, {(c.nombre_fantasia or "").lower(), c.razon_social.lower(), c.rut.lower()})
-                for c in db.query(Cliente).filter(Cliente.activo.is_(True)).all()]
+    activos = db.query(Cliente).filter(Cliente.activo.is_(True)).all()
+    clientes = [(c.id, {(c.nombre_fantasia or "").lower(), c.razon_social.lower(), c.rut.lower()}) for c in activos]
+    nombres_cliente = {c.id: c.nombre_fantasia or c.razon_social for c in activos}
 
-    def buscar_cliente(nombre: str):
+    def buscar_cliente(nombre: str, parecido: bool = False):
+        """Cliente por nombre o RUT. parecido=True: también el único cuyo nombre contiene el
+        texto ("Santiago" → "Clínica RedSalud Santiago"), para ubicarlo por la filial."""
         n = nombre.lower()
         for cid, nombres in clientes:
             if n in nombres:
                 return cid
         try:
             rut = normalizar_rut(nombre).lower()
+            return next((cid for cid, nombres in clientes if rut in nombres), None)
         except ValueError:
-            return None
-        return next((cid for cid, nombres in clientes if rut in nombres), None)
+            pass
+        if parecido:
+            buscado = normalizar(nombre).replace(" ", "")
+            calzan = {cid for cid, nombres in clientes
+                      if buscado and any(buscado in normalizar(x).replace(" ", "") for x in nombres if x)}
+            if len(calzan) == 1:
+                return calzan.pop()
+        return None
 
     filiales = {(f.cliente_id, normalizar(f.nombre)): f.id for f in db.query(Filial).all()}
     usuarios = {}
@@ -564,7 +723,7 @@ def cargar_cobranzas(db: Session, usuario: Usuario, contenido: bytes, op: Opcion
         usuarios[u.email.lower()] = u.id
 
     # RUT de todo el archivo → deudores y terceros existentes (una consulta por lote de mil).
-    ruts, ruts_terceros, ids = set(), set(), set()
+    ruts, ruts_terceros = set(), set()
     for h in hojas:
         m = h.mapa()
         for _, f in h.filas:
@@ -574,8 +733,6 @@ def cargar_cobranzas(db: Session, usuario: Usuario, contenido: bytes, op: Opcion
                         destino.add(normalizar_rut(f[m[clave]]))
                     except ValueError:
                         pass
-            if "id_externo" in m and m["id_externo"] < len(f) and texto(f[m["id_externo"]]):
-                ids.add(texto(f[m["id_externo"]]))
             # Sin RUT de deudor se usa el del paciente: también hay que buscarlo como deudor.
             sin_rut = "rut" not in m or m["rut"] >= len(f) or not texto(f[m["rut"]])
             if sin_rut and h.con_paciente and "t_rut" in m and m["t_rut"] < len(f):
@@ -591,10 +748,7 @@ def cargar_cobranzas(db: Session, usuario: Usuario, contenido: bytes, op: Opcion
     for parte in _partes(sorted(ruts_terceros)):
         for t in db.query(Tercero).options(selectinload(Tercero.contactos)).filter(Tercero.rut.in_(parte)):
             terceros[t.rut] = t
-    existentes: dict[tuple, Cobranza] = {}
-    for parte in _partes(sorted(ids)):
-        for c in db.query(Cobranza).filter(Cobranza.id_externo.in_(parte)):
-            existentes[(c.cliente_id, c.filial_id, c.id_externo)] = c
+    existentes = Existentes(db)
 
     obligatorios: dict = {}  # cliente → campos obligatorios (una consulta por cliente)
     vistos: set = set()      # deudores ya tocados en este archivo: manda su primera fila
@@ -622,20 +776,25 @@ def cargar_cobranzas(db: Session, usuario: Usuario, contenido: bytes, op: Opcion
             # nueva que no quedó no puede seguir usándose en las filas siguientes).
             deshacer: list = []
             contadores = (len(res.filiales_creadas), res.deudores_nuevos, res.contactos_agregados,
-                          {k: list(x) for k, x in res.por_filial.items()})
+                          {k: list(x) for k, x in res.por_filial.items()}, len(res.nuevas))
 
             def revertir():
                 punto.rollback()
-                for catalogo, clave in deshacer:
-                    catalogo.pop(clave, None)
+                for item in reversed(deshacer):
+                    if callable(item):
+                        item()
+                    else:
+                        catalogo, clave = item
+                        catalogo.pop(clave, None)
                 del res.filiales_creadas[contadores[0]:]
                 res.deudores_nuevos, res.contactos_agregados = contadores[1], contadores[2]
                 res.por_filial = contadores[3]
+                del res.nuevas[contadores[4]:]
 
             try:
                 nuevo_deudor = _fila_cobranza(db, usuario, op, res, h, m, v, varios, extras, fila,
                                               buscar_cliente, filiales, usuarios, deudores, terceros, existentes,
-                                              obligatorios, vistos, deshacer)
+                                              obligatorios, vistos, deshacer, numero_fila, nombres_cliente)
                 punto.commit()
                 if nuevo_deudor is not None:
                     deudores[nuevo_deudor.rut] = nuevo_deudor
@@ -656,9 +815,8 @@ def cargar_cobranzas(db: Session, usuario: Usuario, contenido: bytes, op: Opcion
                     mensaje = "No se pudo guardar la fila (dato inválido o repetido)."
                 res.error(h.nombre, numero_fila, mensaje)
                 res.para_corregir(h.nombre, titulos, m, numero_fila, fila, mensaje, marcar)
-            if hechas % LOTE == 0 and not op.simular:
-                avance(hechas)
-                db.commit()
+            if hechas % LOTE == 0:
+                avance(hechas)  # informa el avance y corta aquí si la persona canceló
     resultado = {**res.dict(), "simulacion": op.simular}
     if op.simular:
         db.rollback()
@@ -800,30 +958,23 @@ def excel_para_corregir(correccion: dict) -> bytes:
 
 def _fila_cobranza(db, usuario, op, res, h, m, v, varios, extras, fila,
                    buscar_cliente, filiales, usuarios, deudores, terceros, existentes, obligatorios, vistos,
-                   deshacer: list):
+                   deshacer: list, numero_fila: int = 0, nombres_cliente: Optional[dict] = None):
     """Procesa una fila. Devuelve el deudor si es nuevo (para reutilizarlo en las filas siguientes)."""
     rut, nombre, nota_deudor = _deudor_de_la_fila(h, v, deudores, res)
 
-    cliente_id = op.cliente_id
+    cliente_id, elegido = op.cliente_id, op.cliente_id is not None
     if texto(v("cliente")):
-        cliente_id = buscar_cliente(texto(v("cliente")))
+        cliente_id, elegido = buscar_cliente(texto(v("cliente"))), True
         if cliente_id is None:
             raise ErrorFila(f"El cliente '{texto(v('cliente'))}' no existe en el sistema", "cliente")
 
     filial_id = None
     nombre_filial = texto(v("filial"))
     if nombre_filial:
-        filial_id = filiales.get((cliente_id, normalizar(nombre_filial)))
-        if filial_id is None:
-            if not op.crear_filiales:
-                raise ErrorFila(f"La filial '{nombre_filial}' no existe para ese cliente", "filial")
-            filial = Filial(cliente_id=cliente_id, nombre=nombre_filial.strip().title()[:100])
-            db.add(filial)
-            db.flush()
-            filiales[(cliente_id, normalizar(nombre_filial))] = filial.id
-            deshacer.append((filiales, (cliente_id, normalizar(nombre_filial))))
-            filial_id = filial.id
-            res.filiales_creadas.append(filial.nombre)
+        cliente_id, filial_id = _ubicar_filial(db, op, res, filiales, buscar_cliente, nombres_cliente or {},
+                                               cliente_id, elegido, nombre_filial, deshacer)
+    elif cliente_id is None:
+        raise ErrorFila("Falta el cliente: la fila no trae Cliente ni Filial", "cliente")
 
     ejecutivo_id = None
     if texto(v("ejecutivo")):
@@ -869,9 +1020,19 @@ def _fila_cobranza(db, usuario, op, res, h, m, v, varios, extras, fila,
             res.avisos[f"valor no válido en «{c.campo.etiqueta}» (se omitió)"] += 1
 
     id_externo = texto(v("id_externo"))[:50] or None
-    existente = existentes.get((cliente_id, filial_id, id_externo)) if id_externo else None
+    # El mismo ID no puede venir dos veces para la misma filial (sí en filiales distintas).
+    if id_externo:
+        repetida = existentes.en_archivo(cliente_id, filial_id, id_externo)
+        if repetida is not None:
+            raise ErrorFila(f"El ID cliente '{id_externo}' está repetido en el archivo para la misma filial "
+                            f"(ya viene en {repetida})", "id_externo")
+        deshacer.append(existentes.marcar_en_archivo(cliente_id, filial_id, id_externo, f"{h.nombre}, fila {numero_fila}"))
+    hallada = existentes.buscar(cliente_id, filial_id, id_externo) if id_externo else None
+    existente = db.get(Cobranza, hallada.id) if hallada is not None and op.actualizar else None
 
-    if existente is not None and not op.actualizar:
+    if hallada is not None and not op.actualizar:
+        if hallada.rut != rut:
+            res.avisos["ya estaban, pero la cuenta del sistema tiene otro RUT de deudor (revisar a mano)"] += 1
         res.ya_existian += 1
         return None
 
@@ -941,8 +1102,10 @@ def _fila_cobranza(db, usuario, op, res, h, m, v, varios, extras, fila,
             raise ErrorFila("Falta: " + ", ".join(etiqueta for _, etiqueta in faltan), extras=tuple(
                 (next((c.indice for c in extras if c.campo.clave == clave), None), etiqueta)
                 for clave, etiqueta in faltan))
-        if "fecha_ingreso" not in datos and op.fecha_asignacion:
-            datos["fecha_ingreso"] = op.fecha_asignacion
+        # Fecha de ingreso al estudio: la de la planilla ("Fecha ingreso cobranza" o, si no,
+        # "Fecha traspaso"); solo para las filas que no traen ninguna, la elegida en pantalla.
+        if "fecha_ingreso" not in datos and (datos.get("fecha_traspaso") or op.fecha_asignacion):
+            datos["fecha_ingreso"] = datos.get("fecha_traspaso") or op.fecha_asignacion
         if "ejecutivo_id" not in datos and op.ejecutivo_ids:
             datos["ejecutivo_id"] = op.ejecutivo_ids[op.turno % len(op.ejecutivo_ids)]
             op.turno += 1
@@ -961,9 +1124,13 @@ def _fila_cobranza(db, usuario, op, res, h, m, v, varios, extras, fila,
         cuenta = res.por_filial.setdefault((nombre_filial or "Sin filial").strip().title(), [0, 0])
         cuenta[0] += 1
         cuenta[1] += int(valor_monto)
-        if id_externo:
-            existentes[(cliente_id, filial_id, id_externo)] = cobranza
-            deshacer.append((existentes, (cliente_id, filial_id, id_externo)))
+        if len(res.nuevas) < MAX_NUEVAS_DETALLE:
+            res.nuevas.append({
+                "hoja": h.nombre, "fila": numero_fila,
+                "cliente": (nombres_cliente or {}).get(cliente_id, ""), "filial": nombre_filial,
+                "id": id_externo or "", "rut": rut, "nombre": deudor.nombre, "monto": int(valor_monto),
+                "pista": existentes.pista(cliente_id, filial_id, id_externo, rut, nombres_cliente or {}),
+            })
         res.creadas += 1
     else:
         cobranza = existente
@@ -1189,7 +1356,6 @@ def cargar_gestiones(db: Session, usuario: Usuario, contenido: bytes, cliente_id
             res.para_corregir(ws.title, titulos, m, numero_fila, fila, "No se pudo guardar la fila.")
         if hechas % LOTE == 0:
             avance(hechas)
-            db.commit()
     avance(len(datos))
     db.commit()
     return {**res.dict(), "simulacion": simular}
