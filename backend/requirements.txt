@@ -1,16 +1,16 @@
 # FastAPI y servidor
-fastapi==0.162.0
-starlette==1.7.0
-uvicorn[standard]==0.32.0
+fastapi==0.165.2
+starlette==1.10.0
+uvicorn[standard]==0.55.0
 
 # Base de datos (PostgreSQL + ORM + migraciones)
-sqlalchemy==2.0.35
-psycopg2-binary==2.9.10
-alembic==1.13.3
+sqlalchemy==2.0.59
+psycopg2-binary==2.9.13
+alembic==1.20.1
 
 # Validación y configuración
-pydantic[email]==2.9.2
-pydantic-settings==2.16.1
+pydantic[email]==2.14.4
+pydantic-settings==2.16.4
 python-dotenv==1.2.4
 # Zona horaria de Chile (Windows no trae la base de zonas horarias)
 tzdata==2025.2
@@ -19,10 +19,10 @@ tzdata==2025.2
 # 2FA TOTP con QR, cifrado de secretos
 PyJWT[crypto]==2.15.1
 argon2-cffi==23.1.0
-bcrypt==5.0.0
-pyotp==2.10.0
+bcrypt==5.1.0
+pyotp==2.12.4
 segno==1.6.6
-python-multipart==0.0.32
+python-multipart==0.0.34
 
 # Excel (imports/exports)
 openpyxl==3.1.5
@@ -30,4 +30,4 @@ openpyxl==3.1.5
 # Word (informes de deudor y estado de cuenta)
 python-docx==1.2.0
 # Gráficos de los informes Word (informe por ejecutivo)
-matplotlib==3.9.2
+matplotlib==3.11.2
