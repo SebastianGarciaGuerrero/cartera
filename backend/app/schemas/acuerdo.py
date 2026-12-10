@@ -16,7 +16,7 @@ from typing import Optional, List, Literal
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 
 
-EstadoAcuerdo = Literal["vigente", "cumplido", "incumplido", "renegociado", "corregido"]
+EstadoAcuerdo = Literal["vigente", "cumplido", "incumplido", "renegociado", "corregido", "anulado"]
 TipoPago = Literal["extrajudicial", "abonos"]
 FirmaCliente = Literal["sin_firmar", "pendiente", "firmado_confirmado"]
 EstadoCuota = Literal["pendiente", "pagada", "vencida", "pagada_parcial"]

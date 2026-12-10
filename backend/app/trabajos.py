@@ -12,10 +12,14 @@ from typing import Callable
 from uuid import UUID
 
 from fastapi import BackgroundTasks, Request
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from app.auditoria import CLAVE_CONTEXTO
 from app.database import SessionLocal
+from app.models.acuerdo import AcuerdoPago
+from app.models.cobranza import Cobranza
+from app.models.pago import Pago
 from app.models.trabajo import Trabajo
 from app.models.usuario import Usuario
 from app.security import ip_cliente
@@ -36,6 +40,21 @@ def lanzar(tareas: BackgroundTasks, db: Session, usuario: Usuario, request: Requ
     db.refresh(trabajo)
     tareas.add_task(_ejecutar, trabajo.id, usuario.organizacion_id, usuario.id, ip_cliente(request), funcion)
     return trabajo
+
+
+# Lo que una carga crea queda marcado con su trabajo: así el historial de cargas
+# sabe qué entró en cada archivo y puede deshacerlo completo.
+MARCADAS = (Cobranza, AcuerdoPago, Pago)
+
+
+@event.listens_for(Session, "before_flush")
+def _marcar_carga(session, flush_context, instancias):
+    carga_id = session.info.get("trabajo_id")
+    if carga_id is None:
+        return
+    for obj in session.new:
+        if isinstance(obj, MARCADAS) and obj.carga_id is None:
+            obj.carga_id = carga_id
 
 
 class CargaCancelada(Exception):

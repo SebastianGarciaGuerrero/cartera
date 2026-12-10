@@ -2190,6 +2190,13 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
 
   if (metodo === 'GET' && url === '/cobranzas/etapas-cliente') return ok(config, [])
   if (metodo === 'GET' && url === '/importar/trabajos') return ok(config, [])
+  // Historial de cargas (admin): en la demo no se suben cargas al servidor.
+  if (metodo === 'GET' && url === '/importar/historial') {
+    return ok(config, { total: 0, pagina: 1, por_pagina: Number(params.por_pagina) || 15, items: [], personas: [] })
+  }
+  if (metodo === 'POST' && /^\/importar\/trabajos\/[^/]+\/deshacer$/.test(url)) {
+    return error(404, 'Carga no encontrada')
+  }
 
   // ---- Mi seguimiento (mismo cálculo que backend/app/routers/seguimiento.py) ----
   if (metodo === 'GET' && url === '/seguimiento') {
