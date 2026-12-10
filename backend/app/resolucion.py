@@ -85,7 +85,34 @@ EXTRAJUDICIAL = {
     "cerrada": ("Cerrada", "gris", "Se dejó de cobrar (ver el detalle: inubicable, sin bienes, prescrita…)."),
     "castigo": ("Castigo", "gris", "Se propuso o hizo el castigo contable de la deuda."),
 }
-ORDEN_EXTRAJUDICIAL = {clave: i for i, clave in enumerate(EXTRAJUDICIAL)}
+
+# Etapas de resolución: las resoluciones agrupadas en 6, para leerlas de un
+# vistazo (etiqueta de color en la ficha y en Cartera, primera tabla del
+# informe). El detalle (la resolución exacta) se ve al pasar el mouse y en el
+# informe. clave → (nombre, tono, qué significa). En el orden del informe.
+ETAPAS_RESOLUCION = {
+    "por_contactar": ("Por contactar", "neutro", "Aún sin compromiso: recién asignada o en gestión."),
+    "compromiso": ("Con compromiso", "verde", "El deudor se comprometió: promesa de pago, acuerdo al día o abonos."),
+    "en_riesgo": ("En riesgo", "rojo", "Acuerdo con cuotas atrasadas, se niega a pagar o no hay cómo contactarlo."),
+    "en_espera": ("En espera", "ambar",
+                  "Depende de otro: reclamo, pago por confirmar, gastos de cobranza, suspendida, fallecido u otra."),
+    "judicial": ("Judicial", "azul", "Para demandar o con demanda: ver la resolución judicial."),
+    "terminada": ("Terminada", "gris", "Pagada, devuelta al cliente, cerrada o castigo."),
+}
+ETAPA_DE = {
+    "sin_gestion": "por_contactar", "en_gestion": "por_contactar",
+    "promesa": "compromiso", "acuerdo_al_dia": "compromiso", "abona_sin_acuerdo": "compromiso",
+    "acuerdo_atrasado": "en_riesgo", "negativa": "en_riesgo", "sin_contacto": "en_riesgo",
+    "reclamo": "en_espera", "pago_por_confirmar": "en_espera", "solo_gastos": "en_espera",
+    "suspendida_cliente": "en_espera", "fallecido": "en_espera", "otra": "en_espera",
+    "para_demanda": "judicial", "judicial": "judicial",
+    "pagado": "terminada", "devuelta": "terminada", "cerrada": "terminada", "castigo": "terminada",
+}
+assert set(ETAPA_DE) == set(EXTRAJUDICIAL), "cada resolución extrajudicial va en una etapa"
+_ETAPAS = list(ETAPAS_RESOLUCION)
+# Orden del informe: por etapa y, dentro de cada una, como en EXTRAJUDICIAL.
+ORDEN_EXTRAJUDICIAL = {clave: i for i, clave in enumerate(
+    sorted(EXTRAJUDICIAL, key=lambda k: (_ETAPAS.index(ETAPA_DE[k]), list(EXTRAJUDICIAL).index(k))))}
 
 # Último trámite de la causa → (resolución judicial, tono). Los trámites propios
 # de cada organización (sin código) usan su nombre; lo demás, la etapa procesal.
@@ -240,8 +267,18 @@ class Resolucion:
     tono: str
     detalle: str = ""
 
+    @property
+    def etapa(self) -> Optional[str]:
+        """Etapa de resolución (solo las extrajudiciales: la judicial es su propio detalle)."""
+        return ETAPA_DE.get(self.clave)
+
     def json(self) -> dict:
-        return {"clave": self.clave, "nombre": self.nombre, "tono": self.tono, "detalle": self.detalle}
+        datos = {"clave": self.clave, "nombre": self.nombre, "tono": self.tono, "detalle": self.detalle}
+        if self.etapa:
+            nombre, tono, significado = ETAPAS_RESOLUCION[self.etapa]
+            datos["etapa"] = {"clave": self.etapa, "nombre": nombre, "tono": tono, "significado": significado}
+            datos["significado"] = EXTRAJUDICIAL[self.clave][2]
+        return datos
 
 
 @dataclass

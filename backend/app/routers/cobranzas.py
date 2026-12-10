@@ -242,6 +242,21 @@ def etapas_del_cliente(cliente_id: Optional[UUID] = None, db: Session = Depends(
     return [dict(f) for f in filas]
 
 
+@router.get("/resoluciones")
+def resoluciones(ids: List[UUID] = Query(default=[], max_length=200), db: Session = Depends(get_db),
+                 usuario: Usuario = Depends(get_current_user)):
+    """
+    Resolución de estas cobranzas (en qué está cada una hoy), con su etapa de
+    resolución: {id: {clave, nombre, tono, detalle, significado, etapa: {...}}}.
+    La usan la ficha y la página de Cartera (de a una página). Ver app/resolucion.py.
+    """
+    from app import resolucion
+    if not ids:
+        return {}
+    filas = resolucion.estado_cartera(db, usuario.organizacion_id, cobranza_ids=ids, historial=0)
+    return {f.id: {**f.resolucion.json(), "judicial": f.judicial.json() if f.judicial else None} for f in filas}
+
+
 @router.get("/{cobranza_id}", response_model=CobranzaDetalle)
 def obtener_cobranza(cobranza_id: UUID, db: Session = Depends(get_db)):
     """Ficha completa de una cobranza, con cliente, filial, deudor y terceros."""

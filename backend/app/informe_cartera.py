@@ -28,7 +28,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 
 from app.formato_excel import MILES, PORCENTAJE, pesos
 
-from app.resolucion import EXTRAJUDICIAL, ORDEN_EXTRAJUDICIAL, TONOS, EstadoCobranza
+from app.resolucion import ETAPAS_RESOLUCION, EXTRAJUDICIAL, ORDEN_EXTRAJUDICIAL, TONOS, EstadoCobranza
 from app.rut import rut_con_puntos
 
 MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
@@ -207,13 +207,23 @@ def _hoja_resumen(wb: Workbook, filas: list[EstadoCobranza], titulo: str, emisor
                                 f"con demanda (ver la resolución judicial).", F_NOTA)
         fila += 1
 
-    # Por resolución extrajudicial, en el orden del informe.
+    # Primero las 6 etapas de resolución (se leen de un vistazo); después el detalle.
+    por_etapa: "OrderedDict[str, list]" = OrderedDict()
+    tonos_etapa: dict = {}
+    for clave, (nombre, tono, _) in ETAPAS_RESOLUCION.items():
+        grupo = [f for f in filas if f.resolucion.etapa == clave]
+        if grupo:
+            por_etapa[nombre] = grupo
+            tonos_etapa[nombre] = tono
+    fila = _tabla_resolucion(ws, fila, "Etapa de resolución", por_etapa, tonos_etapa, len(filas))
+
+    # Por resolución extrajudicial (el detalle), en el orden del informe.
     por_extra: "OrderedDict[str, list]" = OrderedDict()
     tonos: dict = {}
     for f in sorted(filas, key=lambda f: ORDEN_EXTRAJUDICIAL.get(f.resolucion.clave, 99)):
         por_extra.setdefault(f.resolucion.nombre, []).append(f)
         tonos[f.resolucion.nombre] = f.resolucion.tono
-    fila = _tabla_resolucion(ws, fila, "Resolución de las cobranzas", por_extra, tonos, len(filas))
+    fila = _tabla_resolucion(ws, fila, "Detalle de la resolución", por_extra, tonos, len(filas))
 
     # Por resolución judicial, de la más a la menos frecuente.
     demandadas = [f for f in filas if f.judicial is not None]
@@ -256,9 +266,10 @@ def _hoja_resumen(wb: Workbook, filas: list[EstadoCobranza], titulo: str, emisor
                borde=BORDE)
         fila += 2
 
-        # Cuántas en cada resolución, por filial (cuadro de doble entrada).
-        nombres = list(por_extra)
-        _celda(ws, fila, 1, f"Resolución por {grupo_nombre.lower()} (cantidad de cobranzas)", F_SECCION)
+        # Cuántas en cada etapa de resolución, por filial (cuadro de doble entrada).
+        nombres = list(por_etapa)
+        tonos = tonos_etapa
+        _celda(ws, fila, 1, f"Etapa de resolución por {grupo_nombre.lower()} (cantidad de cobranzas)", F_SECCION)
         fila += 1
         _celda(ws, fila, 1, grupo_nombre, F_ENCABEZADO, alineacion=A_CENTRO, relleno=R_ENCABEZADO, borde=BORDE)
         for j, nombre in enumerate(nombres, start=2):
@@ -268,7 +279,7 @@ def _hoja_resumen(wb: Workbook, filas: list[EstadoCobranza], titulo: str, emisor
         ws.row_dimensions[fila].height = 40
         for nombre, grupo in grupos.items():
             fila += 1
-            conteo = Counter(f.resolucion.nombre for f in grupo)
+            conteo = Counter(ETAPAS_RESOLUCION[f.resolucion.etapa][0] for f in grupo if f.resolucion.etapa)
             _celda(ws, fila, 1, nombre, F_NEGRITA, borde=BORDE)
             for j, res in enumerate(nombres, start=2):
                 _celda(ws, fila, j, conteo.get(res) or None, formato=MILES,
@@ -279,6 +290,11 @@ def _hoja_resumen(wb: Workbook, filas: list[EstadoCobranza], titulo: str, emisor
     _celda(ws, fila, 1, "Qué significa cada resolución", F_SECCION)
     fila += 1
     vistas = {f.resolucion.clave for f in filas}
+    etapas_vistas = {f.resolucion.etapa for f in filas}
+    for clave, (nombre, tono, significado) in ETAPAS_RESOLUCION.items():
+        if clave in etapas_vistas:
+            _significado(ws, fila, f"Etapa: {nombre}", significado, RELLENOS[tono])
+            fila += 1
     for clave, (nombre, tono, significado) in EXTRAJUDICIAL.items():
         if clave not in vistas:
             continue
@@ -311,7 +327,8 @@ def _hoja_detalle(wb: Workbook, nombre_hoja: str, titulo: str, corte: date, fila
         columnas.append((con_grupo, 16, "deuda"))
     columnas += [("Monto asignado", 14, "deuda"), ("Recuperado", 13, "deuda"), ("Saldo", 13, "deuda"),
                  ("Etapa", 13, "deuda"),
-                 ("Resolución", 24, "extrajudicial"), ("Detalle", 28, "extrajudicial")]
+                 ("Etapa de resolución", 16, "extrajudicial"), ("Resolución", 24, "extrajudicial"),
+                 ("Detalle", 28, "extrajudicial")]
     for i in (1, 2, 3):
         columnas += [(f"Fecha {i}", 11, "extrajudicial"), (f"Gestión {i}", 46, "extrajudicial")]
     if con_judicial:
@@ -350,8 +367,9 @@ def _hoja_detalle(wb: Workbook, nombre_hoja: str, titulo: str, corte: date, fila
         if con_grupo:
             valores.append(f.filial or "")
         etapa = NOMBRE_ETAPA.get(f.etapa, f.etapa) if f.estado in ABIERTAS else "Cerrada"
+        etapa_res = ETAPAS_RESOLUCION[f.resolucion.etapa] if f.resolucion.etapa else None
         valores += [f.monto_original, f.recuperado, f.saldo if f.estado in ABIERTAS else Decimal(0), etapa,
-                    f.resolucion.nombre, f.resolucion.detalle or None]
+                    etapa_res[0] if etapa_res else None, f.resolucion.nombre, f.resolucion.detalle or None]
         for i in range(3):
             fecha, texto = f.gestiones[i] if i < len(f.gestiones) else (None, None)
             valores += [fecha, _corto(texto) if texto else None]
@@ -376,9 +394,11 @@ def _hoja_detalle(wb: Workbook, nombre_hoja: str, titulo: str, corte: date, fila
                 celda.alignment = A_TEXTO
             else:
                 celda.alignment = A_IZQ
-            if titulo_col == "Resolución":
-                celda.fill = RELLENOS[f.resolucion.tono]
+            if titulo_col == "Etapa de resolución" and etapa_res:
+                celda.fill = RELLENOS[etapa_res[1]]
                 celda.font = F_NEGRITA
+            elif titulo_col == "Resolución":
+                celda.fill = RELLENOS[f.resolucion.tono]
             elif titulo_col == "Resolución judicial" and f.judicial is not None:
                 celda.fill = RELLENOS[f.judicial.tono]
                 celda.font = F_NEGRITA

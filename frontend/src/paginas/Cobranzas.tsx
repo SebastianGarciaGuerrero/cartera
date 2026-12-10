@@ -3,6 +3,7 @@ import type { FormEvent, MouseEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Paginacion, useFilasQueCaben } from '../componentes/Paginacion'
+import { EtiquetaResolucion, useResoluciones } from '../componentes/Resolucion'
 import { api, mensajeDeError } from '../api/client'
 import { useAuth } from '../auth'
 import type { Cobranza, Cliente, EstadoCobranza, ResultadoMasivo } from '../api/tipos'
@@ -105,6 +106,8 @@ export default function Cobranzas() {
   })
 
   const cobranzas = data?.items
+  // En qué está cada una (etapa de resolución), solo para la página que se ve.
+  const { data: resoluciones } = useResoluciones((cobranzas ?? []).map((c) => c.id))
   const total = data?.total ?? 0
   const buscando = data?.buscando ?? false
   const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA))
@@ -239,7 +242,7 @@ export default function Cobranzas() {
                 <th>{etiqueta('cliente', 'Cliente')}</th>
                 <th>Ejecutivo</th>
                 <th>Etapa</th>
-                <th>Estado</th>
+                <th>Resolución</th>
                 <th className="der">Deuda original</th>
                 <th className="der">Saldo actual</th>
                 <th>Ingreso</th>
@@ -269,7 +272,9 @@ export default function Cobranzas() {
                   <td>{c.ejecutivo_nombre ?? <span className="suave">Sin asignar</span>}</td>
                   <td className="suave">{TERMINADAS.includes(c.estado) ? 'Terminada' : NOMBRE_ETAPA[c.etapa ?? ''] ?? '—'}</td>
                   <td>
-                    <EtiquetaEstado estado={c.estado} />
+                    {resoluciones?.[c.id]
+                      ? <EtiquetaResolucion r={resoluciones[c.id]} extra={`Estado: ${NOMBRE_ESTADO[c.estado]}`} />
+                      : <EtiquetaEstado estado={c.estado} />}
                     {c.etapa_cobranza && <div className="suave etapa-cliente" title="Etapa según el cliente">{c.etapa_cobranza}</div>}
                   </td>
                   <td className="der"><Plata valor={c.monto_original} /></td>

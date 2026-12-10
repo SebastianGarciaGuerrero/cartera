@@ -6,7 +6,7 @@ import { api, descargarArchivo, mensajeDeError } from '../api/client'
 import { refrescarCaso } from '../api/refrescar'
 import type { AcuerdoDetalle, CobranzaDetalle as Ficha, DeudorDetalle, Gestion } from '../api/tipos'
 import {
-  EtiquetaEstado, EtiquetaReincidente, copiar, NOMBRE_CONTACTO, NOMBRE_DOCUMENTO, Plata, SITUACIONES, fechaLegible, fechaLocal, rutConPuntos,
+  EtiquetaEstado, EtiquetaReincidente, copiar, NOMBRE_CONTACTO, NOMBRE_ESTADO, NOMBRE_DOCUMENTO, Plata, fechaLegible, fechaLocal, rutConPuntos,
   soloDigitos,
 } from '../componentes/utiles'
 import Finanzas from '../componentes/Finanzas'
@@ -18,6 +18,7 @@ import RegistrarGestion from '../componentes/RegistrarGestion'
 import type { ResultadoGestion } from '../componentes/RegistrarGestion'
 import { NuevoRecordatorio } from './Agenda'
 import CicloVida, { DetalleCiclo, useCiclo } from '../componentes/CicloVida'
+import { EtiquetaResolucion, useResoluciones } from '../componentes/Resolucion'
 import { usePagos } from '../componentes/HistorialPagos'
 import MenuDesplegable from '../componentes/MenuDesplegable'
 import Documentos from '../componentes/Documentos'
@@ -63,6 +64,7 @@ export default function CobranzaDetalle() {
   })
   const { data: pagos } = usePagos({ cobranza_id: id })
   const { data: ciclo } = useCiclo(id ?? '')
+  const { data: resoluciones } = useResoluciones(id ? [id] : [])
   const { data: campos } = useCampos('cobranza', cob?.cliente_id)
 
   // Resultado y cuota elegidos en "Registrar gestión" (la pestaña de pagos puede abrirlo).
@@ -123,14 +125,14 @@ export default function CobranzaDetalle() {
             <button type="button" className="ficha-caso-numero copiable" title="Copiar el N° de cobranza"
               onClick={() => copiar(String(cob.numero), 'N° copiado')}>N° {cob.numero}</button>
             <h1>{cob.deudor?.nombre ?? 'Sin deudor'}</h1>
-            <EtiquetaEstado estado={cob.estado} />
-            {cob.situacion && ['activa', 'acuerdo_pago', 'judicial'].includes(cob.estado) && (
-              <button type="button" className="etiqueta etiqueta-situacion"
-                title={`${cob.situacion_nota ? `${cob.situacion_nota.replace(/[.\s]+$/, '')}. ` : ''}Así sale en el informe general. Clic para registrar que se resolvió.`}
-                onClick={() => abrirFormulario('situacion')}>
-                {SITUACIONES[cob.situacion].nombre}
-              </button>
-            )}
+            {/* En qué está hoy: la etapa de resolución con su detalle (el informe general dice lo mismo) */}
+            {resoluciones?.[cob.id] ? (
+              <EtiquetaResolucion r={resoluciones[cob.id]} conDetalle
+                extra={`Estado: ${NOMBRE_ESTADO[cob.estado]}${cob.situacion && ['activa', 'acuerdo_pago', 'judicial'].includes(cob.estado)
+                  ? '\nClic para registrar que la situación se resolvió.' : ''}`}
+                alClic={cob.situacion && ['activa', 'acuerdo_pago', 'judicial'].includes(cob.estado)
+                  ? () => abrirFormulario('situacion') : undefined} />
+            ) : <EtiquetaEstado estado={cob.estado} />}
             {cob.deudor?.en_boletin_comercial && <span className="etiqueta etiqueta-dicom">DICOM</span>}
             {deudor?.reincidente && <EtiquetaReincidente cerradas={deudor.cobranzas_cerradas ?? 0} />}
             <span className="ficha-caso-meta">

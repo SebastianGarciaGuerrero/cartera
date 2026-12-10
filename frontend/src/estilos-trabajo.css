@@ -1110,3 +1110,14 @@ label.elegir-cuota { display: flex; flex-direction: row; align-items: center; ga
 .sugerencias-gestion li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 10px; border-radius: 7px; cursor: pointer; font-size: 13px; }
 .sugerencias-gestion li .suave { font-size: 12px; white-space: nowrap; }
 .sugerencias-gestion li:hover, .sugerencias-gestion li.activa { background: var(--fondo); }
+/* Etapa de resolución: etiqueta con punto de color (detalle al pasar el mouse) */
+.resolucion { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 2px 9px;
+  border-radius: 999px; white-space: nowrap; cursor: help; background: #f1f1f3; color: var(--texto); }
+.resolucion i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.resolucion-detalle { font-weight: 400; opacity: 0.85; }
+.resolucion-por_contactar { background: #f1f1f3; color: #52525b; }
+.resolucion-compromiso { background: #d3f5e2; color: #067647; }
+.resolucion-en_riesgo { background: #fee4e2; color: #b42318; }
+.resolucion-en_espera { background: #fef0c7; color: #b54708; }
+.resolucion-judicial { background: #e0edff; color: #175cd3; }
+.resolucion-terminada { background: #e7ebef; color: #475467; }

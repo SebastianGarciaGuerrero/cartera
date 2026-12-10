@@ -720,3 +720,17 @@ export interface ResultadoMasivo {
   omitidas: number
   por_ejecutivo: Record<string, number>
 }
+
+/** Etapa de resolución: las resoluciones agrupadas en 6 (app/resolucion.py: ETAPAS_RESOLUCION). */
+export type EtapaResolucion = 'por_contactar' | 'compromiso' | 'en_riesgo' | 'en_espera' | 'judicial' | 'terminada'
+
+/** En qué está la cobranza hoy (GET /cobranzas/resoluciones). */
+export interface Resolucion {
+  clave: string
+  nombre: string
+  tono: string
+  detalle: string
+  significado?: string
+  etapa?: { clave: EtapaResolucion; nombre: string; tono: string; significado: string }
+  judicial?: { clave: string; nombre: string; tono: string; detalle: string } | null
+}

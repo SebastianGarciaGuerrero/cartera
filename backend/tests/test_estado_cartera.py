@@ -135,6 +135,22 @@ def test_excel_estado_de_cartera(cliente_http, org_a, org_b):
         "tipo_id": tipos["encarga_notificacion"], "fecha": hoy.isoformat(), "descripcion": "Receptor Pérez"})
     assert r.status_code == 201, r.text
 
+    # La resolución de cada una con su etapa (la ficha y Cartera la piden por id).
+    r = cliente_http.get("/api/cobranzas/resoluciones", headers=h,
+                         params={"ids": [en_gestion, al_dia, atrasado, reclamo, pagada, demandada]})
+    assert r.status_code == 200, r.text
+    res = r.json()
+    assert res[en_gestion]["etapa"]["nombre"] == "Por contactar"
+    assert res[al_dia]["etapa"]["clave"] == "compromiso" and res[al_dia]["nombre"] == "Acuerdo de pago al día"
+    assert res[atrasado]["etapa"]["clave"] == "en_riesgo"
+    assert res[reclamo]["etapa"]["clave"] == "en_espera" and res[reclamo]["detalle"].startswith("Reclamo Isapre")
+    assert res[pagada]["etapa"]["clave"] == "terminada"
+    assert res[demandada]["etapa"]["clave"] == "judicial"
+    assert res[demandada]["judicial"]["nombre"] == "Encargada a receptor"
+    # Otra organización no ve estas cobranzas.
+    h_b = login(cliente_http, org_b["email"])
+    assert cliente_http.get("/api/cobranzas/resoluciones", headers=h_b, params={"ids": [al_dia]}).json() == {}
+
     r = cliente_http.get("/api/exportar/estado-cartera", params={"cliente_id": cliente_id}, headers=h)
     assert r.status_code == 200, r.text
     assert "Informe_general" in r.headers["content-disposition"]
@@ -148,7 +164,8 @@ def test_excel_estado_de_cartera(cliente_http, org_a, org_b):
     textos = [c for fila in resumen.iter_rows(values_only=True) for c in fila if c is not None]
     for nombre in ("Sin gestiones aún", "En gestión", "Promesa de pago", "Acuerdo de pago al día",
                    "Acuerdo con cuotas atrasadas", "Abona sin acuerdo", "Reclamo", "En cobranza judicial",
-                   "Pagado", "Encargada a receptor", "Por filial", "Qué significa cada resolución"):
+                   "Pagado", "Encargada a receptor", "Por filial", "Qué significa cada resolución",
+                   "Etapa de resolución", "Por contactar", "Con compromiso", "En riesgo", "En espera", "Terminada"):
         assert nombre in textos, nombre
     assert 9 in textos  # cobranzas
 
@@ -166,6 +183,7 @@ def test_excel_estado_de_cartera(cliente_http, org_a, org_b):
     assert "Próximo contacto" in por_deudor["Deudor 001"]["Detalle"]
     assert "No contesta, volver a llamar" in por_deudor["Deudor 001"]["Gestión 1"]
     assert por_deudor["Deudor 002"]["Resolución"] == "Acuerdo de pago al día"
+    assert por_deudor["Deudor 002"]["Etapa de resolución"] == "Con compromiso"
     assert por_deudor["Deudor 008"]["Resolución"] == "En cobranza judicial"
     assert por_deudor["Deudor 008"]["Resolución judicial"] == "Encargada a receptor"
     assert por_deudor["Deudor 008"]["Rol"] == "C-3494-2026"
