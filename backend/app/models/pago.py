@@ -31,6 +31,8 @@ class Pago(TenantMixin, Base):
     cobranza_id = Column(UUID(as_uuid=True), ForeignKey("cobranzas.id"), nullable=False)
     # cuota_id es opcional: NULL si es un pago directo sin acuerdo formal.
     cuota_id = Column(UUID(as_uuid=True), ForeignKey("cuotas.id"))
+    # Carga masiva que lo creó (historial de cargas: deshacer una carga completa).
+    carga_id = Column(UUID(as_uuid=True))
 
     fecha_pago = Column(Date, nullable=False, server_default=text("fecha_chile()"))  # hora de Chile (0012)
     monto = Column(Numeric(15, 2), nullable=False)

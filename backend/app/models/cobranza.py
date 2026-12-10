@@ -97,6 +97,8 @@ class Cobranza(TenantMixin, Base):
     datos_extra = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
 
     observaciones = Column(Text)
+    # Carga masiva que la creó (historial de cargas: deshacer una carga completa).
+    carga_id = Column(UUID(as_uuid=True))
     created_at = Column(TIMESTAMP(timezone=True), server_default=text("NOW()"))
     updated_at = Column(TIMESTAMP(timezone=True), server_default=text("NOW()"))
 

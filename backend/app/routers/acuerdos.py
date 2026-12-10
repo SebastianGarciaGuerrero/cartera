@@ -78,7 +78,7 @@ def _grupo(a: AcuerdoPago, hoy) -> Optional[str]:
         return "cumplidos"
     if a.estado == "renegociado":
         return "renegociados"
-    if a.estado == "corregido":
+    if a.estado in ("corregido", "anulado"):
         return None  # error de tipeo: solo en el historial de la cobranza
     if a.estado == "incumplido":
         return "baja"

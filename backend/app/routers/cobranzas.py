@@ -7,6 +7,7 @@ Endpoints:
   GET  /api/cobranzas/{id}       → ficha completa (cliente, filial, deudor y terceros)
   POST /api/cobranzas            → crear una nueva
   PUT  /api/cobranzas/{id}       → actualizar (numero, cliente_id y deudor_id NO cambian)
+  POST /api/cobranzas/{id}/monto → el admin cambia el monto adeudado (no es un pago)
 
 NO hay DELETE: una cobranza no se borra. Para "sacarla de la cartera" se
 cambia su 'estado' a 'archivada' o 'castigo' vía PUT.
@@ -15,6 +16,7 @@ Todo queda limitado a la organización del usuario (app/tenancy.py): un ID
 de otra organización responde 404, igual que uno inexistente.
 """
 
+from decimal import Decimal
 from uuid import UUID
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Response
@@ -28,7 +30,7 @@ from app.database import get_db
 from app.indicadores import hoy_chile
 from app.schemas.judicial import CambiarEtapa, CicloVida
 from app.models.judicial import DocumentoCobranza
-from app.security import get_current_user, usuario_autorizado
+from app.security import get_current_user, require_admin, usuario_autorizado
 from app.operaciones import clp, describir_cambios, registrar_cambio
 
 NOMBRE_DOCUMENTO = {
@@ -53,6 +55,7 @@ from app.models.filial import Filial
 from app.models.usuario import Usuario
 from app import busqueda
 from app.schemas.cobranza import (
+    AjusteMonto,
     CobranzaCreate,
     CobranzaUpdate,
     CobranzaResponse,
@@ -133,7 +136,11 @@ def listar_cobranzas(
         query = query.filter(Cobranza.ejecutivo_id == ejecutivo_id)
     if deudor_id is not None:
         query = query.filter(Cobranza.deudor_id == deudor_id)
-    if estado is not None:
+    if estado == "pendiente_ggcc":
+        # No es un estado de la base: capital pagado y gastos de cobranza pendientes.
+        query = query.filter(Cobranza.situacion == "solo_gastos",
+                             Cobranza.estado.notin_(ciclo.ESTADOS_TERMINALES))
+    elif estado is not None:
         query = query.filter(Cobranza.estado == estado)
     if etapa_cliente is not None:
         query = query.filter(Cobranza.etapa_cobranza == etapa_cliente)
@@ -318,6 +325,8 @@ def actualizar_cobranza(
         raise _404(cobranza_id)
 
     cambios = cobranza_data.model_dump(exclude_unset=True)
+    if ({"monto_original", "monto_actual"} & cambios.keys()) and usuario.rol_nombre != "admin":
+        raise HTTPException(status_code=403, detail="Solo la administración puede cambiar el monto de una cobranza.")
     _validar_vinculos(db, cliente_id=cobranza.cliente_id,
                       filial_id=cambios.get("filial_id"),
                       ejecutivo_id=cambios.get("ejecutivo_id"))
@@ -371,6 +380,33 @@ def actualizar_cobranza(
             detail="No se pudo actualizar: posible ID externo repetido para el cliente."
         )
 
+    return cobranza
+
+
+@router.post("/{cobranza_id}/monto", response_model=CobranzaResponse)
+def ajustar_monto(cobranza_id: UUID, datos: AjusteMonto, db: Session = Depends(get_db),
+                  usuario: Usuario = Depends(require_admin)):
+    """
+    Solo el admin: cambia el monto que se cobra (el saldo). Queda una gestión
+    con el monto anterior, el nuevo y el motivo. No es un pago: no se registra
+    en pagos, así que no aparece en el recupero ni en las rendiciones, y no
+    cambia el estado de la cobranza.
+    """
+    cobranza = db.get(Cobranza, cobranza_id)
+    if not cobranza:
+        raise _404(cobranza_id)
+    anterior, nuevo = Decimal(cobranza.monto_actual), Decimal(datos.monto_actual)
+    if nuevo == anterior:
+        raise HTTPException(status_code=422, detail="El monto nuevo es igual al actual.")
+    cobranza.monto_actual = nuevo
+    motivo = " ".join(datos.motivo.split())
+    diferencia = nuevo - anterior
+    sentido = "sube" if diferencia > 0 else "baja"
+    registrar_cambio(db, [cobranza.id], usuario.id, "cambio_datos",
+                     f"MONTO MODIFICADO: de {clp(anterior)} a {clp(nuevo)} ({sentido} {clp(abs(diferencia))}). "
+                     f"No es un pago. Motivo: {motivo}")
+    db.commit()
+    db.refresh(cobranza)
     return cobranza
 
 

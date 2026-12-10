@@ -29,6 +29,8 @@ class AcuerdoPago(TenantMixin, Base):
         server_default=text("gen_random_uuid()")
     )
     cobranza_id = Column(UUID(as_uuid=True), ForeignKey("cobranzas.id"), nullable=False)
+    # Carga masiva que lo creó (historial de cargas: deshacer una carga completa).
+    carga_id = Column(UUID(as_uuid=True))
 
     # Fechas
     fecha_acuerdo = Column(Date, nullable=False, server_default=text("fecha_chile()"))  # hora de Chile (0012)

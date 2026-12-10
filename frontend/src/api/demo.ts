@@ -78,13 +78,13 @@ const TIPOS_SISTEMA: [string, string, string][] = [
   ['Pago anulado', 'pago_anulado', 'pago'], ['Eliminada de cartera', 'eliminada_cartera', 'otro'],
   ['Acuerdo dado de baja', 'acuerdo_baja', 'negativo'],
   // Situaciones que se marcan como resultado de la gestión (migración 0023).
-  ['Reclamo', 'situacion_reclamo', 'negativo'], ['Pendiente solo gastos de cobranza', 'situacion_solo_gastos', 'pago'],
+  ['Reclamo', 'situacion_reclamo', 'negativo'], ['Pendiente GGCC', 'situacion_solo_gastos', 'pago'],
   ['Pago por confirmar', 'situacion_pago_por_confirmar', 'pago'], ['Suspendida por el cliente', 'situacion_suspendida_cliente', 'otro'],
   ['Deudor fallecido', 'situacion_fallecido', 'negativo'], ['Sin datos de contacto', 'situacion_sin_contacto', 'negativo'],
   ['Otra situación', 'situacion_otra', 'otro'], ['Situación resuelta', 'situacion_fin', 'otro'],
 ]
 const NOMBRE_SITUACION: Record<string, string> = {
-  reclamo: 'Reclamo', solo_gastos: 'Pendiente solo gastos de cobranza', pago_por_confirmar: 'Pago por confirmar',
+  reclamo: 'Reclamo', solo_gastos: 'Pendiente GGCC', pago_por_confirmar: 'Pago por confirmar',
   suspendida_cliente: 'Suspendida por el cliente', fallecido: 'Deudor fallecido', sin_contacto: 'Sin datos de contacto',
   otra: 'Otra situación',
 }
@@ -1338,7 +1338,10 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
   }
   if (metodo === 'GET' && url === '/cobranzas/') {
     let lista = db.cobranzas
-    if (params.estado) lista = lista.filter((c) => c.estado === params.estado)
+    if (params.estado === 'pendiente_ggcc') {
+      lista = lista.filter((c) => (c as { situacion?: string | null }).situacion === 'solo_gastos'
+        && ['activa', 'acuerdo_pago', 'judicial'].includes(c.estado))
+    } else if (params.estado) lista = lista.filter((c) => c.estado === params.estado)
     if (params.cliente_id) lista = lista.filter((c) => c.cliente_id === params.cliente_id)
     if (params.deudor_id) lista = lista.filter((c) => c.deudor_id === params.deudor_id)
     if (String(params.sin_ejecutivo) === 'true') lista = lista.filter((c) => !ejecutivoDe(c))
@@ -1525,8 +1528,14 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       const marca = cob as { situacion?: string | null; situacion_nota?: string | null; situacion_desde?: string | null }
       const elegida = datos.situacion
       if (!elegida) return error(422, 'Elige la situación de la cobranza.')
-      if (!['activa', 'acuerdo_pago', 'judicial'].includes(cob.estado)) {
+      const reabre = cob.estado === 'pagada' && elegida === 'solo_gastos'
+      if (!['activa', 'acuerdo_pago', 'judicial'].includes(cob.estado) && !reabre) {
         return error(422, 'La cobranza está cerrada: su resolución sale del cierre (pagada, castigo…).')
+      }
+      if (reabre) {
+        // Pagó el capital, no los gastos de cobranza: vuelve a estar abierta.
+        cob.estado = 'activa'
+        Object.assign(cob, { motivo_cierre: null, fecha_cierre: null })
       }
       let texto: string
       let codigo: string
@@ -1544,6 +1553,17 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
         marca.situacion = elegida
         marca.situacion_nota = nota ? nota.slice(0, 300) : null
         codigo = `situacion_${elegida}`
+        if (reabre) texto += ' La cobranza sigue abierta hasta que se paguen los gastos de cobranza.'
+        if (elegida === 'suspendida_cliente' && marca.situacion_desde === hoy() && !db.recordatorios.some((r) =>
+          r.cobranza_id === cob.id && r.estado === 'pendiente' && r.titulo.startsWith('Revisar estado de cuenta'))) {
+          // Como app/resolucion.py: en 15 días, revisar el estado de cuenta.
+          const revisar = new Date(); revisar.setDate(revisar.getDate() + 15)
+          const fecha = `${revisar.getFullYear()}-${String(revisar.getMonth() + 1).padStart(2, '0')}-${String(revisar.getDate()).padStart(2, '0')}`
+          db.recordatorios.push({ id: uid(), usuario_id: u.id, cobranza_id: cob.id, fecha, hora: null,
+            titulo: 'Revisar estado de cuenta: suspendida por el cliente', nota: nota ?? null, estado: 'pendiente',
+            tipo: 'tarea', creado_por: u.id, created_at: ahora() } as never)
+          texto += ` Recordatorio para revisar el estado de cuenta el ${ddmmaaaa(fecha)}.`
+        }
       }
       gestion = gestionAutomatica(db, cob.id, u.id, codigo, conNota(texto, nota, canal), datos.fecha_proximo_contacto ?? null)
     } else {
@@ -1646,6 +1666,17 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
         }
       }
     }
+    const marca = cob as { situacion?: string | null; situacion_nota?: string | null; situacion_desde?: string | null }
+    let ggccPendientes = false
+    if (cob.estado === 'pagada' && (datos as { quedan_ggcc?: unknown }).quedan_ggcc) {
+      // Capital pagado, gastos de cobranza no: no es un cierre.
+      cob.estado = 'activa'
+      ggccPendientes = marca.situacion !== 'solo_gastos'
+      if (ggccPendientes) marca.situacion_desde = nuevo.fecha_pago
+      Object.assign(marca, { situacion: 'solo_gastos', situacion_nota: null })
+    }
+    const ggccPagados = cob.estado === 'pagada' && marca.situacion === 'solo_gastos'
+    if (ggccPagados) Object.assign(marca, { situacion: null, situacion_nota: null, situacion_desde: null })
     if (cob.estado === 'pagada') {
       // Ciclo de vida: la cobranza termina por pago (sirve para saber si el deudor reincide).
       const cerrada = cob as { fecha_cierre?: string | null; motivo_cierre?: string | null }
@@ -1668,8 +1699,12 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       conNota(`${encabezado}.${detalle} Saldo capital restante: ${clp(Number(cob.monto_actual))}.`, datos.observaciones))
     Object.assign(gestionAbono, { pago_id: nuevo.id })
     if (cob.estado === 'pagada') {
-      gestionAutomatica(db, cob.id, u.id, 'pagado', 'CUENTA SALDADA. La cobranza queda en estado pagada.'
+      gestionAutomatica(db, cob.id, u.id, 'pagado', (ggccPagados ? 'GGCC PAGADOS. ' : '')
+        + 'CUENTA SALDADA. La cobranza queda en estado pagada.'
         + (liquidado ? ' El acuerdo de pago queda cumplido (pagó el total por adelantado).' : ''))
+    } else if (ggccPendientes) {
+      gestionAutomatica(db, cob.id, u.id, 'situacion_solo_gastos', 'PENDIENTE GGCC. El capital está pagado; '
+        + 'la cobranza sigue abierta hasta que se paguen los gastos de cobranza.')
     }
     guardarDB(db)
     return ok(config, nuevo, 201)
@@ -1966,6 +2001,27 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
     guardarDB(db)
     return ok(config, { seleccionadas: elegidas.length, cambiadas, omitidas: elegidas.length - cambiadas, por_ejecutivo: reparto })
   }
+  const ajusteMonto = /^\/cobranzas\/([^/]+)\/monto$/.exec(url)
+  if (metodo === 'POST' && ajusteMonto) {
+    // Solo admin: cambia lo que se cobra. No es un pago (no entra al recupero).
+    const c = db.cobranzas.find((x) => x.id === ajusteMonto[1])
+    if (!c) return error(404, 'Cobranza no encontrada')
+    const u = usuarioDelToken(config, db)
+    if (ROLES.find((r) => r.id === u.rol_id)?.nombre !== 'admin') return error(403, 'Se requiere rol de administrador para esta operación')
+    const datos = cuerpo(config) as { monto_actual: string; motivo: string }
+    const anterior = Math.round(Number(c.monto_actual))
+    const nuevoMonto = Math.round(Number(datos.monto_actual))
+    if (!(nuevoMonto >= 0)) return error(422, 'Monto inválido.')
+    if (nuevoMonto === anterior) return error(422, 'El monto nuevo es igual al actual.')
+    const motivo = (datos.motivo ?? '').trim().split(/\s+/).join(' ')
+    if (motivo.length < 3) return error(422, 'Escribe el motivo del cambio.')
+    c.monto_actual = String(nuevoMonto)
+    const dif = nuevoMonto - anterior
+    gestionAutomatica(db, c.id, u.id, 'cambio_datos', `MONTO MODIFICADO: de ${clp(anterior)} a ${clp(nuevoMonto)} `
+      + `(${dif > 0 ? 'sube' : 'baja'} ${clp(Math.abs(dif))}). No es un pago. Motivo: ${motivo}`)
+    guardarDB(db)
+    return ok(config, conNombres(c))
+  }
   if (metodo === 'PUT' && /^\/cobranzas\/[^/]+$/.test(url)) {
     const c = db.cobranzas.find((x) => x.id === url.split('/')[2])
     if (!c) return error(404, 'Cobranza no encontrada')
@@ -2232,6 +2288,13 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
 
   if (metodo === 'GET' && url === '/cobranzas/etapas-cliente') return ok(config, [])
   if (metodo === 'GET' && url === '/importar/trabajos') return ok(config, [])
+  // Historial de cargas (admin): en la demo no se suben cargas al servidor.
+  if (metodo === 'GET' && url === '/importar/historial') {
+    return ok(config, { total: 0, pagina: 1, por_pagina: Number(params.por_pagina) || 15, items: [], personas: [] })
+  }
+  if (metodo === 'POST' && /^\/importar\/trabajos\/[^/]+\/deshacer$/.test(url)) {
+    return error(404, 'Carga no encontrada')
+  }
 
   // ---- Mi seguimiento (mismo cálculo que backend/app/routers/seguimiento.py) ----
   if (metodo === 'GET' && url === '/seguimiento') {

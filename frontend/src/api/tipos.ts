@@ -255,7 +255,7 @@ export interface GestionVersion {
   escrita_at: string | null
 }
 
-export type EstadoAcuerdo = 'vigente' | 'cumplido' | 'incumplido' | 'renegociado' | 'corregido'
+export type EstadoAcuerdo = 'vigente' | 'cumplido' | 'incumplido' | 'renegociado' | 'corregido' | 'anulado'
 export type EstadoCuota = 'pendiente' | 'pagada' | 'vencida' | 'pagada_parcial'
 
 export interface Cuota {
@@ -733,4 +733,49 @@ export interface Resolucion {
   significado?: string
   etapa?: { clave: EtapaResolucion; nombre: string; tono: string; significado: string }
   judicial?: { clave: string; nombre: string; tono: string; detalle: string } | null
+}
+
+// ------------------------------------------------------------ historial de cargas (admin)
+
+/** Una carga masiva en el historial: GET /importar/historial. */
+export interface CargaHistorial {
+  id: string
+  tipo: 'carga_cobranzas' | 'carga_gestiones' | 'carga_acuerdos'
+  tipo_nombre: string
+  estado: Trabajo['estado']
+  archivo: string | null
+  total: number
+  procesadas: number
+  creado_at: string | null
+  terminado_at: string | null
+  creado_por: string
+  creado_por_nombre: string | null
+  /** Clientes de lo que dejó la carga (vacío si no guardó nada). */
+  clientes: string[]
+  /** Solo revisión: no guardó nada. */
+  simulacion: boolean
+  excel_errores: boolean
+  resumen: Record<string, number | string>
+  /** Cuántas se deshicieron (null si la carga sigue vigente). */
+  deshecha: number | null
+  deshacer: { motivo: string; por: string; at: string } | null
+  puede_deshacer: boolean
+}
+
+export interface HistorialCargas {
+  total: number
+  pagina: number
+  por_pagina: number
+  items: CargaHistorial[]
+  /** Quienes han subido cargas (para el filtro). */
+  personas: { id: string; nombre: string }[]
+}
+
+/** POST /importar/trabajos/{id}/deshacer */
+export interface ResultadoDeshacer {
+  deshechas: number
+  conservadas: number
+  detalle_conservadas: string | null
+  pagos_anulados?: number
+  actualizadas_sin_revertir?: number
 }

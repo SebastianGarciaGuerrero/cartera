@@ -6,7 +6,7 @@ Es la columna que más se mira del informe general (estado de la cartera). Hay d
   Extrajudicial → sale de los datos, en este orden:
       1. Cobranza cerrada: pagada, castigo, deudor fallecido, devuelta…
       2. Situación marcada por el equipo (`cobranzas.situacion`): lo que el
-         sistema no puede saber (reclamo, pendiente solo gastos de cobranza,
+         sistema no puede saber (reclamo, pendiente GGCC: gastos de cobranza,
          pago por confirmar…). Se marca como resultado de la gestión
          (`marcar_situacion`) y manda mientras la cobranza siga abierta.
       3. Acuerdo vigente: al día o con cuotas atrasadas.
@@ -24,14 +24,14 @@ Todo se calcula en lote (pocas consultas para toda la cartera) y con
 """
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.ciclo import MOTIVOS_CIERRE
+from app.ciclo import MOTIVOS_CIERRE, MOTIVOS_SISTEMA
 from app.indicadores import hoy_chile
 from app.models.cobranza import Cobranza
 from app.models.gestion import Gestion, TipoGestion
@@ -53,8 +53,8 @@ TONOS = {
 # codigo → (nombre, qué significa)
 SITUACIONES = {
     "reclamo": ("Reclamo", "El deudor reclama la deuda o su monto; se espera respuesta del cliente."),
-    "solo_gastos": ("Pendiente solo gastos de cobranza",
-                    "Pagó la deuda directamente al cliente; quedan pendientes los gastos de cobranza."),
+    "solo_gastos": ("Pendiente GGCC",
+                    "El capital está pagado; quedan pendientes los gastos de cobranza (GGCC)."),
     "pago_por_confirmar": ("Pago por confirmar", "El deudor informa que pagó; se está verificando con el cliente."),
     "suspendida_cliente": ("Suspendida por el cliente", "El cliente pidió detener la cobranza por ahora."),
     "fallecido": ("Deudor fallecido", "El deudor falleció; se espera instrucción o se gestiona con herederos."),
@@ -71,7 +71,7 @@ EXTRAJUDICIAL = {
     "acuerdo_atrasado": ("Acuerdo con cuotas atrasadas", "ambar", "Tiene un acuerdo de pago, pero con cuotas vencidas sin pagar."),
     "abona_sin_acuerdo": ("Abona sin acuerdo", "azul", "Ha hecho abonos, sin un acuerdo de pago vigente."),
     "pago_por_confirmar": ("Pago por confirmar", "ambar", SITUACIONES["pago_por_confirmar"][1]),
-    "solo_gastos": ("Pendiente solo gastos de cobranza", "ambar", SITUACIONES["solo_gastos"][1]),
+    "solo_gastos": ("Pendiente GGCC", "ambar", SITUACIONES["solo_gastos"][1]),
     "reclamo": ("Reclamo", "rojo", SITUACIONES["reclamo"][1]),
     "negativa": ("Se niega a pagar", "rojo", "En el último contacto el deudor se negó a pagar."),
     "sin_contacto": ("Sin datos de contacto", "gris", SITUACIONES["sin_contacto"][1]),
@@ -213,6 +213,9 @@ RUIDO = ("cambio_datos", "etapa", "ingreso", "nota")
 
 ABIERTAS = ("activa", "acuerdo_pago", "judicial")
 
+# Suspendida por el cliente: a los cuántos días se revisa el estado de cuenta (agenda).
+DIAS_REVISAR_SUSPENSION = 15
+
 
 # ------------------------------------------------------------ marcar la situación
 
@@ -230,8 +233,11 @@ def marcar_situacion(db: Session, cobranza: Cobranza, usuario_id, situacion: Opt
     """
     from app.operaciones import con_nota, gestion_automatica
 
-    if cobranza.estado not in ABIERTAS:
-        raise ErrorSituacion("La cobranza está cerrada: su resolución sale del cierre (pagada, castigo…).")
+    reabre = cobranza.estado == "pagada" and situacion == "solo_gastos"
+    if cobranza.estado not in ABIERTAS and not reabre:
+        raise ErrorSituacion("La cobranza está cerrada: su resolución sale del cierre (pagada, castigo…)."
+                             + (" Si quedan gastos de cobranza, márcala como Pendiente GGCC."
+                                if cobranza.estado == "pagada" else ""))
     nota = " ".join((nota or "").split()) or None
     hoy = hoy_chile()
     if situacion is None:
@@ -249,11 +255,27 @@ def marcar_situacion(db: Session, cobranza: Cobranza, usuario_id, situacion: Opt
         texto = SITUACIONES[situacion][0].upper() + "."
         if cobranza.situacion and cobranza.situacion != situacion:
             texto += f" Antes: {SITUACIONES[cobranza.situacion][0]}."
-        if cobranza.situacion != situacion:
+        nueva = cobranza.situacion != situacion
+        if nueva:
             cobranza.situacion_desde = hoy
         cobranza.situacion = situacion
         cobranza.situacion_nota = nota[:300] if nota else None
         codigo = f"situacion_{situacion}"
+        if situacion == "suspendida_cliente" and nueva:
+            # Recién suspendida: en DIAS_REVISAR_SUSPENSION días, a la agenda de
+            # quien la marcó, revisar el estado de cuenta con el cliente.
+            from app.models.agenda import Recordatorio
+            revisar = hoy + timedelta(days=DIAS_REVISAR_SUSPENSION)
+            db.add(Recordatorio(usuario_id=usuario_id, creado_por=usuario_id, cobranza_id=cobranza.id,
+                                fecha=revisar, tipo="tarea",
+                                titulo="Revisar estado de cuenta: suspendida por el cliente",
+                                nota=nota))
+            texto += f" Recordatorio para revisar el estado de cuenta el {_fecha(revisar)}."
+        if reabre:
+            # Pagó el capital pero no los gastos de cobranza: la cobranza vuelve a
+            # estar abierta (no es un cierre) hasta que se paguen los GGCC.
+            cobranza.estado, cobranza.motivo_cierre, cobranza.fecha_cierre = "activa", None, None
+            texto += " La cobranza sigue abierta hasta que se paguen los gastos de cobranza."
     return gestion_automatica(db, cobranza.id, usuario_id, codigo, con_nota(texto, nota, canal),
                               fecha_proximo_contacto)
 
@@ -324,7 +346,7 @@ def resolucion_extrajudicial(c: dict, acuerdo: Optional[dict], pagos: Optional[d
     if estado == "castigo":
         return _extra("castigo")
     if estado == "eliminada":
-        return _extra("cerrada", MOTIVOS_CIERRE["eliminada_cartera"])
+        return _extra("cerrada", MOTIVOS_SISTEMA.get(motivo) or MOTIVOS_CIERRE["eliminada_cartera"])
     if estado not in ABIERTAS:  # archivada
         if motivo in ("fallecido", "suspendida_cliente"):
             return _extra(motivo)

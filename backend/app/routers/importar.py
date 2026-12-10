@@ -16,6 +16,8 @@ Carga masiva desde Excel (el motor está en app/carga_masiva.py).
   GET  /api/importar/trabajos/{id}/errores → Excel con las filas que no entraron (para corregir)
   GET  /api/importar/trabajos/{id}/nuevas  → Excel con las cuentas nuevas y por qué podrían no serlo
   POST /api/importar/trabajos/{id}/cancelar → detiene la carga (no guarda nada de ese archivo)
+  GET  /api/importar/historial            → (admin) todas las cargas, con filtros y por páginas
+  POST /api/importar/trabajos/{id}/deshacer → (admin) deshace una carga completa (app/historial_cargas.py)
 
 Actualizar cobranzas que ya existen (modo "actualizar") es solo para el
 administrador: cada cambio queda como gestión en el caso.
@@ -27,15 +29,15 @@ from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 from uuid import UUID
 
-from fastapi import (APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request,
+from fastapi import (APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request,
                      UploadFile, status)
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app import carga_acuerdos, carga_masiva, trabajos
+from app import carga_acuerdos, carga_masiva, historial_cargas, trabajos
 from app.config import settings
 from app.database import get_db
 from app.formato_excel import pesos
@@ -45,7 +47,7 @@ from app.models.gestion import Gestion
 from app.models.trabajo import Trabajo
 from app.models.usuario import Usuario
 from app.permisos import requiere_permiso
-from app.security import usuario_autorizado
+from app.security import require_admin, usuario_autorizado
 
 router = APIRouter(
     prefix="/api/importar",
@@ -452,3 +454,39 @@ def excel_cuentas_nuevas(trabajo_id: UUID, db: Session = Depends(get_db)):
     nombre = "".join(ch if ch.isalnum() or ch in "-_ " else "_" for ch in base).strip() or "carga"
     return StreamingResponse(buffer, media_type=XLSX_MIME,
                              headers={"Content-Disposition": f'attachment; filename="nuevas_{nombre}.xlsx"'})
+
+
+# ------------------------------------------------------------ historial (admin)
+
+@router.get("/historial", dependencies=[Depends(require_admin)])
+def listar_historial(
+    tipo: Optional[str] = Query(None, pattern="^carga_(cobranzas|gestiones|acuerdos)$"),
+    estado: Optional[str] = Query(None, pattern="^(vigente|deshecha|en_curso|error|cancelado)$"),
+    usuario_id: Optional[UUID] = None,
+    cliente_id: Optional[UUID] = None,
+    desde: Optional[date] = None,
+    hasta: Optional[date] = None,
+    q: Optional[str] = Query(None, max_length=100),
+    revisiones: bool = False,
+    pagina: int = Query(1, ge=1),
+    por_pagina: int = Query(20, ge=5, le=100),
+    db: Session = Depends(get_db),
+):
+    """Todas las cargas masivas de la organización, la más nueva primero (fechas en hora de Chile)."""
+    return historial_cargas.listar(db, tipo=tipo, estado=estado, usuario_id=usuario_id, cliente_id=cliente_id,
+                                   desde=desde, hasta=hasta, texto=q, revisiones=revisiones,
+                                   pagina=pagina, por_pagina=por_pagina)
+
+
+class Deshacer(BaseModel):
+    motivo: str = Field(..., min_length=3, max_length=500)
+
+
+@router.post("/trabajos/{trabajo_id}/deshacer")
+def deshacer_carga(trabajo_id: UUID, datos: Deshacer, db: Session = Depends(get_db),
+                   usuario: Usuario = Depends(require_admin)):
+    """Deshace una carga completa: cobranzas eliminadas, acuerdos anulados (con sus pagos), gestiones borradas."""
+    trabajo = db.get(Trabajo, trabajo_id)
+    if trabajo is None:
+        raise HTTPException(status_code=404, detail="Carga no encontrada")
+    return historial_cargas.deshacer(db, trabajo, usuario, datos.motivo)

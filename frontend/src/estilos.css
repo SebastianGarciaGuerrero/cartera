@@ -1094,3 +1094,17 @@ tr.pago-anulado td:nth-child(5) { text-decoration: none; }
   .menu-seccion, .menu-items { display: contents; }
   .menu-grupo-boton { display: none; }
 }
+/* Pendiente GGCC: capital pagado, gastos de cobranza por pagar (no es un estado de la base) */
+.etiqueta-ggcc         { background: #ffe8d1; color: #b54708; }
+
+/* ---------- Historial de cargas (Carga masiva → Historial) ---------- */
+.historial-cargas .filtros { align-items: center; }
+.filtro-fecha { flex-direction: row; align-items: center; gap: 6px; font-weight: 500; color: var(--texto-suave); }
+.filtro-fecha input { width: auto; }
+.tabla-cargas { table-layout: fixed; }
+.tabla-desplazable .tabla-cargas td { vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
+.tabla-desplazable .tabla-cargas .nowrap, .tabla-desplazable .tabla-cargas .acciones-celda, .tabla-cargas .etiqueta { white-space: nowrap; }
+.tabla-cargas .celda-archivo { word-break: break-all; font-weight: 500; }
+.tabla-cargas .celda-archivo .suave { word-break: normal; font-weight: 400; }
+.tabla-cargas .acciones-celda { white-space: nowrap; text-align: right; }
+.tabla-cargas .acciones-celda .btn + .btn { margin-left: 6px; }

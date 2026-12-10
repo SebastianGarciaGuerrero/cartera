@@ -212,7 +212,8 @@ def _fila(db: Session, usuario: Usuario, v, cliente_id, filiales, res: Resultado
     # Ya cargado (misma fecha y mismo total): se salta, así la planilla se puede volver a subir.
     if db.query(AcuerdoPago.id).filter(AcuerdoPago.cobranza_id == cobranza.id,
                                        AcuerdoPago.fecha_acuerdo == fecha_acuerdo,
-                                       AcuerdoPago.monto_total_acordado == monto_total).first():
+                                       AcuerdoPago.monto_total_acordado == monto_total,
+                                       AcuerdoPago.estado != "anulado").first():
         return "ya_existia"
     if cobranza.estado in ciclo.ESTADOS_TERMINALES:
         raise ErrorFila(f"La cobranza N° {cobranza.numero} está cerrada ({cobranza.estado}): "

@@ -68,6 +68,10 @@ MOTIVOS_CIERRE = {
     "eliminada_cartera": "Eliminada de cartera por el cliente",
     "otro": "Otro motivo",
 }
+# Motivos que pone el sistema (no se eligen al cerrar a mano).
+MOTIVOS_SISTEMA = {
+    "carga_deshecha": "Carga masiva deshecha",
+}
 
 # Prescripción de la acción ejecutiva por tipo de documento, en meses desde
 # el vencimiento (cheque: desde el protesto). Referencial: el abogado debe
@@ -195,7 +199,8 @@ def estado_ciclo(db: Session, cobranza: Cobranza) -> dict:
         "pasos": pasos,
         "estado": cobranza.estado,
         "motivo_cierre": cobranza.motivo_cierre,
-        "motivo_cierre_nombre": MOTIVOS_CIERRE.get(cobranza.motivo_cierre or ""),
+        "motivo_cierre_nombre": (MOTIVOS_CIERRE.get(cobranza.motivo_cierre or "")
+                                 or MOTIVOS_SISTEMA.get(cobranza.motivo_cierre or "")),
         "fecha_cierre": cobranza.fecha_cierre,
         "fecha_prescripcion": prescribe,
         "prescripcion_proxima": bool(

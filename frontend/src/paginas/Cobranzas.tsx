@@ -177,6 +177,7 @@ export default function Cobranzas() {
         <select value={estado} onChange={(e) => cambiarFiltro(setEstado)(e.target.value)}>
           <option value="">Todos los estados</option>
           {ESTADOS.map((e) => <option key={e} value={e}>{NOMBRE_ESTADO[e]}</option>)}
+          <option value="pendiente_ggcc">Pendiente GGCC (capital pagado)</option>
         </select>
         {etapasCliente && etapasCliente.length > 0 && (
           <select value={etapaCliente} onChange={(e) => cambiarFiltro(setEtapaCliente)(e.target.value)}
@@ -274,7 +275,7 @@ export default function Cobranzas() {
                   <td>
                     {resoluciones?.[c.id]
                       ? <EtiquetaResolucion r={resoluciones[c.id]} extra={`Estado: ${NOMBRE_ESTADO[c.estado]}`} />
-                      : <EtiquetaEstado estado={c.estado} />}
+                      : <EtiquetaEstado estado={c.estado} situacion={c.situacion} />}
                     {c.etapa_cobranza && <div className="suave etapa-cliente" title="Etapa según el cliente">{c.etapa_cobranza}</div>}
                   </td>
                   <td className="der"><Plata valor={c.monto_original} /></td>

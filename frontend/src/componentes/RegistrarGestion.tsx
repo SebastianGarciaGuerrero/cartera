@@ -5,7 +5,7 @@ import { api, mensajeDeError } from '../api/client'
 import { refrescarCaso } from '../api/refrescar'
 import type { Acuerdo, AcuerdoDetalle, CobranzaDetalle, Gestion, PlanAcuerdo, SituacionCobranza, TipoGestion } from '../api/tipos'
 import { FormPago } from './Finanzas'
-import { SITUACIONES, clp, enDias, fechaLegible, fechaLocal, nombreCuota, sumarMeses } from './utiles'
+import { SITUACIONES, clp, nombreSituacion, enDias, fechaLegible, fechaLocal, nombreCuota, sumarMeses } from './utiles'
 import { useAuth } from '../auth'
 import AcuerdoCalculado from './AcuerdoCalculado'
 import type { CuerpoAcuerdo } from './AcuerdoCalculado'
@@ -82,7 +82,7 @@ const RESULTADOS: { valor: ResultadoGestion; nombre: string; ayuda: string }[] =
   { valor: 'promesa', nombre: 'Promesa', ayuda: 'Promesa de pago: pagará en una fecha' },
   { valor: 'acuerdo', nombre: 'Acuerdo', ayuda: 'Acuerdo de pago en cuotas' },
   { valor: 'pago', nombre: 'Pago', ayuda: 'Pago o abono: ya pagó' },
-  { valor: 'situacion', nombre: 'Reclamo', ayuda: 'Reclamo o situación: pendiente solo gastos de cobranza, pago por confirmar…' },
+  { valor: 'situacion', nombre: 'Reclamo', ayuda: 'Reclamo o situación: pendiente GGCC (gastos de cobranza), pago por confirmar…' },
 ]
 const ABIERTAS = ['activa', 'acuerdo_pago', 'judicial']
 
@@ -152,7 +152,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
   alDejarRenegociacion?: (listo: boolean) => void
 }) {
   const qc = useQueryClient()
-  const { tiene, puede, usuario } = useAuth()
+  const { tiene, puede, usuario, etiqueta } = useAuth()
   const conCalculadora = tiene('calculadora_369')
   const [modoAcuerdo, setModoAcuerdo] = useState<'calculado' | 'manual'>(conCalculadora ? 'calculado' : 'manual')
   const [cuerpoCalculado, setCuerpoCalculado] = useState<CuerpoAcuerdo | null>(null)
@@ -353,7 +353,8 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
             : resultado === 'acuerdo' ? 'Acuerdo registrado. El pie y cada cuota te aparecerán en la agenda y en los avisos (el día antes y el día que vence).'
               : resultado === 'situacion' ? (situacion === 'ninguna'
                 ? 'Situación resuelta: la resolución del informe vuelve a calcularse sola.'
-                : `Situación registrada: en el informe general sale como «${SITUACIONES[situacion as SituacionCobranza].nombre}».`)
+                : `Situación registrada: en el informe general sale como «${SITUACIONES[situacion as SituacionCobranza].nombre}».`
+                  + (situacion === 'suspendida_cliente' ? ' En 15 días te aparece en la agenda revisar el estado de cuenta.' : ''))
               : proximo ? `Gestión registrada. Próximo contacto el ${fechaLegible(proximo)}.` : 'Gestión registrada.',
       )
       if (eraAntiguo) alAcuerdoAntiguo?.()
@@ -403,6 +404,8 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
     situacion: situacion === 'ninguna' ? 'Registrar que se resolvió' : 'Registrar situación',
   }[resultado]
   const abierta = ABIERTAS.includes(cobranza.estado)
+  // Pagada: solo se puede marcar Pendiente GGCC (la reabre hasta que paguen los gastos de cobranza).
+  const soloGgcc = cobranza.estado === 'pagada'
   const marcada = cobranza.situacion ? SITUACIONES[cobranza.situacion] : null
 
   return (
@@ -411,7 +414,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
       <div className="titulo-gestion">
         {editandoId ? <h2>Corregir la gestión recién registrada</h2> : (
           <div className="resultados-pestanas" role="group" aria-label="Registrar">
-            {RESULTADOS.filter((r) => r.valor !== 'situacion' || abierta || resultado === 'situacion').map((r) => (
+            {RESULTADOS.filter((r) => r.valor !== 'situacion' || abierta || soloGgcc || resultado === 'situacion').map((r) => (
               <button key={r.valor} type="button" className={resultado === r.valor ? 'elegida' : ''}
                 aria-pressed={resultado === r.valor} title={r.ayuda} onClick={() => {
                   setResultado(r.valor); setError('')
@@ -534,10 +537,11 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
                     Se resolvió
                   </button>
                 )}
-                {(Object.entries(SITUACIONES) as [SituacionCobranza, { nombre: string; ayuda: string }][]).map(([clave, s]) => (
+                {(Object.entries(SITUACIONES) as [SituacionCobranza, { nombre: string; ayuda: string }][])
+                  .filter(([clave]) => !soloGgcc || clave === 'solo_gastos').map(([clave, s]) => (
                   <button key={clave} type="button" role="radio" aria-checked={situacion === clave} title={s.ayuda}
                     className={`chip ${situacion === clave ? 'elegido' : ''}`} onClick={() => setSituacion(clave)}>
-                    {s.nombre}
+                    {nombreSituacion(clave, etiqueta('cliente', 'Cliente'))}
                   </button>
                 ))}
               </div>

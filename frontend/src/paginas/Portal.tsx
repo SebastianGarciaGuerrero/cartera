@@ -236,7 +236,7 @@ export function PortalCartera() {
 // ------------------------------------------------------------ ficha
 
 const NOMBRE_ACUERDO: Record<string, string> = {
-  vigente: 'Vigente', cumplido: 'Cumplido', incumplido: 'Incumplido', renegociado: 'Renegociado', corregido: 'Corregido',
+  vigente: 'Vigente', cumplido: 'Cumplido', incumplido: 'Incumplido', renegociado: 'Renegociado', corregido: 'Corregido', anulado: 'Anulado',
 }
 
 export function PortalFicha() {
