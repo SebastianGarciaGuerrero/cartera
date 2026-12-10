@@ -81,7 +81,7 @@ export default function Finanzas({ cobranza, alPedirAcuerdo, alPagar }: {
                   <span className="suave"> · del {fechaLegible(detalle.fecha_acuerdo)}{(detalle.version ?? 0) > 0 && ' · corregido'}</span></span>
               </div>
               <div className="acciones-fila">
-                <button className="btn btn-chico btn-primario" onClick={() => descargarArchivo(`/documentos/acuerdo/${detalle.id}`)}>
+                <button className="btn btn-chico btn-primario" onClick={() => descargarArchivo(`/documentos/acuerdo/${detalle.id}`, undefined, 'Preparando el documento del acuerdo…')}>
                   Descargar {cobranza.tipo === 'judicial' ? 'avenimiento' : 'acuerdo'}
                 </button>
                 <button className="btn btn-chico btn-secundario" onClick={() => setCorrigiendo(true)}

@@ -91,7 +91,7 @@ export default function Informes() {
             className="btn btn-primario"
             onClick={() => descargar('/exportar/estado-cartera', {
               ...filtroCliente, ...(filialId ? { filial_id: filialId } : {}), cerradas: String(cerradas),
-            })}
+            }, 'Generando el informe de estado de cartera…')}
           >
             Descargar Excel
           </button>
@@ -116,7 +116,7 @@ export default function Informes() {
           </div>
           <button
             className="btn btn-primario"
-            onClick={() => descargar('/exportar/gestiones', { dias, ...filtroCliente })}
+            onClick={() => descargar('/exportar/gestiones', { dias, ...filtroCliente }, 'Generando el informe de gestiones…')}
           >
             Descargar Excel
           </button>
@@ -143,7 +143,7 @@ export default function Informes() {
           </div>
           <button
             className="btn btn-primario"
-            onClick={() => descargar('/exportar/recupero', { mes, anio, ...filtroCliente })}
+            onClick={() => descargar('/exportar/recupero', { mes, anio, ...filtroCliente }, 'Generando el informe de recupero…')}
           >
             Descargar Excel
           </button>
@@ -157,7 +157,7 @@ export default function Informes() {
           </p>
           <button
             className="btn btn-primario"
-            onClick={() => descargar('/exportar/rendicion', { mes, anio, ...filtroCliente })}
+            onClick={() => descargar('/exportar/rendicion', { mes, anio, ...filtroCliente }, 'Generando el cuadro de rendición…')}
           >
             Descargar Excel
           </button>
