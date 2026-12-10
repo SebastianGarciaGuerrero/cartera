@@ -25,12 +25,12 @@ export interface TrabajoReciente {
 export const enCurso = (t: TrabajoReciente) => t.estado === 'en_cola' || t.estado === 'procesando'
 
 /** Pestaña de "Carga masiva" de cada tipo de trabajo. */
-export const PESTANA_TRABAJO: Record<string, 'cobranzas' | 'gestiones'> = {
-  carga_cobranzas: 'cobranzas', carga_gestiones: 'gestiones',
+export const PESTANA_TRABAJO: Record<string, 'cobranzas' | 'gestiones' | 'acuerdos'> = {
+  carga_cobranzas: 'cobranzas', carga_gestiones: 'gestiones', carga_acuerdos: 'acuerdos',
 }
 
 const NOMBRE_TIPO: Record<string, string> = {
-  carga_cobranzas: 'Carga de cartera', carga_gestiones: 'Carga de gestiones', produccion: 'Paso a producción',
+  carga_cobranzas: 'Carga de cartera', carga_gestiones: 'Carga de gestiones', carga_acuerdos: 'Carga de acuerdos', produccion: 'Paso a producción',
 }
 
 /** Mis cargas de las últimas 24 h; mientras alguna corre, se consulta cada pocos segundos. */
@@ -68,6 +68,7 @@ function resumenFinal(t: TrabajoReciente): string {
   const conError = errores > 0 ? ` · ${n(errores)} con error` : ''
   if (r.simulacion) return `Revisión lista${conError}. Nada se ha guardado todavía: entra para confirmar y subir.`
   if (t.tipo === 'carga_gestiones') return `${n(r.gestiones_creadas)} gestiones registradas${conError}.`
+  if (t.tipo === 'carga_acuerdos') return `${n(r.acuerdos_creados)} acuerdos registrados${conError}.`
   if (t.tipo === 'carga_cobranzas') {
     const partes = [`${n(r.cobranzas_creadas)} cobranzas creadas`]
     if (Number(r.cobranzas_actualizadas ?? 0) > 0) partes.push(`${n(r.cobranzas_actualizadas)} actualizadas`)

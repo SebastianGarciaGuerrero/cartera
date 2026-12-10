@@ -9,6 +9,8 @@ Carga masiva desde Excel (el motor está en app/carga_masiva.py).
                                             id del trabajo
   GET  /api/importar/plantilla-gestiones  → plantilla de gestiones
   POST /api/importar/gestiones            → carga de gestiones en segundo plano
+  GET  /api/importar/plantilla-acuerdos   → plantilla de acuerdos de pago
+  POST /api/importar/acuerdos             → carga de acuerdos (con sus pagos) en segundo plano
   GET  /api/importar/trabajos             → mis cargas de las últimas 24 h (retomar y avisar al terminar)
   GET  /api/importar/trabajos/{id}        → avance y resultado de una carga
   GET  /api/importar/trabajos/{id}/errores → Excel con las filas que no entraron (para corregir)
@@ -31,7 +33,7 @@ from openpyxl.styles import Font, PatternFill
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app import carga_masiva, trabajos
+from app import carga_acuerdos, carga_masiva, trabajos
 from app.config import settings
 from app.database import get_db
 from app.models.campo_personalizado import CampoPersonalizado
@@ -82,6 +84,29 @@ PLANTILLA_GESTIONES = [
     ("Gestión", True, "Llamada al deudor, se compromete a pagar el día 5.", 50),
     ("Persona", False, "ana@estudio.cl", 22),
     ("Próximo contacto", False, "05-07-2026", 16),
+]
+
+PLANTILLA_ACUERDOS = [
+    ("N° cobranza", False, "", 12),
+    ("Filial", False, "", 12),
+    ("ID cliente", False, "155001", 12),
+    ("RUT deudor", False, "", 14),
+    ("Fecha acuerdo", False, "20-06-2026", 14),
+    ("Pie", False, 100000, 12),
+    ("Fecha pie", False, "20-06-2026", 12),
+    ("Pie pagado", False, "Sí", 11),
+    ("Monto cuota", True, 50000, 12),
+    ("N° cuotas", True, 6, 10),
+    ("Primera cuota", True, "05-07-2026", 13),
+    ("Cuotas pagadas", False, 2, 13),
+    ("Forma de pago", False, "Transferencia", 15),
+    ("Capital", False, "", 11),
+    ("Interés", False, "", 11),
+    ("Honorarios", False, "", 11),
+    ("Comisión", False, "", 11),
+    ("Estado", False, "Vigente", 12),
+    ("Etapas", False, "Aceptado, tarjeta", 20),
+    ("Observaciones", False, "", 40),
 ]
 
 
@@ -221,6 +246,35 @@ def descargar_plantilla_gestiones():
     return _plantilla(PLANTILLA_GESTIONES, [], "Gestiones", "plantilla_carga_gestiones.xlsx")
 
 
+@router.get("/plantilla-acuerdos")
+def descargar_plantilla_acuerdos():
+    return _plantilla(PLANTILLA_ACUERDOS, [], "Acuerdos", "plantilla_carga_acuerdos.xlsx")
+
+
+@router.post("/acuerdos", response_model=TrabajoCreado, status_code=202,
+             dependencies=[Depends(requiere_permiso("carga_masiva"))])
+async def importar_acuerdos(
+    request: Request,
+    tareas: BackgroundTasks,
+    archivo: UploadFile = File(...),
+    cliente_id: Optional[UUID] = Form(None, description="Cliente de los ID de la planilla (si no trae columna Cliente)"),
+    simular: bool = Form(False, description="Solo revisar la planilla, sin guardar nada"),
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(usuario_autorizado),
+):
+    """Un acuerdo por fila, con el pie y las cuotas ya pagadas: misma lógica que la ficha de la cobranza."""
+    if cliente_id is not None and db.get(Cliente, cliente_id) is None:
+        raise HTTPException(status_code=404, detail="El cliente indicado no existe.")
+    contenido = await _contenido(archivo)
+    nombre = archivo.filename or ""
+    trabajo = trabajos.lanzar(
+        tareas, db, usuario, request, "carga_acuerdos", nombre,
+        lambda sesion, u, avance: carga_acuerdos.cargar_acuerdos(sesion, u, contenido, cliente_id, nombre, avance,
+                                                                 simular=simular),
+    )
+    return TrabajoCreado(trabajo_id=trabajo.id)
+
+
 @router.post("/gestiones", response_model=TrabajoCreado, status_code=202,
              dependencies=[Depends(requiere_permiso("gestiones_masivas"))])
 async def importar_gestiones(
@@ -287,7 +341,7 @@ class TrabajoReciente(BaseModel):
 
 
 # Lo que se muestra en el aviso de "terminó" (sin la lista de errores ni las filas para corregir).
-CLAVES_RESUMEN = ("cobranzas_creadas", "cobranzas_actualizadas", "ya_existian", "gestiones_creadas",
+CLAVES_RESUMEN = ("cobranzas_creadas", "cobranzas_actualizadas", "ya_existian", "gestiones_creadas", "acuerdos_creados",
                   "total_errores", "error", "simulacion", "deshecha", "filas_procesadas")
 
 

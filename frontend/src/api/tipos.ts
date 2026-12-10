@@ -679,6 +679,8 @@ export interface ResultadoCarga {
   deudores_nuevos: number
   contactos_agregados: number
   gestiones_creadas: number
+  /** Carga de acuerdos: cuántos acuerdos entraron (con sus pagos). */
+  acuerdos_creados?: number
   campos_creados: string[]
   filiales_creadas: string[]
   errores: { hoja: string; fila: number; error: string }[]
