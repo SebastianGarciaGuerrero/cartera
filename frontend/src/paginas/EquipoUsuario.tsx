@@ -2,7 +2,7 @@ import { useParams, useSearchParams } from 'react-router-dom'
 import Volver from '../componentes/Volver'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api, descargarArchivo, mensajeDeError } from '../api/client'
+import { api, descargarArchivo } from '../api/client'
 import { Plata, fechaLegible, fechaLocal } from '../componentes/utiles'
 
 // Detalle de una persona del equipo (admin): cifras del período, comparación
@@ -50,25 +50,12 @@ export default function EquipoUsuario() {
   const hoy = new Date()
   const [desde, setDesde] = useState(params.get('desde') || fechaLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 1)))
   const [hasta, setHasta] = useState(params.get('hasta') || fechaLocal())
-  const [bajando, setBajando] = useState(false)
-  const [error, setError] = useState('')
 
   const { data: d, isLoading, isError } = useQuery({
     queryKey: ['reporte-usuario', id, desde, hasta],
     queryFn: async () => (await api.get<Detalle>(`/reportes/usuario/${id}`, { params: { desde, hasta } })).data,
     placeholderData: (previo) => previo,
   })
-
-  async function descargar() {
-    setBajando(true); setError('')
-    try {
-      await descargarArchivo(`/reportes/usuario/${id}/informe`, { desde, hasta })
-    } catch (e) {
-      setError(mensajeDeError(e))
-    } finally {
-      setBajando(false)
-    }
-  }
 
   if (isError) return <div className="alerta-error">No se pudo cargar el detalle.</div>
   if (isLoading || !d) return <div className="pantalla-carga">Cargando…</div>
@@ -88,11 +75,11 @@ export default function EquipoUsuario() {
           <h1>{d.usuario.nombre}</h1>
           <p className="suave">{d.usuario.email}{!d.usuario.activo && ' · inactivo'}</p>
         </div>
-        <button className="btn btn-primario" disabled={bajando} onClick={descargar}>
-          {bajando ? 'Preparando…' : 'Descargar informe'}
+        <button className="btn btn-primario"
+          onClick={() => descargarArchivo(`/reportes/usuario/${id}/informe`, { desde, hasta }, 'Generando el informe…')}>
+          Descargar informe
         </button>
       </header>
-      {error && <div className="alerta-error">{error}</div>}
 
       <div className="filtros">
         <label>Desde <input type="date" value={desde} max={hasta} onChange={(e) => setDesde(e.target.value)} /></label>

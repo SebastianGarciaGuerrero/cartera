@@ -402,7 +402,7 @@ function TarjetaAcuerdo({ a }: { a: AcuerdoPendiente }) {
           <Link to={`/portal/cartera/${a.cobranza_id}`} className="suave">Caso N° {a.numero_cobranza}</Link>
         </div>
         <button className="btn btn-chico btn-secundario"
-          onClick={() => descargarArchivo(`/portal/acuerdos/${a.id}/documento`)}>Ver documento</button>
+          onClick={() => descargarArchivo(`/portal/acuerdos/${a.id}/documento`, undefined, 'Preparando el documento…')}>Ver documento</button>
       </div>
 
       <dl className="datos">
@@ -460,14 +460,14 @@ export function PortalInformes() {
         <section className="tarjeta">
           <h2>Recupero del mes</h2>
           <p className="suave">Cada pago recibido en el mes, con su desglose de capital, intereses y honorarios.</p>
-          <button className="btn btn-primario" onClick={() => descargarArchivo('/portal/exportar/recupero', periodo)}>
+          <button className="btn btn-primario" onClick={() => descargarArchivo('/portal/exportar/recupero', periodo, 'Generando el informe de recupero…')}>
             Descargar Excel
           </button>
         </section>
         <section className="tarjeta">
           <h2>Rendición del mes</h2>
           <p className="suave">Lo que corresponde rendirte en el mes (capital e intereses), por sucursal.</p>
-          <button className="btn btn-primario" onClick={() => descargarArchivo('/portal/exportar/rendicion', periodo)}>
+          <button className="btn btn-primario" onClick={() => descargarArchivo('/portal/exportar/rendicion', periodo, 'Generando el informe de rendición…')}>
             Descargar Excel
           </button>
         </section>

@@ -177,8 +177,8 @@ export default function CobranzaDetalle() {
                 ? [{ texto: 'Pagó el total', detalle: 'saldo + honorarios, solo confirmas', al: () => abrirFormulario('pago', 'total') }]
                 : []),
               { texto: 'Historial de pagos', al: () => irA('pagos') },
-              { texto: 'Informe de gestiones', al: () => descargarArchivo(`/documentos/informe-gestiones/${cob.id}`) },
-              { texto: 'Estado de cuenta', al: () => descargarArchivo(`/documentos/estado-cuenta/${cob.id}`) },
+              { texto: 'Informe de gestiones', al: () => descargarArchivo(`/documentos/informe-gestiones/${cob.id}`, undefined, 'Generando el informe de gestiones…') },
+              { texto: 'Estado de cuenta', al: () => descargarArchivo(`/documentos/estado-cuenta/${cob.id}`, undefined, 'Preparando el estado de cuenta…') },
             ]} />
         </div>
       </header>
@@ -301,10 +301,10 @@ export default function CobranzaDetalle() {
           <section className="tarjeta documentos-generar">
             <h2>Generar documento</h2>
             <div className="acciones">
-              <button className="btn btn-secundario" onClick={() => descargarArchivo(`/documentos/informe-gestiones/${cob.id}`)}>
+              <button className="btn btn-secundario" onClick={() => descargarArchivo(`/documentos/informe-gestiones/${cob.id}`, undefined, 'Generando el informe de gestiones…')}>
                 Informe de gestiones
               </button>
-              <button className="btn btn-secundario" onClick={() => descargarArchivo(`/documentos/estado-cuenta/${cob.id}`)}>
+              <button className="btn btn-secundario" onClick={() => descargarArchivo(`/documentos/estado-cuenta/${cob.id}`, undefined, 'Preparando el estado de cuenta…')}>
                 Estado de cuenta
               </button>
               {tiene('calculadora_369') && (

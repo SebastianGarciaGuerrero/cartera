@@ -136,19 +136,30 @@ api.interceptors.response.use(
   },
 )
 
-/** Descarga un archivo del backend (Excel/Word) respetando el token. */
-export async function descargarArchivo(ruta: string, params?: Record<string, string>) {
+/**
+ * Descarga un archivo del backend (Excel/Word) respetando el token.
+ * Mientras el servidor lo genera, una pantalla de espera tapa la página (con
+ * "Cancelar"): un informe grande tarda varios segundos y así nadie vuelve a
+ * apretar ni se va creyendo que no pasó nada. Si falla, lo dice ahí mismo.
+ * `titulo` es lo que se lee en la espera. Devuelve true si se descargó.
+ */
+export async function descargarArchivo(
+  ruta: string, params?: Record<string, string>, titulo = 'Preparando el archivo…',
+): Promise<boolean> {
   if (ES_DEMO) {
     alert('Las descargas (Excel y Word) funcionan en la versión completa, que corre con servidor y base de datos. Esta demo muestra la interfaz y el flujo de trabajo.')
-    return
+    return false
   }
-  const quitarAviso = avisoDescarga('Preparando el archivo…')
+  const espera = pantallaDeEspera(titulo)
   let res
   try {
-    res = await api.get(ruta, { params, responseType: 'blob' })
-  } finally {
-    quitarAviso()
+    res = await api.get(ruta, { params, responseType: 'blob', signal: espera.senal })
+  } catch (e) {
+    if (axios.isCancel(e) || espera.senal.aborted) return false
+    espera.mostrarError(await mensajeDeErrorArchivo(e))
+    return false
   }
+  espera.quitar()
   const disposicion: string = res.headers['content-disposition'] ?? ''
   // filename* trae el nombre con tildes (UTF-8); filename, el de respaldo.
   const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(disposicion)?.[1]
@@ -168,9 +179,9 @@ export async function descargarArchivo(ruta: string, params?: Record<string, str
       await escritor.write(blob)
       await escritor.close()
       avisoDescarga('Archivo guardado', 1800)
-      return
+      return true
     } catch (e) {
-      if ((e as DOMException).name === 'AbortError') return  // cerró la ventana sin guardar
+      if ((e as DOMException).name === 'AbortError') return false  // cerró la ventana sin guardar
       // Sin permiso para abrir la ventana (p. ej. tardó mucho): descarga normal.
     }
   }
@@ -183,9 +194,103 @@ export async function descargarArchivo(ruta: string, params?: Record<string, str
   a.remove()
   // Se libera después: si se libera al tiro, algunos navegadores cortan la descarga.
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  return true
 }
 
-/** Aviso flotante mientras se prepara una descarga; devuelve la función que lo quita. */
+/**
+ * Pantalla de espera de una descarga: círculo que gira, cuánto lleva y
+ * "Cancelar" (o Esc). Se arma con el DOM porque la usan páginas de todo tipo.
+ */
+function pantallaDeEspera(titulo: string) {
+  document.querySelector('.espera-descarga')?.remove()
+  const control = new AbortController()
+  const antes = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const crear = <K extends keyof HTMLElementTagNameMap>(etiqueta: K, clase: string, texto = '') => {
+    const el = document.createElement(etiqueta)
+    el.className = clase
+    el.textContent = texto
+    return el
+  }
+
+  const fondo = crear('div', 'modal-fondo espera-descarga')
+  const caja = crear('div', 'modal espera-descarga-caja')
+  caja.setAttribute('role', 'dialog')
+  caja.setAttribute('aria-modal', 'true')
+  caja.setAttribute('aria-labelledby', 'espera-descarga-titulo')
+  caja.setAttribute('aria-describedby', 'espera-descarga-texto')
+  const giro = crear('div', 'espera-descarga-giro')
+  giro.setAttribute('aria-hidden', 'true')
+  const h3 = crear('h3', '', titulo)
+  h3.id = 'espera-descarga-titulo'
+  const texto = crear('p', 'suave', 'Puede tardar unos segundos. Se descarga solo cuando esté listo: no cierres esta ventana.')
+  texto.id = 'espera-descarga-texto'
+  texto.setAttribute('aria-live', 'polite')
+  const barra = crear('div', 'barra-avance indeterminada')
+  barra.setAttribute('aria-hidden', 'true')
+  barra.appendChild(document.createElement('span'))
+  const tiempo = crear('p', 'espera-descarga-tiempo')
+  const boton = crear('button', 'btn btn-secundario', 'Cancelar')
+  boton.type = 'button'
+  caja.append(giro, h3, texto, barra, tiempo, boton)
+  fondo.appendChild(caja)
+  document.body.appendChild(fondo)
+  boton.focus()
+
+  const inicio = Date.now()
+  const reloj = window.setInterval(() => {
+    const s = Math.round((Date.now() - inicio) / 1000)
+    tiempo.textContent = s >= 3 ? `Van ${s} segundos` : ''
+    if (s === 15) texto.textContent = 'Es un informe grande: puede tardar hasta un minuto. Sigue generándose…'
+  }, 1000)
+
+  const quitar = () => {
+    window.clearInterval(reloj)
+    document.removeEventListener('keydown', alTeclado)
+    fondo.remove()
+    antes?.focus()
+  }
+  const cancelar = () => { control.abort(); quitar() }
+  function alTeclado(e: KeyboardEvent) {
+    if (e.key === 'Escape') boton.click()
+    // El foco no sale de la espera mientras está abierta.
+    if (e.key === 'Tab') { e.preventDefault(); boton.focus() }
+  }
+  boton.addEventListener('click', cancelar)
+  document.addEventListener('keydown', alTeclado)
+
+  return {
+    senal: control.signal,
+    quitar,
+    mostrarError(mensaje: string) {
+      window.clearInterval(reloj)
+      caja.removeAttribute('aria-describedby')
+      giro.remove(); barra.remove(); tiempo.remove()
+      h3.textContent = 'No se pudo generar el archivo'
+      texto.className = 'alerta-error'
+      texto.setAttribute('role', 'alert')
+      texto.textContent = mensaje
+      boton.textContent = 'Cerrar'
+      boton.className = 'btn btn-primario'
+      boton.removeEventListener('click', cancelar)
+      boton.addEventListener('click', quitar)
+      boton.focus()
+    },
+  }
+}
+
+/** Con responseType blob el detalle del error (JSON de FastAPI) llega como Blob: se lee antes. */
+async function mensajeDeErrorArchivo(error: unknown): Promise<string> {
+  if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
+    try {
+      error.response.data = JSON.parse(await error.response.data.text())
+    } catch {
+      // No era JSON: queda el mensaje general.
+    }
+  }
+  return mensajeDeError(error)
+}
+
+/** Aviso flotante breve (p. ej. "Archivo guardado"); devuelve la función que lo quita. */
 function avisoDescarga(texto: string, duracion?: number): () => void {
   document.querySelector('.aviso-breve')?.remove()
   const d = document.createElement('div')
