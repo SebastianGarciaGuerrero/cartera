@@ -59,7 +59,9 @@ FastAPI con capas por dominio: `backend/app/{models,schemas,routers}/<entidad>.p
 
 - `app/agenda.py` arma la agenda desde los datos: última gestión con `fecha_proximo_contacto` (promesa si el tipo es `promesa_pago`), cuotas abiertas de acuerdos vigentes y `recordatorios`. Fechas de negocio en hora de Chile (`app/indicadores.hoy_chile()`); en el frontend usar `fechaLocal()`/`fechaLegible()` de `componentes/utiles.tsx`, nunca `toISOString()` para fechas.
 - `app/calculos.py`: honorarios 3-6-9 / judicial, abono → capital, plan de cuotas. Decimal y redondeo tipo `Math.round` (verificado contra la calculadora `cobra369`). El servidor es la única fuente de verdad; `frontend/src/api/demoCalculos.ts` es solo para la demo.
-- UF: `app/indicadores.py` (mindicador.cl → boostr.cl) con caché en la tabla `indicadores`.
+- UF: `app/indicadores.py` (tabla anual del SII → mindicador.cl → boostr.cl, esta solo hoy) con caché
+  en la tabla `indicadores`. Los pagos usan la UF del día del pago; si no llega, la de hoy con aviso
+  (`FormPago` en `Finanzas.tsx`), nunca honorarios en $0 sin decirlo.
 
 ### Portal de mandantes
 

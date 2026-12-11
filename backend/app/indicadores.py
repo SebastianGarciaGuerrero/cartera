@@ -1,14 +1,16 @@
 """
 UF del día (y de cualquier fecha) con caché en la base.
 
-La primera vez que alguien pide la UF de una fecha se consulta afuera
-(mindicador.cl y, si falla, boostr.cl: ambas coinciden con el SII) y se
+La primera vez que alguien pide la UF de una fecha se consulta afuera y se
 guarda en `indicadores`; las siguientes veces sale de la base, para todas
-las organizaciones.
+las organizaciones. Fuentes, en orden: la tabla anual del SII (la oficial;
+trae cualquier fecha del año, también las pasadas), mindicador.cl y, para
+el día de hoy, boostr.cl.
 """
 
 import json
 import logging
+import re
 import urllib.request
 from datetime import date, datetime
 from decimal import Decimal
@@ -26,14 +28,47 @@ def hoy_chile() -> date:
     return datetime.now(ZONA_CHILE).date()
 
 
-def _pedir_json(url: str) -> Optional[dict]:
+def _pedir(url: str) -> Optional[bytes]:
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Cartera/1.0"})
         with urllib.request.urlopen(req, timeout=8) as r:  # noqa: S310 (URL fija)
-            return json.loads(r.read().decode("utf-8"))
-    except Exception as e:  # red caída, timeout, JSON inválido
+            return r.read()
+    except Exception as e:  # red caída, timeout
         log.warning("No se pudo consultar %s: %s", url, e)
         return None
+
+
+def _pedir_json(url: str) -> Optional[dict]:
+    contenido = _pedir(url)
+    try:
+        return json.loads(contenido.decode("utf-8")) if contenido else None
+    except ValueError as e:
+        log.warning("Respuesta inválida de %s: %s", url, e)
+        return None
+
+
+MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+         "septiembre", "octubre", "noviembre", "diciembre")
+
+
+def uf_de_tabla_sii(html: str, fecha: date) -> Optional[Decimal]:
+    """La UF de `fecha` en la página anual del SII (un bloque `mes_<nombre>` por mes,
+    con pares día / valor "41.252,94"). None si la página no la trae."""
+    inicio = html.find(f"id='mes_{MESES[fecha.month - 1]}'")
+    if inicio < 0:
+        return None
+    fin = html.find("id='mes_", inicio + 1)
+    bloque = html[inicio:fin if fin > 0 else len(html)]
+    for dia, valor in re.findall(r"<strong>(\d+)</strong></th>\s*<td[^>]*>([^<]*)</td>", bloque):
+        if int(dia) == fecha.day:
+            valor = valor.strip().replace(".", "").replace(",", ".")
+            return Decimal(valor) if valor else None
+    return None
+
+
+def _desde_sii(fecha: date) -> Optional[Decimal]:
+    contenido = _pedir(f"https://www.sii.cl/valores_y_fechas/uf/uf{fecha.year}.htm")
+    return uf_de_tabla_sii(contenido.decode("latin-1"), fecha) if contenido else None
 
 
 def _desde_mindicador(fecha: date) -> Optional[Decimal]:
@@ -52,7 +87,7 @@ def _desde_boostr(fecha: date) -> Optional[Decimal]:
     return Decimal(str(uf["value"])) if uf.get("value") else None
 
 
-FUENTES = [("mindicador.cl", _desde_mindicador), ("boostr.cl", _desde_boostr)]
+FUENTES = [("sii.cl", _desde_sii), ("mindicador.cl", _desde_mindicador), ("boostr.cl", _desde_boostr)]
 
 
 def obtener_uf(fecha: Optional[date] = None) -> Optional[Indicador]:

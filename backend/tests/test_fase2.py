@@ -104,6 +104,27 @@ def test_uf_se_consulta_una_vez_y_queda_guardada(cliente_http, org_a, monkeypatc
     assert len(llamadas) == 1  # la segunda vez sale de la base
 
 
+def test_uf_de_la_tabla_anual_del_sii():
+    """La página del SII trae un bloque por mes con pares día / valor; los días que
+    aún no se publican (o no existen) vienen vacíos."""
+    from app.indicadores import uf_de_tabla_sii
+
+    html = """
+    <div class='meses' id='mes_diciembre'><table><tr>
+    <th width='40'><strong>9</strong></th><td width='200'>41.501,94</td>
+    <th width='40'><strong>31</strong></th>
+    <td width='200'></td></tr></table></div>
+    <div class='meses' id='mes_noviembre'><table><tr>
+    <th width='40'><strong>9</strong></th>
+    <td width='200'>41.295,46</td></tr></table></div>
+    <div class='meses' id='mes_all'></div>
+    """
+    assert uf_de_tabla_sii(html, date(2026, 11, 9)) == Decimal("41295.46")
+    assert uf_de_tabla_sii(html, date(2026, 12, 9)) == Decimal("41501.94")
+    assert uf_de_tabla_sii(html, date(2026, 12, 31)) is None   # sin publicar
+    assert uf_de_tabla_sii(html, date(2026, 10, 9)) is None    # mes que no está
+
+
 def test_agenda_contactos_cuotas_y_recordatorios(cliente_http, org_a):
     h = login(cliente_http, org_a["email"])
     cartera = crear_cartera(cliente_http, h, n=41)

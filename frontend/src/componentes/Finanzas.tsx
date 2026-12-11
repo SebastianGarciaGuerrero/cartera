@@ -10,7 +10,7 @@ import { BotonCerrar, NOMBRE_FORMA, Plata, cierreDeFondo, clp, fechaLegible, fec
 import ConfirmarGestion from './ConfirmarGestion'
 import { BajaAcuerdo, CorregirAcuerdo, EstadoAcuerdoEtiqueta } from './AccionesAcuerdo'
 import { useAuth } from '../auth'
-import { useUF } from './UF'
+import { consultaUF, formatoUF, useUF } from './UF'
 import EtapasAcuerdo from './EtapasAcuerdo'
 import type { Modalidad, ResultadoHonorarios } from '../api/tipos'
 
@@ -284,7 +284,18 @@ export function FormPago({
   const [calculandoTotal, setCalculandoTotal] = useState(false)
   // El pago salda el capital pero el deudor aún debe los gastos de cobranza.
   const [quedanGgcc, setQuedanGgcc] = useState(false)
-  const { data: uf, isError: sinUF } = useUF(fecha < fechaLocal() ? fecha : undefined)
+  // UF para los honorarios 3-6-9: la del día del pago. Si esa no se pudo traer, la de
+  // hoy (y se avisa). Mientras llega, el desglose espera en vez de irse todo a capital.
+  const qc = useQueryClient()
+  const pasada = fecha < fechaLocal()
+  const { data: ufFecha, isError: sinUFFecha } = useUF(pasada ? fecha : undefined)
+  const { data: ufHoy, isError: sinUFHoy } = useUF()
+  const ufDeHoy = pasada && sinUFFecha && Boolean(ufHoy)
+  const uf = ufFecha ?? (ufDeHoy ? ufHoy : undefined)
+  const sinUF = sinUFFecha && (!pasada || sinUFHoy)
+  const esperandoUF = !uf && !sinUF
+  const cualUF = (deHoy: boolean) => (deHoy || !pasada ? 'UF de hoy' : `UF del ${fechaLegible(fecha)}`)
+  const textoUF = uf ? `${cualUF(ufDeHoy)}: ${formatoUF(uf.valor)}` : ''
 
   // Automático: lo recibido se separa en capital + honorarios (salvo que la
   // cuota ya traiga su desglose y el total sea el de la cuota).
@@ -301,11 +312,17 @@ export function FormPago({
       setOrigen('El capital ya está pagado: todo va a honorarios (gastos de cobranza). Ajusta en "Editar desglose" si corresponde.')
       return
     }
+    if (conCalculadora && !judicial && esperandoUF) {
+      setOrigen(`Trayendo la UF del ${fechaLegible(fecha)} para separar los honorarios…`)
+      return
+    }
     const t = setTimeout(async () => {
       let cap = monto
       let hon = 0
       let pctUsado = pct !== '' ? Number(pct) : null
-      let nota = 'Todo el monto va a capital. Usa "Editar desglose" si incluye honorarios, interés o comisión.'
+      let nota = conCalculadora && !judicial && sinUF
+        ? `No se pudo traer la UF${pasada ? ` del ${fechaLegible(fecha)}` : ''}: todo el monto va a capital, sin honorarios. Agrégalos en "Editar desglose" si corresponde.`
+        : 'Todo el monto va a capital. Usa "Editar desglose" si incluye honorarios, interés o comisión.'
       try {
         if (conHonorarios) {
           const { data } = await api.post<ResultadoHonorarios>('/calculadora/abono', {
@@ -320,7 +337,7 @@ export function FormPago({
           }
           nota = judicial
             ? 'Separado con el porcentaje de honorarios judiciales.'
-            : `Separado con la tabla 3-6-9 (UF ${Number(uf!.valor).toLocaleString('es-CL')}).`
+            : `Separado con la tabla 3-6-9 (${textoUF}${ufDeHoy ? ', porque la del día del pago no se pudo traer' : ''}).`
         }
         let int = 0
         // Paga toda la deuda y más (interés, gastos…): el capital llega justo al saldo, los
@@ -350,7 +367,8 @@ export function FormPago({
       }
     }, conHonorarios ? 350 : 0)
     return () => clearTimeout(t)
-  }, [total, editando, conCalculadora, judicial, modalidad, uf, desgloseGuardado, saldoCuota, pct, cobranzaId, saldo])
+  }, [total, editando, conCalculadora, judicial, modalidad, uf, desgloseGuardado, saldoCuota, pct, cobranzaId, saldo,
+    esperandoUF, sinUF, fecha, pasada, textoUF, ufDeHoy])
 
   // A mano, extrajudicial: al cambiar el capital, honorarios 3-6-9 de ese capital.
   useEffect(() => {
@@ -359,11 +377,14 @@ export function FormPago({
     if (!(cap > 0)) return
     const t = setTimeout(() => {
       api.post<ResultadoHonorarios>('/calculadora/honorarios', { capital: cap, uf: uf.valor, modalidad })
-        .then(({ data }) => setHonorarios(entero(data.total_honorarios)))
+        .then(({ data }) => {
+          setHonorarios(entero(data.total_honorarios))
+          if (esTotal) setOrigen(`Pagó el total: saldo capital completo y honorarios 3-6-9 de ese capital (${textoUF}). Ajusta si corresponde.`)
+        })
         .catch(() => undefined)
     }, 350)
     return () => clearTimeout(t)
-  }, [capital, editando, judicial, honorariosAMano, conCalculadora, uf, modalidad])
+  }, [capital, editando, judicial, honorariosAMano, conCalculadora, uf, modalidad, esTotal, textoUF])
 
   const suma = (Number(capital) || 0) + (Number(honorarios) || 0) + (Number(interes) || 0) + (Number(gastos) || 0)
     + (Number(comision) || 0)
@@ -375,6 +396,15 @@ export function FormPago({
   const restante = saldoCapital != null ? Math.max(0, saldoCapital - (Number(capital) || 0)) : null
   const saldaCapital = saldoCapital != null && saldoCapital > 0 && restante === 0
   const pctEquivalente = Number(capital) > 0 ? (Number(honorarios) || 0) / Number(capital) * 100 : 0
+  // Extrajudicial sin honorarios escritos a mano: hace falta la UF para calcularlos.
+  const honorariosPorUF = conCalculadora && !judicial && !honorariosAMano && Number(capital) > 0
+  const faltaUF = honorariosPorUF && esperandoUF
+  const avisoHonorarios = honorariosPorUF && sinUF && !(Number(honorarios) > 0)
+    ? `Sin honorarios: no se pudo traer la UF${pasada ? ` del ${fechaLegible(fecha)}` : ''} para calcularlos. `
+      + 'Agrégalos en el desglose si corresponde.'
+    : honorariosPorUF && ufDeHoy && Number(honorarios) > 0
+    ? `Honorarios calculados con la UF de hoy: la del ${fechaLegible(fecha)} no se pudo traer.`
+    : ''
 
   function cambiarCapital(v: string) {
     setCapital(v)
@@ -401,7 +431,8 @@ export function FormPago({
 
   // "Pagó el total": capital = todo el saldo y los honorarios de ese capital
   // (3-6-9 con la UF del día del pago, o el % judicial). Queda a mano para
-  // ajustarlo y se abre la confirmación con los montos.
+  // ajustarlo y se abre la confirmación con los montos. Si la UF de la fecha
+  // aún no llega se espera: no se arma sin honorarios por apuro.
   async function pagarTotal() {
     const cap = Math.round(Number(saldo) || 0)
     if (!(cap > 0)) return
@@ -410,20 +441,38 @@ export function FormPago({
     let hon = 0
     let nota = 'Pagó el total: el saldo capital completo. Si incluye honorarios, interés o comisión, agrégalos aquí.'
     try {
-      if (conCalculadora && (judicial || uf)) {
+      let valorUF = uf?.valor
+      let deHoy = ufDeHoy
+      if (conCalculadora && !judicial && !valorUF) {
+        try {
+          valorUF = (await qc.fetchQuery(consultaUF(pasada ? fecha : undefined))).valor
+        } catch {
+          if (pasada) {
+            try { valorUF = (await qc.fetchQuery(consultaUF())).valor; deHoy = true } catch { /* sin UF */ }
+          }
+        }
+      }
+      if (conCalculadora && (judicial || valorUF)) {
         const { data } = await api.post<ResultadoHonorarios>('/calculadora/honorarios', {
-          capital: cap, modalidad, uf: judicial ? null : uf!.valor, cobranza_id: cobranzaId,
+          capital: cap, modalidad, uf: judicial ? null : valorUF, cobranza_id: cobranzaId,
           pct_judicial: judicial && pct !== '' ? pct : null,
         })
         hon = Math.round(Number(data.total_honorarios))
         if (judicial && data.pct_judicial != null) setPct(String(Number(data.pct_judicial)))
-        nota = `Pagó el total: saldo capital completo y honorarios ${judicial ? 'judiciales' : '3-6-9'} de ese capital. Ajusta si corresponde.`
+        nota = judicial
+          ? 'Pagó el total: saldo capital completo y honorarios judiciales de ese capital. Ajusta si corresponde.'
+          : `Pagó el total: saldo capital completo y honorarios 3-6-9 de ese capital (${cualUF(deHoy)}: `
+            + `${formatoUF(valorUF!)}). Ajusta si corresponde.`
+      } else if (conCalculadora) {
+        nota = `Pagó el total: no se pudo traer la UF${pasada ? ` del ${fechaLegible(fecha)}` : ''}, así que no hay `
+          + 'honorarios calculados. Agrégalos aquí si corresponde.'
       }
     } catch {
       nota = 'Pagó el total: no se pudieron calcular los honorarios; agrégalos aquí si corresponde.'
     }
     setEditando(true)
-    setHonorariosAMano(true)
+    // Los honorarios siguen al capital y a la UF de la fecha (si se cambia) hasta que se escriban.
+    setHonorariosAMano(false)
     setCapital(String(cap)); setHonorarios(String(hon)); setInteres('0'); setGastos('0'); setComision('0')
     setOrigen(nota)
     setEsTotal(true)
@@ -475,6 +524,7 @@ export function FormPago({
     e.preventDefault()
     setError('')
     if (!cuadra) { setError('El desglose debe sumar exactamente el monto recibido.'); return }
+    if (faltaUF) { setError('Espera un momento: se está trayendo la UF para calcular los honorarios.'); return }
     if (excede) { setError('El monto es mayor que la deuda.'); return }
     setConfirmando(true)
   }
@@ -588,7 +638,8 @@ export function FormPago({
           )}
           <div className="desglose-pie">
             <span className="suave">
-              {editando ? 'A mano: el monto recibido es la suma de capital, honorarios, interés, comisión y gastos.' : origen}
+              {editando ? (esTotal ? origen : 'A mano: el monto recibido es la suma de capital, honorarios, interés, comisión y gastos.')
+                : origen}
             </span>
             <button type="button" className="btn btn-chico btn-secundario" onClick={alternarModo}>
               {editando ? 'Volver al automático' : 'Editar desglose'}
@@ -600,6 +651,7 @@ export function FormPago({
               {' '}(diferencia <Plata valor={monto - suma} />).
             </div>
           ) : <p className="nota">Calculando el desglose…</p>)}
+          {avisoHonorarios && editando && !esTotal && <p className="aviso-honorarios">{avisoHonorarios}</p>}
           {cuadra && excede && (
             <div className="alerta-error">
               El monto es mayor que la deuda: el capital de este pago (<Plata valor={capital} />)
@@ -626,7 +678,7 @@ export function FormPago({
       </p>
       {error && !confirmando && <div className="alerta-error">{error}</div>}
       <div className="fila">
-        <button className="btn btn-primario" disabled={pagar.isPending || monto <= 0 || !cuadra || excede}>
+        <button className="btn btn-primario" disabled={pagar.isPending || monto <= 0 || !cuadra || excede || faltaUF}>
           {`Registrar ${cuota ? 'pago' : 'abono'} de ${monto > 0 ? clp(monto) : ''}`}
         </button>
         <button type="button" className="btn btn-secundario" onClick={alCancelar}>Cancelar</button>
@@ -635,12 +687,20 @@ export function FormPago({
       {confirmando && (
         <ConfirmarGestion
           titulo={esTotal ? `Pagó el total: ${clp(monto)}` : `Registrar ${cuota ? 'pago' : 'abono'} de ${clp(monto)}`}
-          detalle={esTotal ? (
-            <p className="suave">
-              Capital <strong>{clp(Number(capital) || 0)}</strong>
-              {Number(honorarios) > 0 && <> + honorarios <strong>{clp(Number(honorarios))}</strong></>}
-              {' '}· fecha {fechaLegible(fecha)}. Si algo no calza, vuelve y ajusta el desglose.
-            </p>
+          detalle={esTotal || avisoHonorarios ? (
+            <>
+              {esTotal && (
+                <p className="suave">
+                  Capital <strong>{clp(Number(capital) || 0)}</strong>
+                  {Number(honorarios) > 0 && <> + honorarios <strong>{clp(Number(honorarios))}</strong></>}
+                  {monto - (Number(capital) || 0) - (Number(honorarios) || 0) > 0 && (
+                    <> + otros <strong>{clp(monto - (Number(capital) || 0) - (Number(honorarios) || 0))}</strong></>
+                  )}
+                  {' '}= total <strong>{clp(monto)}</strong> · fecha {fechaLegible(fecha)}. Si algo no calza, vuelve y ajusta el desglose.
+                </p>
+              )}
+              {avisoHonorarios && <p className="aviso-honorarios">{avisoHonorarios}</p>}
+            </>
           ) : undefined}
           gestion={textoGestion}
           confirmar={`Sí, registrar ${cuota ? 'pago' : 'abono'}`}
