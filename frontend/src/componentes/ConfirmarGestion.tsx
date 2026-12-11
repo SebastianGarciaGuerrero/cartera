@@ -23,10 +23,17 @@ export default function ConfirmarGestion({
   alCancelar: () => void
 }) {
   const { usuario } = useAuth()
+  const caja = useRef<HTMLDivElement>(null)
   const boton = useRef<HTMLButtonElement>(null)
 
+  // El foco va al botón solo al abrir, y no si el detalle ya lo tomó (un motivo con autoFocus).
+  // No va en el efecto de abajo: el padre pasa alCancelar nuevo en cada render, así que al
+  // escribir en un campo del detalle el foco saltaba al botón con cada letra.
   useEffect(() => {
-    boton.current?.focus()
+    if (!caja.current?.contains(document.activeElement)) boton.current?.focus()
+  }, [])
+
+  useEffect(() => {
     const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape' && !pendiente) alCancelar() }
     document.addEventListener('keydown', tecla)
     return () => document.removeEventListener('keydown', tecla)
@@ -35,7 +42,7 @@ export default function ConfirmarGestion({
   return (
     // Puede abrirse sobre otro modal: el clic no debe llegar al de abajo.
     <div className="modal-fondo" {...cierreDeFondo(() => { if (!pendiente) alCancelar() })}>
-      <div className="modal confirmar-gestion" role="alertdialog" aria-modal="true" aria-labelledby="confirmar-titulo"
+      <div ref={caja} className="modal confirmar-gestion" role="alertdialog" aria-modal="true" aria-labelledby="confirmar-titulo"
         onClick={(e) => e.stopPropagation()}><BotonCerrar alCerrar={() => { if (!pendiente) alCancelar() }} />
         <h3 id="confirmar-titulo">{titulo}</h3>
         {detalle && <div className="confirmar-detalle">{detalle}</div>}
