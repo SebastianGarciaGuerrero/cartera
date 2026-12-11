@@ -335,10 +335,56 @@ def test_tipos_de_gestion_con_los_usos_de_cada_persona(cliente_http, org_a):
     cliente_http.post("/api/gestiones/", headers=ho, json={
         "cobranza_id": cartera["cobranza_id"], "tipo_id": tipos["email"], "descripcion": "Correo enviado"})
 
-    usos = {t["codigo"]: t["usos"] for t in cliente_http.get("/api/gestiones/tipos", headers=h).json()}
+    mios = {t["codigo"]: t for t in cliente_http.get("/api/gestiones/tipos", headers=h).json()}
+    usos = {codigo: t["usos"] for codigo, t in mios.items()}
     assert usos["llamada"] == 2 and usos["whatsapp"] == 1 and usos["email"] == 0
+    # Los primeros que ve son los que usó más recientemente (el WhatsApp fue el último).
+    assert mios["whatsapp"]["ultimo_uso"] > mios["llamada"]["ultimo_uso"]
+    assert mios["email"]["ultimo_uso"] is None
     usos_otro = {t["codigo"]: t["usos"] for t in cliente_http.get("/api/gestiones/tipos", headers=ho).json()}
     assert usos_otro["email"] == 1 and usos_otro["llamada"] == 0
+
+
+def test_gestiones_predefinidas_por_cuenta(cliente_http, org_a, org_b):
+    """Cada cuenta parte con las de siempre y agrega, corrige y quita las suyas sin tocar las de otros."""
+    from app.predefinidas import DEFECTO
+    h = login(cliente_http, org_a["email"])
+    ruta = "/api/gestiones/predefinidas"
+    inicio = cliente_http.get(ruta, headers=h).json()
+    assert [p["texto"] for p in inicio] == [d[1] for d in DEFECTO]
+    assert all(p["tipo_id"] is not None for p in inicio)   # cada código calza con un tipo de sistema
+    assert cliente_http.get(ruta, headers=h).json() == inicio   # no se copian dos veces
+
+    tipos = {t["codigo"]: t["id"] for t in cliente_http.get("/api/gestiones/tipos", headers=h).json()}
+    r = cliente_http.post(ruta, headers=h, json={
+        "grupo": "Mías", "texto": "Pide estado de cuenta", "descripcion": "Se envía estado de cuenta.",
+        "tipo_id": tipos["email"], "dias": 3})
+    assert r.status_code == 201, r.text
+    nueva = r.json()
+    assert cliente_http.get(ruta, headers=h).json()[-1]["id"] == nueva["id"]
+
+    r = cliente_http.put(f"{ruta}/{nueva['id']}", headers=h, json={
+        "grupo": "Mías", "texto": "Pide estado de cuenta", "descripcion": "Se le envía el estado de cuenta.",
+        "tipo_id": tipos["email"], "dias": 0})
+    assert r.status_code == 200 and r.json()["dias"] == 0
+    # Un tipo que deja el sistema solo (abono, acuerdo…) no sirve para una predefinida.
+    r = cliente_http.put(f"{ruta}/{nueva['id']}", headers=h, json={
+        "texto": "Abono", "descripcion": "Abono", "tipo_id": tipos["abono"]})
+    assert r.status_code == 400
+
+    quitar = inicio[0]["id"]
+    assert cliente_http.delete(f"{ruta}/{quitar}", headers=h).status_code == 204
+    assert quitar not in {p["id"] for p in cliente_http.get(ruta, headers=h).json()}
+
+    # Otra cuenta de la misma organización tiene las suyas y no puede tocar las ajenas.
+    ho = login(cliente_http, agregar_usuario(org_a["org_id"], "operador"))
+    otra = cliente_http.get(ruta, headers=ho).json()
+    assert len(otra) == len(DEFECTO) and nueva["id"] not in {p["id"] for p in otra}
+    assert cliente_http.delete(f"{ruta}/{nueva['id']}", headers=ho).status_code == 404
+    # Ni otra organización.
+    hb = login(cliente_http, org_b["email"])
+    assert cliente_http.put(f"{ruta}/{nueva['id']}", headers=hb, json={
+        "texto": "Ajena", "descripcion": "Ajena"}).status_code == 404
 
 
 def test_paciente_de_respaldo_y_excel_para_corregir(cliente_http, org_a):

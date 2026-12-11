@@ -101,7 +101,7 @@ export default function Finanzas({ cobranza, alPedirAcuerdo, alPagar }: {
             <h2>Acuerdo vigente</h2>
             <p className="suave">No hay un acuerdo vigente en esta cobranza.</p>
             {alPedirAcuerdo && Number(cobranza.monto_actual) > 0 && (
-              <button className="btn btn-primario" onClick={() => alPedirAcuerdo()}>Registrar acuerdo</button>
+              <button className="btn btn-primario" onClick={() => alPedirAcuerdo()}>Nuevo acuerdo</button>
             )}
           </div>
         )}

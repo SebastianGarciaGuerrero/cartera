@@ -471,9 +471,13 @@ textarea.texto-gestion:focus { outline: none; box-shadow: 0 0 0 4px rgba(63, 63,
 
 /* ---------- Ficha compacta: cabecera en 2 líneas y menús desplegables ---------- */
 .ficha-tarjeta { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 12px; padding: 10px 16px; margin-top: 4px; }
-.ficha-l1 { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+.ficha-l1 { display: flex; flex-direction: column; gap: 6px; }
+.ficha-l1-fila { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; min-width: 0; }
 .ficha-l1 h1 { margin: 0; font-size: 20px; line-height: 1.25; }
 .ficha-l1 .ficha-caso-meta { display: inline-flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; }
+/* La etapa con su detalle no empuja la cabecera: lo que no cabe queda al pasar el mouse */
+.ficha-l1 .resolucion { max-width: min(420px, 100%); }
+.ficha-l1 .resolucion-detalle { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ficha-id { background: #fef3c7; border: 1px solid #fcd34d; border-radius: 6px; padding: 0 6px; font-weight: 700; color: var(--texto); }
 .ficha-der { margin-left: auto; display: flex; gap: 6px; align-items: center; }
 .ficha-l2 { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--borde); }
@@ -1118,3 +1122,48 @@ label.elegir-cuota { display: flex; flex-direction: row; align-items: center; ga
 .resolucion-en_espera { background: #fef0c7; color: #b54708; }
 .resolucion-judicial { background: #e0edff; color: #175cd3; }
 .resolucion-terminada { background: #e7ebef; color: #475467; }
+
+/* ---------- Gestiones predefinidas de cada cuenta: menú + botón, y el cuadro para editarlas ---------- */
+.predefinidas-fila { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.predefinida-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
+.predefinida-form > .ancho { grid-column: 1 / -1; }
+.predefinida-form input, .predefinida-form select { width: 100%; }
+.predefinidas-grupo h4 { margin: 6px 0 6px; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: #52525b; }
+.predefinidas-grupo ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--borde); border-radius: 10px; }
+.predefinidas-grupo li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+.predefinidas-grupo li + li { border-top: 1px solid var(--borde); }
+.predefinida-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; font-size: 13.5px; }
+.predefinida-texto .suave { font-size: 13px; }
+.predefinida-meta { font-size: 12px; color: var(--texto-suave); }
+.predefinida-acciones { display: flex; gap: 6px; flex: none; }
+@media (max-width: 600px) {
+  .predefinida-form { grid-template-columns: 1fr; }
+  .predefinidas-grupo li { flex-direction: column; align-items: stretch; }
+}
+
+/* ---------- Ficha: Datos del caso y Contactos (grupos con filas etiqueta / valor) ---------- */
+.datos-caso-grupo + .datos-caso-grupo { margin-top: 22px; }
+.datos-caso-grupo h3 {
+  margin: 0; padding-bottom: 8px; border-bottom: 1px solid #d4d4d8;
+  font-size: 11.5px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; color: #52525b;
+}
+.datos-caso { display: grid; grid-template-columns: minmax(120px, 36%) minmax(0, 1fr); margin: 0; }
+.datos-caso dt, .datos-caso dd { padding: 10px 0; border-bottom: 1px solid #ececef; }
+.datos-caso dt { padding-right: 16px; color: #52525b; font-size: 13px; font-weight: 500; }
+.datos-caso dd { margin: 0; color: var(--texto); font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.datos-caso dt:last-of-type, .datos-caso dd:last-of-type { border-bottom: 0; }
+.datos-caso .mono { font-family: inherit; font-size: inherit; }
+.datos-caso .dato-sub { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 400; color: var(--texto-suave); }
+.datos-caso .dato-fuerte { font-size: 15px; font-weight: 700; }
+.datos-caso select { padding: 5px 10px; font-size: 14px; font-weight: 500; min-width: 200px; max-width: 100%; }
+.ficha-grilla .observaciones { margin-top: 20px; }
+.ficha-grilla .bloque-contactos h3 { font-size: 13.5px; margin: 0 0 2px; }
+.ficha-grilla .lista-contactos { gap: 0; margin: 0; }
+.ficha-grilla .lista-contactos li {
+  display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; align-items: baseline;
+  padding: 9px 0; border-bottom: 1px solid #ececef;
+}
+.ficha-grilla .lista-contactos li:last-child { border-bottom: 0; }
+.ficha-grilla .lista-contactos .suave { min-width: 0; font-size: 13px; color: #52525b; }
+.ficha-grilla .lista-contactos .mono { font-family: inherit; font-size: 14px; font-weight: 500; color: var(--texto); overflow-wrap: anywhere; }
+.ficha-grilla .bloque-contactos + .bloque-contactos { margin-top: 18px; padding-top: 14px; }

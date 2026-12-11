@@ -4,7 +4,7 @@ import { useParams, Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, descargarArchivo, mensajeDeError } from '../api/client'
 import { refrescarCaso } from '../api/refrescar'
-import type { AcuerdoDetalle, CobranzaDetalle as Ficha, DeudorDetalle, Gestion } from '../api/tipos'
+import type { Acuerdo, AcuerdoDetalle, CobranzaDetalle as Ficha, DeudorDetalle, Gestion } from '../api/tipos'
 import {
   EtiquetaEstado, EtiquetaReincidente, copiar, NOMBRE_CONTACTO, NOMBRE_ESTADO, NOMBRE_DOCUMENTO, Plata, fechaLegible, fechaLocal, rutConPuntos,
   soloDigitos,
@@ -65,6 +65,12 @@ export default function CobranzaDetalle() {
       (await api.get<Gestion[]>('/gestiones/', { params: { cobranza_id: id } })).data,
   })
   const { data: pagos } = usePagos({ cobranza_id: id })
+  // Misma consulta que "Registrar gestión": la pestaña "Acuerdos" muestra cuántos hay (es la lista; crear es "Nuevo acuerdo").
+  const { data: acuerdos } = useQuery({
+    queryKey: ['acuerdos', id],
+    enabled: Boolean(id),
+    queryFn: async () => (await api.get<Acuerdo[]>('/acuerdos/', { params: { cobranza_id: id } })).data,
+  })
   const { data: ciclo } = useCiclo(id ?? '')
   const { data: resoluciones } = useResoluciones(id ? [id] : [])
   const { data: campos } = useCampos('cobranza', cob?.cliente_id)
@@ -107,10 +113,11 @@ export default function CobranzaDetalle() {
   const pagado = vigentes.reduce((s, p) => s + Number(p.monto), 0)
   const original = Number(cob.monto_original)
   const avance = original > 0 ? Math.min(100, Math.round(((original - Number(cob.monto_actual)) / original) * 100)) : 0
+  const hayCamposExtra = (campos ?? []).some((c) => cob.datos_extra?.[c.clave] !== undefined && cob.datos_extra?.[c.clave] !== '')
 
   const pestanas: [PestanaCobranza, string, number | null][] = [
     ['gestiones', 'Gestiones', gestiones?.length ?? null],
-    ['acuerdos', 'Acuerdos', null],
+    ['acuerdos', 'Acuerdos', acuerdos?.length || null],
     ['pagos', 'Pagos', pagosVigentes || null],
     ['datos', 'Datos del caso', null],
     ['documentos', 'Documentos', null],
@@ -124,48 +131,53 @@ export default function CobranzaDetalle() {
         {/* Cabecera en 2 líneas: quién y cómo contactarlo; etapa, deuda y acciones (agrupadas en menús) */}
         <div className="ficha-tarjeta">
           <div className="ficha-l1">
-            <button type="button" className="ficha-caso-numero copiable" title="Copiar el N° de cobranza"
-              onClick={() => copiar(String(cob.numero), 'N° copiado')}>N° {cob.numero}</button>
-            <h1>{cob.deudor?.nombre ?? 'Sin deudor'}</h1>
-            {/* En qué está hoy: la etapa de resolución con su detalle (el informe general dice lo mismo) */}
-            {resoluciones?.[cob.id] ? (
-              <EtiquetaResolucion r={resoluciones[cob.id]} conDetalle
-                extra={`Estado: ${NOMBRE_ESTADO[cob.estado]}${cob.situacion && ['activa', 'acuerdo_pago', 'judicial'].includes(cob.estado)
-                  ? '\nClic para registrar que la situación se resolvió.' : ''}`}
-                alClic={cob.situacion && ['activa', 'acuerdo_pago', 'judicial'].includes(cob.estado)
-                  ? () => abrirFormulario('situacion') : undefined} />
-            ) : <EtiquetaEstado estado={cob.estado} situacion={cob.situacion} />}
-            {cob.deudor?.en_boletin_comercial && <span className="etiqueta etiqueta-dicom">DICOM</span>}
-            {deudor?.reincidente && <EtiquetaReincidente cerradas={deudor.cobranzas_cerradas ?? 0} />}
-            <span className="ficha-caso-meta">
-              {cob.deudor && (
-                <Link to={`/deudores?id=${cob.deudor.id}`} title="Ver todas sus cobranzas y contactos" className="mono">
-                  {rutConPuntos(cob.deudor.rut)}
-                </Link>
-              )}
-              <span>{cob.cliente?.nombre_fantasia ?? cob.cliente?.razon_social ?? '—'}{cob.filial && ` · ${cob.filial.nombre}`}</span>
-              {cob.id_externo && (
-                <button type="button" className="ficha-id mono copiable" title={`Copiar ${etiqueta('id_externo', 'ID cliente')}`}
-                  onClick={() => copiar(cob.id_externo!, 'ID copiado')}>ID {cob.id_externo}</button>
-              )}
-              <span>Ejecutivo: <strong>{cob.ejecutivo_nombre ?? 'sin asignar'}</strong></span>
-            </span>
-            <div className="ficha-der">
-              {esAdmin && (
-                <button type="button" className="btn btn-chico btn-secundario" onClick={() => setEditarMonto(true)}
-                  title="Solo administración: cambiar el monto que debe (no es un pago)">Editar datos</button>
-              )}
-              <MenuDesplegable etiqueta="Contactar" primario items={[
-                ...(celular ? [
-                  { texto: 'Llamar', detalle: celular.valor, href: `tel:${celular.valor.replace(/[^\d+]/g, '')}` },
-                  { texto: 'WhatsApp', detalle: celular.valor, href: `https://wa.me/${soloDigitos(celular.valor)}`, externo: true },
-                ] : []),
-                ...(correo ? [{ texto: 'Correo', detalle: correo.valor, href: `mailto:${correo.valor}` }] : []),
-                ...(!celular && !correo ? [{ texto: 'Sin teléfono ni correo', deshabilitado: true }] : []),
-                'separador' as const,
-                ...(tiene('mensaje_pago') ? [{ texto: 'Mensaje de pago', detalle: 'texto listo para enviar', al: () => setMensaje(true) }] : []),
-                ...(tiene('portal_deudor') && cob.deudor ? [{ texto: 'Enlace para el deudor', al: () => setEnlace(true) }] : []),
-              ]} />
+            <div className="ficha-l1-fila">
+              <button type="button" className="ficha-caso-numero copiable" title="Copiar el N° de cobranza"
+                onClick={() => copiar(String(cob.numero), 'N° copiado')}>N° {cob.numero}</button>
+              <h1>{cob.deudor?.nombre ?? 'Sin deudor'}</h1>
+              {/* En qué está hoy: la etapa de resolución con su detalle (el informe general dice lo mismo) */}
+              {resoluciones?.[cob.id] ? (
+                <EtiquetaResolucion r={resoluciones[cob.id]} conDetalle
+                  extra={`Estado: ${NOMBRE_ESTADO[cob.estado]}${cob.situacion && ['activa', 'acuerdo_pago', 'judicial'].includes(cob.estado)
+                    ? '\nClic para registrar que la situación se resolvió.' : ''}`}
+                  alClic={cob.situacion && ['activa', 'acuerdo_pago', 'judicial'].includes(cob.estado)
+                    ? () => abrirFormulario('situacion') : undefined} />
+              ) : <EtiquetaEstado estado={cob.estado} situacion={cob.situacion} />}
+              {cob.deudor?.en_boletin_comercial && <span className="etiqueta etiqueta-dicom">DICOM</span>}
+              {deudor?.reincidente && <EtiquetaReincidente cerradas={deudor.cobranzas_cerradas ?? 0} />}
+            </div>
+            {/* RUT, cliente, ID y ejecutivo siempre en su propia línea: no se mueven según lo larga que sea la etapa */}
+            <div className="ficha-l1-fila">
+              <span className="ficha-caso-meta">
+                {cob.deudor && (
+                  <Link to={`/deudores?id=${cob.deudor.id}`} title="Ver todas sus cobranzas y contactos" className="mono">
+                    {rutConPuntos(cob.deudor.rut)}
+                  </Link>
+                )}
+                <span>{cob.cliente?.nombre_fantasia ?? cob.cliente?.razon_social ?? '—'}{cob.filial && ` · ${cob.filial.nombre}`}</span>
+                {cob.id_externo && (
+                  <button type="button" className="ficha-id mono copiable" title={`Copiar ${etiqueta('id_externo', 'ID cliente')}`}
+                    onClick={() => copiar(cob.id_externo!, 'ID copiado')}>ID {cob.id_externo}</button>
+                )}
+                <span>Ejecutivo: <strong>{cob.ejecutivo_nombre ?? 'sin asignar'}</strong></span>
+              </span>
+              <div className="ficha-der">
+                {esAdmin && (
+                  <button type="button" className="btn btn-chico btn-secundario" onClick={() => setEditarMonto(true)}
+                    title="Solo administración: cambiar el monto que debe (no es un pago)">Editar datos</button>
+                )}
+                <MenuDesplegable etiqueta="Contactar" primario items={[
+                  ...(celular ? [
+                    { texto: 'Llamar', detalle: celular.valor, href: `tel:${celular.valor.replace(/[^\d+]/g, '')}` },
+                    { texto: 'WhatsApp', detalle: celular.valor, href: `https://wa.me/${soloDigitos(celular.valor)}`, externo: true },
+                  ] : []),
+                  ...(correo ? [{ texto: 'Correo', detalle: correo.valor, href: `mailto:${correo.valor}` }] : []),
+                  ...(!celular && !correo ? [{ texto: 'Sin teléfono ni correo', deshabilitado: true }] : []),
+                  'separador' as const,
+                  ...(tiene('mensaje_pago') ? [{ texto: 'Mensaje de pago', detalle: 'texto listo para enviar', al: () => setMensaje(true) }] : []),
+                  ...(tiene('portal_deudor') && cob.deudor ? [{ texto: 'Enlace para el deudor', al: () => setEnlace(true) }] : []),
+                ]} />
+              </div>
             </div>
           </div>
           <CicloVida cobranza={cob}
@@ -228,54 +240,72 @@ export default function CobranzaDetalle() {
         <div className="ficha-grilla">
           <section className="tarjeta">
             <h2>Datos del caso</h2>
-            <dl className="datos">
-              <dt>N° cobranza</dt>
-              <dd className="mono negrita">{cob.numero}</dd>
-              <dt>Deudor</dt>
-              <dd>
-                <strong>{cob.deudor?.nombre ?? '—'}</strong>
-                <span className="mono suave"> {cob.deudor?.rut}</span>
-              </dd>
-              {cob.terceros.map((t) => (
-                <Fragment key={`${t.tercero_id}-${t.rol}`}>
-                  <dt className="capitalizar">{t.rol.replace('_', ' ')}</dt>
-                  <dd>{t.nombre}{t.rut && <span className="mono suave"> {t.rut}</span>}</dd>
-                </Fragment>
-              ))}
-              <dt>{etiqueta('cliente', 'Cliente')}</dt>
-              <dd>
-                {cob.cliente?.nombre_fantasia ?? cob.cliente?.razon_social ?? '—'}
-                {cob.filial && <span className="suave"> · {cob.filial.nombre}</span>}
-              </dd>
-              <dt>Ejecutivo</dt>
-              <dd>
-                {puede('cartera_gestionar')
-                  ? <SelectorEjecutivo cobranzaId={cob.id} actual={cob.ejecutivo_id ?? null} />
-                  : (cob.ejecutivo_nombre ?? <span className="suave">Sin asignar</span>)}
-              </dd>
-              <dt>{etiqueta('id_externo', 'ID cliente')}</dt>
-              <dd className="mono">{cob.id_externo ?? '—'}</dd>
-              <dt>Documento</dt>
-              <dd>
-                {NOMBRE_DOCUMENTO[cob.tipo_documento] ?? cob.tipo_documento}
-                {cob.numero_documento && <span className="mono suave"> N° {cob.numero_documento}</span>}
-              </dd>
-              {cob.fecha_vencimiento_documento && (
-                <>
-                  <dt>Vencimiento</dt>
-                  <dd>{fechaLegible(cob.fecha_vencimiento_documento)}</dd>
-                </>
-              )}
-              <dt>Deuda original</dt>
-              <dd><Plata valor={cob.monto_original} /></dd>
-              <dt>Saldo actual</dt>
-              <dd className="negrita"><Plata valor={cob.monto_actual} /></dd>
-              <dt>Fecha de asignación</dt>
-              <dd>{fechaLegible(cob.fecha_ingreso)} <span className="suave">(llegó a cartera)</span></dd>
-              <dt>Tipo</dt>
-              <dd className="capitalizar">{cob.tipo}</dd>
-              <VistaCamposExtra campos={campos} valores={cob.datos_extra} />
-            </dl>
+            {/* En grupos, una fila por dato: etiqueta a la izquierda, valor a la derecha */}
+            <div className="datos-caso-grupo">
+              <h3>Deudor y cliente</h3>
+              <dl className="datos-caso">
+                <dt>Deudor</dt>
+                <dd>
+                  {cob.deudor?.nombre ?? '—'}
+                  {cob.deudor?.rut && <span className="dato-sub">RUT {rutConPuntos(cob.deudor.rut)}</span>}
+                </dd>
+                {cob.terceros.map((t) => (
+                  <Fragment key={`${t.tercero_id}-${t.rol}`}>
+                    <dt className="capitalizar">{t.rol.replace('_', ' ')}</dt>
+                    <dd>{t.nombre}{t.rut && <span className="dato-sub">RUT {rutConPuntos(t.rut)}</span>}</dd>
+                  </Fragment>
+                ))}
+                <dt>{etiqueta('cliente', 'Cliente')}</dt>
+                <dd>
+                  {cob.cliente?.nombre_fantasia ?? cob.cliente?.razon_social ?? '—'}
+                  {cob.filial && <span className="dato-sub">Filial {cob.filial.nombre}</span>}
+                </dd>
+                <dt>Ejecutivo</dt>
+                <dd>
+                  {puede('cartera_gestionar')
+                    ? <SelectorEjecutivo cobranzaId={cob.id} actual={cob.ejecutivo_id ?? null} />
+                    : (cob.ejecutivo_nombre ?? <span className="suave">Sin asignar</span>)}
+                </dd>
+              </dl>
+            </div>
+
+            <div className="datos-caso-grupo">
+              <h3>Cobranza</h3>
+              <dl className="datos-caso">
+                <dt>N° cobranza</dt>
+                <dd>{cob.numero}</dd>
+                <dt>{etiqueta('id_externo', 'ID cliente')}</dt>
+                <dd>{cob.id_externo ?? '—'}</dd>
+                <dt>Documento</dt>
+                <dd>
+                  {NOMBRE_DOCUMENTO[cob.tipo_documento] ?? cob.tipo_documento}
+                  {cob.numero_documento && <span className="dato-sub">N° {cob.numero_documento}</span>}
+                </dd>
+                {cob.fecha_vencimiento_documento && (
+                  <>
+                    <dt>Vencimiento</dt>
+                    <dd>{fechaLegible(cob.fecha_vencimiento_documento)}</dd>
+                  </>
+                )}
+                <dt>Deuda original</dt>
+                <dd><Plata valor={cob.monto_original} /></dd>
+                <dt>Saldo actual</dt>
+                <dd className="dato-fuerte"><Plata valor={cob.monto_actual} /></dd>
+                <dt>Tipo</dt>
+                <dd className="capitalizar">{cob.tipo}</dd>
+                <dt>Asignada el</dt>
+                <dd>{fechaLegible(cob.fecha_ingreso)}<span className="dato-sub">Fecha en que llegó a cartera</span></dd>
+              </dl>
+            </div>
+
+            {hayCamposExtra && (
+              <div className="datos-caso-grupo">
+                <h3>Información adicional</h3>
+                <dl className="datos-caso">
+                  <VistaCamposExtra campos={campos} valores={cob.datos_extra} />
+                </dl>
+              </div>
+            )}
             {cob.observaciones && <p className="observaciones">{cob.observaciones}</p>}
           </section>
 
@@ -315,9 +345,6 @@ export default function CobranzaDetalle() {
               <button className="btn btn-secundario" onClick={() => descargarArchivo(`/documentos/estado-cuenta/${cob.id}`, undefined, 'Preparando el estado de cuenta…')}>
                 Estado de cuenta
               </button>
-              {tiene('calculadora_369') && (
-                <Link className="btn btn-secundario" to={`/calculadora?cobranza=${cob.id}`}>Calculadora / acuerdo 3-6-9</Link>
-              )}
             </div>
             <p className="nota">El acuerdo o avenimiento en Word está en la pestaña "Acuerdos".</p>
           </section>

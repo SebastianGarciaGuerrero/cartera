@@ -3,32 +3,62 @@ import { BotonCerrar, avisoBreve, cierreDeFondo, clp, fechaLegible } from './uti
 
 // El acuerdo como quedaría, en una imagen para mandársela al deudor: pie,
 // fechas y total de cada cuota, sin el desglose interno. Va marcada como
-// borrador: no es un documento oficial ni deja nada registrado.
+// borrador: no es un documento oficial ni deja nada registrado. Lleva el ID
+// de la cuenta y no el nombre, por si la imagen termina en otras manos.
 
 export interface DatosBorrador {
-  deudor: string
+  cuenta: string // p. ej. "ID de cuenta 198765"
   empresa: string
   pie: number
   fechaPie: string | null
   cuotas: { fecha: string | null; monto: number }[]
 }
 
-const ANCHO = 720
+const ANCHO = 640
+const M = 44
 const FILA = 34
-const POR_COLUMNA = 18
+const POR_COLUMNA = 16 // pagos (pie + cuotas) que caben en una columna; con más se usan dos
+
+const TINTA = '#18181b'
+const SUAVE = '#52525b'
+const TENUE = '#71717a'
+const LINEA = '#e4e4e7'
+const FONDO = '#f4f4f5'
+
+function hoyLegible(): string {
+  const h = new Date()
+  const dos = (n: number) => String(n).padStart(2, '0')
+  return `${dos(h.getDate())}-${dos(h.getMonth() + 1)}-${h.getFullYear()}`
+}
 
 function dibujar(d: DatosBorrador): HTMLCanvasElement {
-  const columnas = Math.min(3, Math.ceil(d.cuotas.length / POR_COLUMNA))
-  const filas = Math.ceil(d.cuotas.length / columnas)
-  const ancho = columnas === 3 ? 960 : ANCHO
-  const alto = 292 + filas * FILA + (d.pie > 0 ? 46 : 0) + 116
+  const pagos = [
+    ...(d.pie > 0 ? [{ nombre: 'Pie', fecha: d.fechaPie, monto: d.pie, esPie: true }] : []),
+    ...d.cuotas.map((q, i) => ({ nombre: `Cuota ${i + 1}`, fecha: q.fecha, monto: q.monto, esPie: false })),
+  ]
+  const columnas = pagos.length > POR_COLUMNA ? 2 : 1
+  const porColumna = Math.ceil(pagos.length / columnas)
+  const ancho = columnas === 2 ? 900 : ANCHO
+  const util = ancho - M * 2
+  const centro = ancho / 2
+
+  // Posiciones verticales de cada bloque, de arriba abajo.
+  const yTarjetas = 162
+  const altoTarjeta = 100
+  const yTitulo = yTarjetas + altoTarjeta + 46
+  const yEncabezado = yTitulo + 14
+  const yFilas = yEncabezado + FILA
+  const yTotal = yFilas + porColumna * FILA + 6
+  const yNota = yTotal + 44 + 26
+  const alto = yNota + 96
+
   const escala = 2
   const lienzo = document.createElement('canvas')
   lienzo.width = ancho * escala
   lienzo.height = alto * escala
   const c = lienzo.getContext('2d')!
   c.scale(escala, escala)
-  const letra = (peso: number, px: number, color = '#212126') => {
+  const letra = (peso: number, px: number, color = TINTA) => {
     c.font = `${peso} ${px}px 'Segoe UI', system-ui, sans-serif`
     c.fillStyle = color
   }
@@ -36,67 +66,86 @@ function dibujar(d: DatosBorrador): HTMLCanvasElement {
     c.textAlign = alinear
     c.fillText(t, x, y, max)
   }
-  const M = 40
+  const rectangulo = (x: number, y: number, w: number, h: number, color: string, radio = 0) => {
+    c.fillStyle = color
+    c.beginPath()
+    c.roundRect(x, y, w, h, radio)
+    c.fill()
+  }
   c.fillStyle = '#ffffff'
   c.fillRect(0, 0, ancho, alto)
 
   // Franja de borrador: lo primero que se lee.
-  c.fillStyle = '#fef3c7'
-  c.fillRect(0, 0, ancho, 44)
+  rectangulo(0, 0, ancho, 44, '#fef3c7')
   letra(700, 15, '#78350f')
-  escribir('BORRADOR · NO ES UN DOCUMENTO OFICIAL', ancho / 2, 28, 'center')
+  escribir('BORRADOR · NO ES UN DOCUMENTO OFICIAL', centro, 28, 'center')
+
+  // Fecha en que se generó, arriba a la derecha.
+  letra(400, 12, TENUE)
+  escribir(`Generado el ${hoyLegible()}`, ancho - M, 70, 'right')
 
   letra(700, 26)
-  escribir('Propuesta de acuerdo de pago', M, 92)
-  letra(400, 16, '#52525b')
-  escribir(d.deudor, M, 120, 'left', ancho - M * 2)
+  escribir('Propuesta de acuerdo de pago', centro, 106, 'center', util)
+  letra(500, 16, SUAVE)
+  escribir(d.cuenta, centro, 134, 'center', util)
 
-  // Resumen: cantidad de cuotas, valor y total.
-  const montos = new Set(d.cuotas.map((q) => Math.round(q.monto)))
+  // Resumen: pie, cuotas y total, cada uno en su tarjeta.
+  const n = d.cuotas.length
+  const iguales = new Set(d.cuotas.map((q) => Math.round(q.monto))).size === 1
   const total = d.pie + d.cuotas.reduce((s, q) => s + q.monto, 0)
-  const cifras: [string, string][] = [
-    ['Cuotas', String(d.cuotas.length)],
-    ['Valor de la cuota', montos.size === 1 ? clp(d.cuotas[0].monto) : 'Según detalle'],
-    ['Total a pagar', clp(total)],
+  const primera = fechaLegible(d.cuotas[0]?.fecha ?? null)
+  const ultima = fechaLegible(d.cuotas.at(-1)?.fecha ?? null)
+  const tarjetas: { nombre: string; valor: string; detalle: string; fuerte?: boolean }[] = [
+    ...(d.pie > 0 ? [{ nombre: 'Pie', valor: clp(d.pie), detalle: d.fechaPie ? `Pagar el ${fechaLegible(d.fechaPie)}` : '' }] : []),
+    {
+      nombre: n === 1 ? 'Cuota' : 'Cuotas',
+      valor: iguales && n > 0 ? `${n} de ${clp(d.cuotas[0].monto)}` : String(n),
+      detalle: n === 1 ? `El ${primera}` : n > 1 ? `Del ${primera} al ${ultima}` : '',
+    },
+    { nombre: 'Total a pagar', valor: clp(total), detalle: d.pie > 0 ? 'Pie más cuotas' : '', fuerte: true },
   ]
-  c.fillStyle = '#f4f4f5'
-  c.fillRect(M, 142, ancho - M * 2, 82)
-  cifras.forEach(([nombre, valor], i) => {
-    const x = M + 20 + i * ((ancho - M * 2) / 3)
-    letra(400, 14, '#52525b'); escribir(nombre, x, 172)
-    letra(700, 22); escribir(valor, x, 202, 'left', (ancho - M * 2) / 3 - 24)
+  const separacion = 12
+  const anchoTarjeta = (util - separacion * (tarjetas.length - 1)) / tarjetas.length
+  tarjetas.forEach((t, i) => {
+    const x = M + i * (anchoTarjeta + separacion)
+    const medio = x + anchoTarjeta / 2
+    rectangulo(x, yTarjetas, anchoTarjeta, altoTarjeta, t.fuerte ? TINTA : FONDO, 10)
+    letra(600, 13, t.fuerte ? '#d4d4d8' : TENUE); escribir(t.nombre, medio, yTarjetas + 30, 'center')
+    letra(700, 22, t.fuerte ? '#ffffff' : TINTA); escribir(t.valor, medio, yTarjetas + 62, 'center', anchoTarjeta - 24)
+    letra(400, 13, t.fuerte ? '#d4d4d8' : SUAVE); escribir(t.detalle, medio, yTarjetas + 84, 'center', anchoTarjeta - 24)
   })
 
-  let y = 258
-  if (d.pie > 0) {
-    letra(700, 16); escribir('Pie', M, y)
-    letra(400, 16, '#3f3f46'); escribir(fechaLegible(d.fechaPie), M + 110, y)
-    letra(700, 16); escribir(clp(d.pie), M + 330, y, 'right')
-    c.fillStyle = '#d4d4d8'; c.fillRect(M, y + 16, ancho - M * 2, 1)
-    y += 46
-  }
-  const anchoCol = (ancho - M * 2 + 32) / columnas
+  // Calendario: todos los pagos, el pie primero, a lo ancho de la imagen.
+  letra(700, 16); escribir('Calendario de pagos', M, yTitulo)
+  const brecha = 24
+  const anchoCol = (util - brecha * (columnas - 1)) / columnas
   for (let k = 0; k < columnas; k++) {
-    const x = M + k * anchoCol
-    const fin = x + Math.min(anchoCol - 32, 330)
-    letra(600, 13, '#71717a')
-    escribir('Cuota', x, y); escribir('Vence', x + 60, y); escribir('Monto', fin, y, 'right')
+    const x = M + k * (anchoCol + brecha)
+    rectangulo(x, yEncabezado, anchoCol, FILA, FONDO, 6)
+    letra(600, 12, TENUE)
+    escribir('PAGO', x + 14, yEncabezado + 22)
+    escribir('FECHA DE PAGO', x + anchoCol / 2, yEncabezado + 22, 'center')
+    escribir('MONTO', x + anchoCol - 14, yEncabezado + 22, 'right')
   }
-  d.cuotas.forEach((q, i) => {
-    const x = M + Math.floor(i / filas) * anchoCol
-    const fin = x + Math.min(anchoCol - 32, 330)
-    const yy = y + 30 + (i % filas) * FILA
-    letra(600, 16); escribir(String(i + 1), x, yy)
-    letra(400, 16, '#3f3f46'); escribir(fechaLegible(q.fecha), x + 60, yy)
-    letra(700, 16); escribir(clp(q.monto), fin, yy, 'right')
+  pagos.forEach((p, i) => {
+    const x = M + Math.floor(i / porColumna) * (anchoCol + brecha)
+    const y = yFilas + (i % porColumna) * FILA
+    if (p.esPie) rectangulo(x, y, anchoCol, FILA, '#fffbeb')
+    letra(p.esPie ? 700 : 500, 15); escribir(p.nombre, x + 14, y + 22)
+    letra(400, 15, '#3f3f46'); escribir(fechaLegible(p.fecha), x + anchoCol / 2, y + 22, 'center')
+    letra(700, 15); escribir(clp(p.monto), x + anchoCol - 14, y + 22, 'right')
+    rectangulo(x, y + FILA - 1, anchoCol, 1, LINEA)
   })
+  rectangulo(M, yTotal, util, 2, TINTA)
+  letra(700, 16); escribir('Total a pagar', M + 14, yTotal + 30)
+  letra(700, 18); escribir(clp(total), M + util - 14, yTotal + 30, 'right')
 
-  const pie = alto - 84
-  c.fillStyle = '#d4d4d8'; c.fillRect(M, pie, ancho - M * 2, 1)
-  letra(400, 13, '#52525b')
-  escribir('Referencia de cómo quedaría el acuerdo. Puede cambiar y no obliga a las partes', M, pie + 26)
-  escribir('hasta que se formalice.', M, pie + 44)
-  letra(600, 13); escribir(d.empresa, ancho - M, pie + 64, 'right')
+  // Nota de borrador y quién la envía.
+  rectangulo(M, yNota, util, 1, LINEA)
+  letra(400, 13, SUAVE)
+  escribir('Referencia de cómo quedaría el acuerdo.', centro, yNota + 28, 'center', util)
+  escribir('Puede cambiar y no obliga a las partes hasta que se formalice.', centro, yNota + 46, 'center', util)
+  letra(600, 13); escribir(d.empresa, centro, yNota + 76, 'center', util)
   return lienzo
 }
 

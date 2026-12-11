@@ -23,6 +23,30 @@ class TipoGestionResponse(BaseModel):
     activo: bool
     propio: bool = False             # creado por la organización (editable)
     usos: int = 0                    # cuántas veces lo usó quien consulta (últimos 90 días)
+    ultimo_uso: Optional[datetime] = None   # cuándo lo usó por última vez (mismos 90 días)
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PredefinidaEntrada(BaseModel):
+    """Agregar o corregir una gestión predefinida de la propia cuenta."""
+    grupo: str = Field("Mis gestiones", min_length=1, max_length=40)
+    texto: str = Field(..., min_length=2, max_length=80)          # cómo se ve en el menú
+    descripcion: str = Field(..., min_length=2, max_length=1000)  # lo que escribe en "¿Qué pasó?"
+    tipo_id: Optional[int] = None
+    dias: int = Field(1, ge=0, le=60)                             # próximo contacto (0 = ninguno)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class PredefinidaResponse(BaseModel):
+    id: UUID
+    grupo: str
+    texto: str
+    descripcion: str
+    tipo_id: Optional[int] = None
+    dias: int
+    orden: int
 
     model_config = ConfigDict(from_attributes=True)
 

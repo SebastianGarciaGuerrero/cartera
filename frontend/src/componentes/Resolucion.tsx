@@ -21,6 +21,8 @@ export function useResoluciones(ids: string[]) {
   })
 }
 
+const soloLetras = (s: string) => s.toLocaleLowerCase('es').replace(/[^\p{L}\p{N}]+/gu, '')
+
 /** "Con compromiso" en verde; al pasar el mouse: "Acuerdo de pago al día: 2 de 6 cuotas pagadas…". */
 export function EtiquetaResolucion({ r, conDetalle = false, extra, alClic }: {
   r?: Resolucion
@@ -39,10 +41,13 @@ export function EtiquetaResolucion({ r, conDetalle = false, extra, alClic }: {
     r.judicial ? `Judicial: ${r.judicial.nombre}` : '',
     extra,
   ].filter(Boolean).join('\n')
+  // El detalle solo si dice algo más que la etapa ("Contactado, sin compromiso" no se repite).
+  const exacta = r.judicial?.nombre ?? r.nombre
+  const repite = etapa !== undefined && etapa !== null && soloLetras(exacta) === soloLetras(etapa.nombre)
   const contenido = (<>
     <i aria-hidden="true" />
     {etapa?.nombre ?? r.nombre}
-    {conDetalle && etapa && <span className="resolucion-detalle">· {r.judicial?.nombre ?? r.nombre}</span>}
+    {conDetalle && etapa && !repite && <span className="resolucion-detalle">· {exacta}</span>}
   </>)
   const clase = `resolucion resolucion-${etapa?.clave ?? 'otra'}`
   return alClic

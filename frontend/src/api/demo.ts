@@ -18,6 +18,7 @@ import type { AxiosAdapter, InternalAxiosRequestConfig, AxiosResponse } from 'ax
 import * as calc from './demoCalculos'
 import { etapaDe as etapaJudicial, manejarJudicial, plazosDemo, semillaJudicial } from './demoJudicial'
 import type { BaseDemo, JudicialDemo } from './demoJudicial'
+import { apiPredefinidas } from './demoPredefinidas'
 
 const CLAVE_DB = 'cartera_demo_db'
 const VERSION_SEMILLA = 13
@@ -1036,18 +1037,27 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       && (params.solo_activas === 'false' || f.activo))
     return ok(config, lista)
   }
+  if (url === '/gestiones/predefinidas' || url.startsWith('/gestiones/predefinidas/')) {
+    const r = apiPredefinidas(db, metodo, url, cuerpo(config), usuarioDelToken(config, db).id, uid)
+    if ('error' in r) return error(r.error[0], r.error[1])
+    guardarDB(db)
+    return ok(config, r.datos, r.status)
+  }
   if (metodo === 'GET' && url === '/gestiones/tipos') {
-    // usos: cuántas gestiones de ese tipo registró quien consulta en los últimos 90 días.
+    // De quien consulta, últimos 90 días: cuántas gestiones de ese tipo (usos) y cuándo la última (ultimo_uso).
     const yo = usuarioDelToken(config, db).id
     const desde = Date.now() - 90 * 86_400_000
     const usos = new Map<number, number>()
+    const ultimo = new Map<number, string>()
     for (const g of db.gestiones) {
       if (g.usuario_id !== yo || g.tipo_id == null || (g as { es_masivo?: boolean }).es_masivo) continue
       if (new Date(g.fecha_gestion).getTime() < desde) continue
       usos.set(g.tipo_id, (usos.get(g.tipo_id) ?? 0) + 1)
+      const cuando = (g as { created_at?: string }).created_at ?? g.fecha_gestion
+      if (cuando > (ultimo.get(g.tipo_id) ?? '')) ultimo.set(g.tipo_id, cuando)
     }
     const lista = params.solo_activos === 'false' ? db.tiposGestion : db.tiposGestion.filter((t) => t.activo)
-    return ok(config, lista.map((t) => ({ ...t, usos: usos.get(t.id) ?? 0 })))
+    return ok(config, lista.map((t) => ({ ...t, usos: usos.get(t.id) ?? 0, ultimo_uso: ultimo.get(t.id) ?? null })))
   }
   if (metodo === 'POST' && url === '/gestiones/tipos') {
     const datos = cuerpo(config) as { nombre: string; categoria: string }

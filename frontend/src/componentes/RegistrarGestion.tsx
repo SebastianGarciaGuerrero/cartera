@@ -3,7 +3,9 @@ import type { FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, mensajeDeError } from '../api/client'
 import { refrescarCaso } from '../api/refrescar'
-import type { Acuerdo, AcuerdoDetalle, CobranzaDetalle, Gestion, PlanAcuerdo, SituacionCobranza, TipoGestion } from '../api/tipos'
+import type {
+  Acuerdo, AcuerdoDetalle, CobranzaDetalle, Gestion, GestionPredefinida, PlanAcuerdo, SituacionCobranza, TipoGestion,
+} from '../api/tipos'
 import { FormPago } from './Finanzas'
 import { SITUACIONES, clp, nombreSituacion, enDias, fechaLegible, fechaLocal, nombreCuota, sumarMeses } from './utiles'
 import { useAuth } from '../auth'
@@ -13,50 +15,9 @@ import ConfirmarGestion from './ConfirmarGestion'
 import BorradorAcuerdo from './BorradorAcuerdo'
 import type { DatosBorrador } from './BorradorAcuerdo'
 import { PagoModal } from './DetallePago'
+import { MenuPredefinidas } from './GestionesPredefinidas'
 
-/**
- * Gestiones predefinidas: un menú bajo "¿Qué pasó?". Al elegir una se escribe
- * su texto y quedan listos el tipo y el próximo contacto (en días hábiles).
- * Pendiente (ROADMAP): que cada usuario edite las suyas.
- */
-interface Rapida { texto: string; codigo: string; descripcion: string; dias: number }
-const RAPIDAS: [string, Rapida[]][] = [
-  ['Contacto', [
-    { texto: 'No contesta', codigo: 'no_contesta', descripcion: 'Se llama, no contesta.', dias: 1 },
-    { texto: 'Volver a llamar', codigo: 'llamada', descripcion: 'Se acuerda volver a llamar.', dias: 1 },
-    { texto: 'Buzón de voz / apagado', codigo: 'llamada', descripcion: 'Teléfono apagado o buzón de voz.', dias: 1 },
-    { texto: 'Número equivocado', codigo: 'llamada', descripcion: 'Número equivocado: no corresponde al deudor.', dias: 1 },
-    { texto: 'Sin contacto', codigo: 'llamada', descripcion: 'Sin contacto: no se logra hablar con el deudor.', dias: 2 },
-    { texto: 'Contesta un tercero, deja recado', codigo: 'llamada', descripcion: 'Contesta un tercero; se deja recado para que se comunique.', dias: 2 },
-    { texto: 'Corta / no quiere hablar', codigo: 'llamada', descripcion: 'Contesta y corta; no quiere hablar.', dias: 3 },
-    { texto: 'Pide detalle de la deuda', codigo: 'llamada', descripcion: 'Solicita el detalle de la deuda; se le envía.', dias: 2 },
-    { texto: 'WhatsApp enviado', codigo: 'whatsapp', descripcion: 'Se envía mensaje de cobranza por WhatsApp.', dias: 2 },
-    { texto: 'Correo enviado', codigo: 'email', descripcion: 'Se envía correo de cobranza.', dias: 3 },
-    { texto: 'SMS enviado', codigo: 'sms', descripcion: 'Se envía SMS de cobranza.', dias: 2 },
-    { texto: 'Carta enviada', codigo: 'carta', descripcion: 'Se envía carta de cobranza.', dias: 7 },
-  ]],
-  ['Lo que dice el deudor', [
-    { texto: 'Se compromete a abonar próximamente', codigo: 'llamada', descripcion: 'Deudor se compromete a abonar próximamente.', dias: 3 },
-    { texto: 'Intenta convenio de pago', codigo: 'llamada', descripcion: 'Deudor intenta un convenio de pago; se le explican las opciones.', dias: 3 },
-    { texto: 'Indica que ya pagó', codigo: 'nota', descripcion: 'Indica que ya pagó: se le solicita el comprobante.', dias: 2 },
-    { texto: 'Documenta deuda', codigo: 'nota', descripcion: 'Deudor documenta la deuda.', dias: 5 },
-    { texto: 'Múltiples acreedores', codigo: 'nota', descripcion: 'Deudor tiene múltiples acreedores.', dias: 7 },
-    { texto: 'Sin intención de pago', codigo: 'negativa_pago', descripcion: 'Sin intención de pago.', dias: 7 },
-    { texto: 'Se niega a pagar', codigo: 'negativa_pago', descripcion: 'Se niega a pagar la deuda.', dias: 7 },
-  ]],
-  ['Terreno', [
-    { texto: 'Se visita en terreno', codigo: 'visita', descripcion: 'Se visita en terreno.', dias: 7 },
-    { texto: 'Vecinos informan que vive allí', codigo: 'visita', descripcion: 'Se visita en terreno: vecinos informan que el deudor vive allí.', dias: 7 },
-    { texto: 'Desconocido en domicilio', codigo: 'visita', descripcion: 'Se visita en terreno: desconocido en el domicilio.', dias: 7 },
-  ]],
-  ['Con el cliente', [
-    { texto: 'Se solicitan instrucciones al cliente', codigo: 'nota', descripcion: 'Se solicitan instrucciones al cliente.', dias: 5 },
-    { texto: 'Se solicita informe de bienes', codigo: 'nota', descripcion: 'Se solicita informe de bienes del deudor.', dias: 10 },
-    { texto: 'Recomendamos demandar', codigo: 'nota', descripcion: 'Se recomienda al cliente demandar.', dias: 5 },
-    { texto: 'Se envía a abogado corresponsal', codigo: 'nota', descripcion: 'Se envía la cobranza a abogado corresponsal.', dias: 10 },
-  ]],
-]
-const TODAS_RAPIDAS = RAPIDAS.flatMap(([, lista]) => lista)
+// Gestiones predefinidas: las de cada cuenta, en GestionesPredefinidas.tsx (menú y cuadro para editarlas).
 
 /** Dentro de n días; si cae sábado o domingo, el lunes. */
 function enDiasHabiles(n: number): string {
@@ -88,7 +49,8 @@ export type ResultadoGestion = 'gestion' | 'promesa' | 'acuerdo' | 'pago' | 'sit
 const RESULTADOS: { valor: ResultadoGestion; nombre: string; ayuda: string }[] = [
   { valor: 'gestion', nombre: 'Gestión', ayuda: 'Llamada, mensaje, visita…' },
   { valor: 'promesa', nombre: 'Promesa', ayuda: 'Promesa de pago: pagará en una fecha' },
-  { valor: 'acuerdo', nombre: 'Acuerdo', ayuda: 'Acuerdo de pago en cuotas' },
+  // "Nuevo acuerdo" y no "Acuerdo": la pestaña "Acuerdos" de la ficha es donde se ven los que hay.
+  { valor: 'acuerdo', nombre: 'Nuevo acuerdo', ayuda: 'Registrar un acuerdo de pago en cuotas (los que ya hay están en la pestaña Acuerdos)' },
   { valor: 'pago', nombre: 'Pago', ayuda: 'Pago o abono: ya pagó' },
   { valor: 'situacion', nombre: 'Situación', ayuda: 'Reclamo, suspendida, quiebra, inubicable, pendiente GGCC… o eliminada de cartera' },
 ]
@@ -100,17 +62,19 @@ export const TIPOS_AUTOMATICOS = new Set(['automatica', 'ingreso', 'acuerdo', 'a
   'gasto', 'tramite', 'embargo', 'etapa', 'cambio_datos', 'pago_anulado', 'eliminada_cartera', 'acuerdo_baja',
   ...Object.keys(SITUACIONES).map((s) => `situacion_${s}`), 'situacion_fin'])
 
-// Se ven primero los 5 tipos que más usa cada persona (últimos 90 días);
-// el resto, con "Más…". Sin historial, este orden.
+// Se ven primero, como recomendados, los 5 tipos que cada persona usó más
+// recientemente (últimos 90 días); el resto, con "Más…". Los que nunca usó
+// van después, en este orden.
 const PRIORIDAD = ['llamada', 'no_contesta', 'whatsapp', 'email', 'sms', 'visita', 'carta', 'negativa_pago', 'nota']
-const TIPOS_VISIBLES = 4
+const TIPOS_VISIBLES = 5
 
 function ordenarTipos(tipos: TipoGestion[]): TipoGestion[] {
   const lugar = (t: TipoGestion) => {
     const i = PRIORIDAD.indexOf(t.codigo ?? '')
     return i < 0 ? PRIORIDAD.length : i
   }
-  return [...tipos].sort((a, b) => (b.usos ?? 0) - (a.usos ?? 0) || lugar(a) - lugar(b)
+  const cuando = (t: TipoGestion) => (t.ultimo_uso ? new Date(t.ultimo_uso).getTime() : 0)
+  return [...tipos].sort((a, b) => cuando(b) - cuando(a) || lugar(a) - lugar(b)
     || a.nombre.localeCompare(b.nombre, 'es'))
 }
 
@@ -253,8 +217,9 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
     setCuotasEditadas(null)
   }
 
-  const opcionesTipo = ordenarTipos((tipos ?? []).filter((t) => t.activo && !TIPOS_AUTOMATICOS.has(t.codigo ?? '')
-    && (resultado === 'gestion' || (t.categoria === 'contacto' && t.codigo !== 'no_contesta'))))
+  const tiposAMano = (tipos ?? []).filter((t) => t.activo && !TIPOS_AUTOMATICOS.has(t.codigo ?? ''))
+  const opcionesTipo = ordenarTipos(tiposAMano.filter((t) =>
+    resultado === 'gestion' || (t.categoria === 'contacto' && t.codigo !== 'no_contesta')))
   const tiposVisibles = todosLosTipos ? opcionesTipo
     : opcionesTipo.filter((t, i) => i < TIPOS_VISIBLES || t.id === tipoId)
   const tiposOcultos = opcionesTipo.length - tiposVisibles.length
@@ -267,6 +232,8 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
     setPagoRendir(null)
     setResultado('gestion')
     refrescarCaso(qc, cobranza.id)
+    // El tipo recién usado pasa a ser el primero de los recomendados.
+    qc.invalidateQueries({ queryKey: ['tipos-gestion'] })
   }
 
   useEffect(() => {
@@ -292,10 +259,11 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
     window.setTimeout(() => texto.current?.focus(), 0)
   }
 
-  const idTipo = (codigo: string) => tipos?.find((x) => x.codigo === codigo && x.activo)?.id ?? null
   // Gestión predefinida (menú bajo el texto): escribe el texto y deja listos el tipo y el próximo contacto.
-  function usarRapida(r: Rapida) {
-    setTipoId(idTipo(r.codigo)); setDescripcion(r.descripcion); setProximo(enDiasHabiles(r.dias))
+  // Sin tipo, queda el que esté elegido; con 0 días, sin próximo contacto.
+  function usarRapida(p: GestionPredefinida) {
+    if (p.tipo_id != null && tipos?.some((t) => t.id === p.tipo_id && t.activo)) setTipoId(p.tipo_id)
+    setDescripcion(p.descripcion); setProximo(p.dias > 0 ? enDiasHabiles(p.dias) : '')
     window.setTimeout(() => texto.current?.focus(), 0)
   }
   const sacar = useMutation({
@@ -393,7 +361,10 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
   }
 
   function verBorrador() {
-    const comun = { deudor: cobranza.deudor?.nombre ?? '', empresa: usuario?.organizacion.nombre ?? '' }
+    const comun = {
+      cuenta: cobranza.id_externo ? `ID de cuenta ${cobranza.id_externo}` : `Cobranza N° ${cobranza.numero}`,
+      empresa: usuario?.organizacion.nombre ?? '',
+    }
     if (modoAcuerdo === 'calculado') {
       if (!planCalculado || !cuerpoCalculado) return
       setBorrador({ ...comun, pie: Number(planCalculado.abono_inicial), fechaPie: cuerpoCalculado.fecha_pie,
@@ -686,17 +657,7 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
                   : 'Comentario (opcional): queda en la misma gestión'} />
           </label>
           {resultado === 'gestion' && !editandoId && (
-            <select className="gestion-predefinida" value="" aria-label="Gestión predefinida"
-              onChange={(e) => { const r = TODAS_RAPIDAS[Number(e.target.value)]; if (r) usarRapida(r) }}>
-              <option value="">Gestión predefinida…</option>
-              {RAPIDAS.map(([grupo, lista]) => (
-                <optgroup key={grupo} label={grupo}>
-                  {lista.map((r) => (
-                    <option key={r.texto} value={TODAS_RAPIDAS.indexOf(r)}>{r.texto}</option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+            <MenuPredefinidas tipos={tiposAMano} textoActual={descripcion} tipoActual={tipoId} alElegir={usarRapida} />
           )}
 
           {error && <div className="alerta-error">{error}</div>}
