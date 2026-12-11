@@ -25,10 +25,10 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.exc import IntegrityError
 
-from app import resolucion
+from app import predefinidas, resolucion
 from app.database import get_db
 from app.security import get_current_user, require_admin, usuario_autorizado
-from app.models.gestion import TIPOS_DE_SISTEMA, Gestion, GestionVersion, TipoGestion
+from app.models.gestion import TIPOS_DE_SISTEMA, Gestion, GestionPredefinida, GestionVersion, TipoGestion
 from app.models.cobranza import Cobranza
 from app.models.usuario import Usuario
 from app.indicadores import ZONA_CHILE, hoy_chile
@@ -42,6 +42,8 @@ from app.schemas.gestion import (
     GestionResponse,
     GestionDetalle,
     GestionVersionResponse,
+    PredefinidaEntrada,
+    PredefinidaResponse,
     TipoGestionResponse,
 )
 
@@ -55,7 +57,7 @@ router = APIRouter(
 )
 
 
-# Ventana para contar los tipos que más usa cada persona (los primeros que ve al registrar).
+# Ventana para contar los tipos que usa cada persona (los primeros que ve al registrar).
 DIAS_USOS = 90
 
 
@@ -67,26 +69,97 @@ def listar_tipos_gestion(
 ):
     """
     Tipos de gestión: los de sistema más los propios de la organización
-    (el filtro lo pone app/tenancy.py). `usos`: cuántas gestiones de ese tipo
-    registró quien consulta en los últimos 90 días (las cargas masivas no
-    cuentan), para mostrarle primero los que más usa.
+    (el filtro lo pone app/tenancy.py). De quien consulta, en los últimos 90
+    días y sin las cargas masivas: `usos` (cuántas gestiones de ese tipo
+    registró) y `ultimo_uso` (cuándo registró la última), para mostrarle
+    primero los que usó más recientemente.
     """
     query = db.query(TipoGestion)
     if solo_activos:
         query = query.filter(TipoGestion.activo.is_(True))
     tipos = query.order_by(TipoGestion.nombre).all()
     desde = datetime.now(timezone.utc) - timedelta(days=DIAS_USOS)
-    usos = dict(
-        db.query(Gestion.tipo_id, func.count())
-        .filter(Gestion.usuario_id == usuario.id, Gestion.fecha_gestion >= desde,
-                Gestion.es_masivo.is_(False), Gestion.tipo_id.isnot(None))
-        .group_by(Gestion.tipo_id)
-        .all()
-    )
+    uso = {
+        tipo_id: (cuantas, ultima)
+        for tipo_id, cuantas, ultima in (
+            db.query(Gestion.tipo_id, func.count(),
+                     func.max(func.coalesce(Gestion.created_at, Gestion.fecha_gestion)))
+            .filter(Gestion.usuario_id == usuario.id, Gestion.fecha_gestion >= desde,
+                    Gestion.es_masivo.is_(False), Gestion.tipo_id.isnot(None))
+            .group_by(Gestion.tipo_id)
+            .all()
+        )
+    }
     return [
-        TipoGestionResponse.model_validate(t).model_copy(update={"usos": usos.get(t.id, 0)})
+        TipoGestionResponse.model_validate(t).model_copy(update={
+            "usos": uso.get(t.id, (0, None))[0], "ultimo_uso": uso.get(t.id, (0, None))[1],
+        })
         for t in tipos
     ]
+
+
+# ---------------------------------------------------------------- predefinidas
+# Van antes de "/{gestion_id}": si no, "predefinidas" se leería como un id.
+
+def _tipo_para_predefinida(db: Session, tipo_id: Optional[int]) -> None:
+    if tipo_id is None:
+        return
+    tipo = db.get(TipoGestion, tipo_id)
+    if tipo is None or not tipo.activo or tipo.codigo in TIPOS_DE_SISTEMA:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Ese tipo de gestión no se puede usar en una predefinida.")
+
+
+def _predefinida_propia(db: Session, predefinida_id: UUID, usuario: Usuario) -> GestionPredefinida:
+    p = db.get(GestionPredefinida, predefinida_id)
+    if p is None or p.usuario_id != usuario.id or not p.activo:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Gestión predefinida no encontrada.")
+    return p
+
+
+@router.get("/predefinidas", response_model=List[PredefinidaResponse])
+def listar_predefinidas(db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+    """Las gestiones predefinidas de quien consulta (la primera vez, las de siempre)."""
+    return predefinidas.de_la_cuenta(db, usuario.id)
+
+
+@router.post("/predefinidas", response_model=PredefinidaResponse, status_code=status.HTTP_201_CREATED)
+def crear_predefinida(datos: PredefinidaEntrada, db: Session = Depends(get_db),
+                      usuario: Usuario = Depends(get_current_user)):
+    """Suma una gestión predefinida a la propia cuenta (al final de la lista)."""
+    _tipo_para_predefinida(db, datos.tipo_id)
+    predefinidas.de_la_cuenta(db, usuario.id)  # la primera vez: antes, las de siempre
+    ultimo = (db.query(func.max(GestionPredefinida.orden))
+              .filter(GestionPredefinida.usuario_id == usuario.id).scalar())
+    p = GestionPredefinida(usuario_id=usuario.id, orden=(ultimo or 0) + 1, **datos.model_dump())
+    db.add(p)
+    db.commit()
+    db.refresh(p)
+    return p
+
+
+@router.put("/predefinidas/{predefinida_id}", response_model=PredefinidaResponse)
+def editar_predefinida(predefinida_id: UUID, datos: PredefinidaEntrada, db: Session = Depends(get_db),
+                       usuario: Usuario = Depends(get_current_user)):
+    """Corrige una predefinida propia (las de otras cuentas no se ven: 404)."""
+    p = _predefinida_propia(db, predefinida_id, usuario)
+    _tipo_para_predefinida(db, datos.tipo_id)
+    for campo, valor in datos.model_dump().items():
+        setattr(p, campo, valor)
+    p.updated_at = func.now()
+    db.commit()
+    db.refresh(p)
+    return p
+
+
+@router.delete("/predefinidas/{predefinida_id}", status_code=status.HTTP_204_NO_CONTENT)
+def quitar_predefinida(predefinida_id: UUID, db: Session = Depends(get_db),
+                       usuario: Usuario = Depends(get_current_user)):
+    """La quita del menú: queda con activo = False (no se borra)."""
+    p = _predefinida_propia(db, predefinida_id, usuario)
+    p.activo = False
+    p.updated_at = func.now()
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 class TipoGestionEntrada(BaseModel):

@@ -48,6 +48,28 @@ class TipoGestion(TenantGlobalMixin, Base):
         return f"<TipoGestion(id={self.id}, nombre='{self.nombre}')>"
 
 
+class GestionPredefinida(TenantMixin, Base):
+    """
+    Una gestión predefinida de una persona (el menú bajo "¿Qué pasó?"):
+    escribe su texto y deja listos el tipo y el próximo contacto. Cada cuenta
+    tiene las suyas (migración 0028); quitar una la deja con activo = False.
+    """
+
+    __tablename__ = "gestiones_predefinidas"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    usuario_id = Column(UUID(as_uuid=True), ForeignKey("usuarios.id"), nullable=False)
+    grupo = Column(String(40), nullable=False)
+    texto = Column(String(80), nullable=False)
+    descripcion = Column(Text, nullable=False)
+    tipo_id = Column(Integer, ForeignKey("tipos_gestion.id"))
+    dias = Column(Integer, nullable=False, server_default=text("1"))
+    orden = Column(Integer, nullable=False, server_default=text("0"))
+    activo = Column(Boolean, nullable=False, server_default=text("true"))
+    created_at = Column(TIMESTAMP(timezone=True), server_default=text("NOW()"))
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=text("NOW()"))
+
+
 class Gestion(TenantMixin, Base):
     """
     Cada acción realizada con el deudor sobre una cobranza concreta.

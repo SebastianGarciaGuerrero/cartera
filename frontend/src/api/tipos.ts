@@ -212,8 +212,22 @@ export interface TipoGestion {
   categoria: 'contacto' | 'pago' | 'negativo' | 'judicial' | 'otro'
   activo: boolean
   propio: boolean
-  /** Cuántas veces lo usó quien consulta en los últimos 90 días (para mostrar primero los más usados). */
+  /** Cuántas veces lo usó quien consulta en los últimos 90 días. */
   usos?: number
+  /** Cuándo lo usó por última vez quien consulta (90 días): los más recientes se ven primero. */
+  ultimo_uso?: string | null
+}
+
+/** Gestión predefinida de una persona: el menú bajo "¿Qué pasó?" (cada cuenta tiene las suyas). */
+export interface GestionPredefinida {
+  id: string
+  grupo: string
+  texto: string
+  descripcion: string
+  tipo_id: number | null
+  /** Próximo contacto en estos días hábiles (0 = sin próximo contacto). */
+  dias: number
+  orden: number
 }
 
 export interface Gestion {

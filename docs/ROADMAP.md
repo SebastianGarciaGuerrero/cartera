@@ -41,15 +41,14 @@
   filial y glosario; una hoja por filial con las 3 últimas gestiones y
   trámites, siguiendo el formato del informe que ya se enviaba.
 
-## Gestiones rápidas propias de cada usuario (pendiente)
+## Gestiones predefinidas propias de cada usuario
 
-- Hoy las gestiones rápidas son una lista fija (no contesta, buzón de voz,
-  número equivocado, WhatsApp enviado…) que se sugiere al escribir en
-  "¿Qué pasó?" y deja listos tipo, texto y próximo contacto.
-- Pendiente: que cada usuario pueda agregar, editar, ordenar y ocultar las
-  suyas (nombre, tipo de gestión, texto y en cuántos días hábiles va el
-  próximo contacto), con las del sistema como punto de partida; y que el
-  administrador pueda dejar un juego por defecto para toda la organización.
+- Hecho (migración 0028): cada cuenta agrega, corrige y quita las suyas
+  (nombre en el menú, texto, tipo de gestión, próximo contacto en días
+  hábiles y grupo), partiendo de las de siempre.
+- Pendiente: ordenarlas a mano y que el administrador deje un juego por
+  defecto para toda la organización (hoy el de partida está en
+  `app/predefinidas.py`).
 
 ## Pendientes en pausa
 
@@ -252,7 +251,9 @@ Acuerdos
       baja) y el nuevo queda activo; coherente en la base y en la gestión.
 - [x] Formulario: más contraste, alineado; redondeo con flechas arriba / abajo.
 - [x] Vista previa con el pie y "copiar imagen" para el deudor (fecha, cantidad y monto
-      de cuotas, sin desglose), marcada como borrador no oficial.
+      de cuotas, sin desglose), marcada como borrador no oficial. Centrada: resumen (pie,
+      cuotas, total) y calendario de pagos; lleva el ID de la cuenta, no el nombre, y la
+      fecha en que se generó.
 
 - [x] Corregir un acuerdo mal digitado (distinto de renegociar); la gestión anterior ya no corre.
 - [x] Sección Acuerdos sin scroll lateral, con etapas, corregir y dar de baja con su razón.
