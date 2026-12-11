@@ -13,7 +13,8 @@ Es la columna que más se mira del informe general (estado de la cartera). Hay d
       4. Pagos sin acuerdo vigente: abona sin acuerdo.
       5. Etapa: para demanda / en cobranza judicial.
       6. Última gestión: promesa de pago (con fecha por venir) o negativa.
-      7. Sin gestiones todavía, o en gestión.
+      7. Sin contactar (sin gestiones manuales, o solo intentos sin contacto)
+         o contactado sin compromiso. Las gestiones masivas no cuentan.
   Judicial → solo si la cobranza tiene causa: el último trámite con tipo de
       la causa (vigente primero), en una etiqueta corta ("Encargada a
       receptor", "Búsqueda negativa", "Notificado"…), o su resultado si la
@@ -47,6 +48,7 @@ TONOS = {
     "rojo": "F8D9D9",
     "gris": "E8E9EB",
     "neutro": "F5F5F6",
+    "celeste": "E0F2F7",
 }
 
 # Marca manual (`cobranzas.situacion`): debe calzar con el CHECK de las migraciones 0023 y 0027.
@@ -69,8 +71,12 @@ SITUACIONES = {
 
 # Resolución extrajudicial: clave → (nombre, tono, qué significa). En el orden del informe.
 EXTRAJUDICIAL = {
-    "en_gestion": ("En gestión", "neutro", "Se está contactando al deudor; aún sin compromiso de pago."),
-    "sin_gestion": ("Sin gestiones aún", "neutro", "Recién asignada: todavía no se registran gestiones."),
+    "en_gestion": ("Contactado, sin compromiso", "neutro",
+                   "Ya se habló con el deudor (o respondió), pero aún no hay compromiso de pago."),
+    "intentando": ("Intentando contactar", "neutro",
+                   "Hay gestiones del equipo, pero todavía ninguna con contacto (no contesta, buzón…)."),
+    "sin_gestion": ("Sin gestiones aún", "neutro",
+                    "Todavía no hay gestiones del equipo (las masivas no cuentan)."),
     "promesa": ("Promesa de pago", "azul", "El deudor se comprometió a pagar en una fecha que aún no llega."),
     "acuerdo_al_dia": ("Acuerdo de pago al día", "verde", "Tiene un acuerdo de pago en cuotas y va al día."),
     "acuerdo_atrasado": ("Acuerdo con cuotas atrasadas", "ambar", "Tiene un acuerdo de pago, pero con cuotas vencidas sin pagar."),
@@ -94,12 +100,15 @@ EXTRAJUDICIAL = {
     "castigo": ("Castigo", "gris", "Se propuso o hizo el castigo contable de la deuda."),
 }
 
-# Etapas de resolución: las resoluciones agrupadas en 6, para leerlas de un
+# Etapas de resolución: las resoluciones agrupadas en 7, para leerlas de un
 # vistazo (etiqueta de color en la ficha y en Cartera, primera tabla del
 # informe). El detalle (la resolución exacta) se ve al pasar el mouse y en el
 # informe. clave → (nombre, tono, qué significa). En el orden del informe.
 ETAPAS_RESOLUCION = {
-    "por_contactar": ("Por contactar", "neutro", "Aún sin compromiso: recién asignada o en gestión."),
+    "sin_contactar": ("Sin contactar", "neutro",
+                      "Aún no se habla con el deudor: sin gestiones del equipo o solo intentos sin contacto."),
+    "contactado": ("Contactado sin compromiso", "celeste",
+                   "Ya hubo contacto con el deudor, pero todavía no se compromete a pagar."),
     "compromiso": ("Con compromiso", "verde", "El deudor se comprometió: promesa de pago, acuerdo al día o abonos."),
     "en_riesgo": ("En riesgo", "rojo", "Acuerdo con cuotas atrasadas, se niega a pagar, inubicable o sin datos de contacto."),
     "en_espera": ("En espera", "ambar",
@@ -109,7 +118,7 @@ ETAPAS_RESOLUCION = {
     "terminada": ("Terminada", "gris", "Pagada, devuelta al cliente, cerrada o castigo."),
 }
 ETAPA_DE = {
-    "sin_gestion": "por_contactar", "en_gestion": "por_contactar",
+    "sin_gestion": "sin_contactar", "intentando": "sin_contactar", "en_gestion": "contactado",
     "promesa": "compromiso", "acuerdo_al_dia": "compromiso", "abona_sin_acuerdo": "compromiso",
     "acuerdo_atrasado": "en_riesgo", "negativa": "en_riesgo", "sin_contacto": "en_riesgo",
     "inubicable": "en_riesgo",
@@ -221,6 +230,10 @@ RESULTADO_CAUSA = {
 # Gestiones que no cuentan como "lo último que pasó" con el deudor: cambios de
 # datos o de etapa, el alta y las notas internas.
 RUIDO = ("cambio_datos", "etapa", "ingreso", "nota")
+# Gestiones que no cuentan como "gestión del equipo" para saber si se contactó al
+# deudor: lo que deja el sistema solo (ingreso, cambios, situaciones…).
+SIN_CONTACTO = ("automatica", "ingreso", "cambio_datos", "etapa", "eliminada_cartera", "pago_anulado",
+                "acuerdo_baja", "gasto", "tramite", "embargo", "demanda")
 
 ABIERTAS = ("activa", "acuerdo_pago", "judicial")
 
@@ -391,8 +404,10 @@ def resolucion_extrajudicial(c: dict, acuerdo: Optional[dict], pagos: Optional[d
             return _extra("promesa", f"Para el {_fecha(ultima['proximo'])}")
         if ultima["codigo"] == "negativa_pago":
             return _extra("negativa", f"El {_fecha(ultima['fecha'])}")
-    if c["etapa"] == "ingreso" and ultima is None:
-        return _extra("sin_gestion")
+    if not c.get("contactada"):
+        if not c.get("gestionada"):
+            return _extra("sin_gestion")
+        return _extra("intentando", f"Última gestión el {_fecha(c['ultima_manual'])}" if c.get("ultima_manual") else "")
     if ultima is not None and ultima["proximo"] and ultima["proximo"] >= hoy:
         return _extra("en_gestion", f"Próximo contacto el {_fecha(ultima['proximo'])}")
     return _extra("en_gestion")
@@ -441,7 +456,8 @@ def estado_cartera(db: Session, organizacion_id, *, cliente_id=None, filial_id: 
     trámites. Ordenadas por resolución y deudor.
     """
     hoy = hoy or hoy_chile()
-    params: dict = {"org": organizacion_id, "hoy": hoy, "ruido": list(RUIDO), "n": historial}
+    params: dict = {"org": organizacion_id, "hoy": hoy, "ruido": list(RUIDO), "n": historial,
+                    "ruido_contacto": list(SIN_CONTACTO)}
     filtros = ["c.organizacion_id = :org", "c.estado <> 'eliminada'"]
     if cliente_id is not None:
         filtros.append("c.cliente_id = :cliente")
@@ -463,8 +479,20 @@ def estado_cartera(db: Session, organizacion_id, *, cliente_id=None, filial_id: 
         SELECT c.id, c.numero, c.id_externo, COALESCE(cl.nombre_fantasia, cl.razon_social) AS cliente,
                f.nombre AS filial, d.nombre AS deudor, d.rut, u.nombre AS ejecutivo, c.fecha_ingreso,
                c.monto_original, c.monto_actual, c.estado, c.etapa, c.motivo_cierre, c.fecha_cierre,
-               c.situacion, c.situacion_nota, c.situacion_desde
+               c.situacion, c.situacion_nota, c.situacion_desde,
+               gm.ultima_manual, (gm.ultima_manual IS NOT NULL) AS gestionada, COALESCE(gm.contactada, false) AS contactada
         FROM sel JOIN cobranzas c ON c.id = sel.id
+        -- Gestiones del equipo (no masivas): si hay alguna y si alguna fue con contacto
+        -- (mismo criterio que "deudores contactados" de los reportes, más promesa/negativa/acuerdo).
+        LEFT JOIN LATERAL (
+            SELECT (max(g.fecha_gestion) AT TIME ZONE 'America/Santiago')::date AS ultima_manual,
+                   bool_or((tg.categoria = 'contacto' AND tg.codigo IS DISTINCT FROM 'no_contesta')
+                           OR tg.codigo IN ('promesa_pago', 'negativa_pago', 'acuerdo')) AS contactada
+            FROM gestiones g
+            LEFT JOIN tipos_gestion tg ON tg.id = g.tipo_id
+            WHERE g.organizacion_id = :org AND g.cobranza_id = c.id AND NOT g.es_masivo
+              AND (tg.codigo IS NULL OR NOT (tg.codigo = ANY(:ruido_contacto)))
+        ) gm ON true
         JOIN deudores d ON d.id = c.deudor_id
         JOIN clientes cl ON cl.id = c.cliente_id
         LEFT JOIN filiales f ON f.id = c.filial_id

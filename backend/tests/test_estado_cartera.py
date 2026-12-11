@@ -89,6 +89,37 @@ def test_situaciones_nuevas_y_su_etapa(cliente_http, org_a):
         assert res["clave"] == situacion and res["etapa"]["clave"] == etapa, res
 
 
+def test_sin_contactar_y_contactado(cliente_http, org_a):
+    """Las gestiones masivas no cuentan; "no contesta" es intento; una llamada es contacto."""
+    from app.models.gestion import Gestion
+    from app.tenancy import sesion_sistema
+
+    h = login(cliente_http, org_a["email"])
+    cid = crear_cartera(cliente_http, h, monto=120_000, n=503)["cobranza_id"]
+
+    def resolucion():
+        return cliente_http.get("/api/cobranzas/resoluciones", headers=h, params={"ids": [cid]}).json()[cid]
+
+    assert resolucion()["clave"] == "sin_gestion" and resolucion()["etapa"]["clave"] == "sin_contactar"
+    # Una gestión masiva (de una carga) no la saca de "sin gestiones".
+    with sesion_sistema() as db:
+        db.add(Gestion(organizacion_id=org_a["org_id"], cobranza_id=cid, usuario_id=org_a["usuario_id"],
+                       tipo_id=_tipo_gestion(cliente_http, h, "llamada"), descripcion="Carga masiva",
+                       es_masivo=True))
+        db.commit()
+    assert resolucion()["clave"] == "sin_gestion"
+    # "No contesta": hay gestión del equipo pero sin contacto.
+    _completa(cliente_http, h, cobranza_id=cid, tipo_id=_tipo_gestion(cliente_http, h, "no_contesta"),
+              descripcion="No contesta")
+    r = resolucion()
+    assert r["clave"] == "intentando" and r["etapa"]["clave"] == "sin_contactar", r
+    # Una llamada con contacto: contactado sin compromiso.
+    _completa(cliente_http, h, cobranza_id=cid, tipo_id=_tipo_gestion(cliente_http, h, "llamada"),
+              descripcion="Contesta, revisará su situación")
+    r = resolucion()
+    assert r["clave"] == "en_gestion" and r["etapa"]["nombre"] == "Contactado sin compromiso", r
+
+
 def _nueva(cliente_http, h, cliente_id, n, monto=100_000, filial_id=None):
     r = cliente_http.post("/api/deudores/", headers=h, json={"rut": rut_valido(n + 5000), "nombre": f"Deudor {n:03d}"})
     assert r.status_code == 201, r.text
@@ -155,7 +186,7 @@ def test_excel_estado_de_cartera(cliente_http, org_a, org_b):
                          params={"ids": [en_gestion, al_dia, atrasado, reclamo, pagada, demandada]})
     assert r.status_code == 200, r.text
     res = r.json()
-    assert res[en_gestion]["etapa"]["nombre"] == "Por contactar"
+    assert res[en_gestion]["etapa"]["nombre"] == "Contactado sin compromiso"
     assert res[al_dia]["etapa"]["clave"] == "compromiso" and res[al_dia]["nombre"] == "Acuerdo de pago al día"
     assert res[atrasado]["etapa"]["clave"] == "en_riesgo"
     assert res[reclamo]["etapa"]["clave"] == "en_espera" and res[reclamo]["detalle"].startswith("Reclamo Isapre")
@@ -177,10 +208,10 @@ def test_excel_estado_de_cartera(cliente_http, org_a, org_b):
     # Montos con punto de miles escrito en el formato (19.000 en cualquier computador).
     assert '"."' in resumen["C6"].number_format and "," not in resumen["C6"].number_format
     textos = [c for fila in resumen.iter_rows(values_only=True) for c in fila if c is not None]
-    for nombre in ("Sin gestiones aún", "En gestión", "Promesa de pago", "Acuerdo de pago al día",
+    for nombre in ("Sin gestiones aún", "Contactado, sin compromiso", "Promesa de pago", "Acuerdo de pago al día",
                    "Acuerdo con cuotas atrasadas", "Abona sin acuerdo", "Reclamo", "En cobranza judicial",
                    "Pagado", "Encargada a receptor", "Por filial", "Qué significa cada resolución",
-                   "Etapa de resolución", "Por contactar", "Con compromiso", "En riesgo", "En espera", "Terminada"):
+                   "Etapa de resolución", "Sin contactar", "Contactado sin compromiso", "Con compromiso", "En riesgo", "En espera", "Terminada"):
         assert nombre in textos, nombre
     assert 9 in textos  # cobranzas
 
@@ -194,7 +225,7 @@ def test_excel_estado_de_cartera(cliente_http, org_a, org_b):
     assert encabezados[:4] == ["N°", "ID cliente", "Deudor", "RUT"]
     assert "Resolución judicial" in encabezados and "Gestión 1" in encabezados
     por_deudor = {f["Deudor"]: f for f in norte_filas}
-    assert por_deudor["Deudor 001"]["Resolución"] == "En gestión"
+    assert por_deudor["Deudor 001"]["Resolución"] == "Contactado, sin compromiso"
     assert "Próximo contacto" in por_deudor["Deudor 001"]["Detalle"]
     assert "No contesta, volver a llamar" in por_deudor["Deudor 001"]["Gestión 1"]
     assert por_deudor["Deudor 002"]["Resolución"] == "Acuerdo de pago al día"

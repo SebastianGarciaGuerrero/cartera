@@ -1281,7 +1281,8 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
   // Resolución de la cobranza con su etapa (versión simple de app/resolucion.py, solo para la demo).
   if (metodo === 'GET' && url === '/cobranzas/resoluciones') {
     const ETAPAS: Record<string, [string, string]> = {
-      por_contactar: ['Por contactar', 'Aún sin compromiso: recién asignada o en gestión.'],
+      sin_contactar: ['Sin contactar', 'Aún no se habla con el deudor: sin gestiones del equipo o solo intentos sin contacto.'],
+      contactado: ['Contactado sin compromiso', 'Ya hubo contacto con el deudor, pero todavía no se compromete a pagar.'],
       compromiso: ['Con compromiso', 'El deudor se comprometió: promesa de pago, acuerdo al día o abonos.'],
       en_riesgo: ['En riesgo', 'Acuerdo con cuotas atrasadas, se niega a pagar, inubicable o sin datos de contacto.'],
       en_espera: ['En espera', 'Depende de otro: reclamo, pago por confirmar, gastos de cobranza, suspendida, fallecido, quiebra, antieconómico demandar u otra.'],
@@ -1293,6 +1294,17 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
       etapa: { clave: etapa, nombre: ETAPAS[etapa][0], tono: 'neutro', significado: ETAPAS[etapa][1] }, judicial: null,
     })
     const diaHoy = hoy()
+    // Sin contactar / contactado: solo cuentan las gestiones del equipo (no las masivas).
+    const contactoDe = (id: string) => {
+      const propias = db.gestiones.filter((g) => g.cobranza_id === id && !(g as { es_masivo?: boolean }).es_masivo)
+        .map((g) => db.tiposGestion.find((t) => t.id === g.tipo_id))
+      if (propias.some((t) => t && ((t.categoria === 'contacto' && t.codigo !== 'no_contesta')
+        || ['promesa_pago', 'negativa_pago', 'acuerdo'].includes(t.codigo ?? '')))) {
+        return res('en_gestion', 'Contactado, sin compromiso', 'contactado')
+      }
+      const manuales = propias.filter((t) => !t || !['automatica', 'ingreso', 'cambio_datos', 'etapa'].includes(t.codigo ?? ''))
+      return manuales.length ? res('intentando', 'Intentando contactar', 'sin_contactar') : res('sin_gestion', 'Sin gestiones aún', 'sin_contactar')
+    }
     const ids = ([] as string[]).concat((config.params?.ids as string[] | string | undefined) ?? [])
     const salida: Record<string, unknown> = {}
     for (const id of ids) {
@@ -1315,8 +1327,7 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
                       : etapa === 'judicial' ? res('judicial', 'En cobranza judicial', 'judicial')
                         : codigo === 'promesa_pago' ? res('promesa', 'Promesa de pago', 'compromiso')
                           : codigo === 'negativa_pago' ? res('negativa', 'Se niega a pagar', 'en_riesgo')
-                            : !ultima ? res('sin_gestion', 'Sin gestiones aún', 'por_contactar')
-                              : res('en_gestion', 'En gestión', 'por_contactar')
+                            : contactoDe(c.id)
     }
     return ok(config, salida)
   }
