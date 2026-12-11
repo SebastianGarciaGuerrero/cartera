@@ -12,6 +12,8 @@ Deshacer no borra nada que la base proteja:
   - Acuerdos: sus pagos se anulan (como "Anular pago": revierte saldo, cuota y
     estado) y el acuerdo queda `anulado`. Se conserva el que ya tiene pagos
     registrados a mano o fue renegociado.
+  - Pagos: se anulan (como "Anular pago"; los de cobranzas ya cerradas no
+    tocan el saldo). Se conservan los que alguien corrigió después.
 Lo que la carga ACTUALIZÓ en cuentas que ya existían no se revierte (cada
 cambio quedó como gestión en el caso).
 """
@@ -35,12 +37,13 @@ from app.models.trabajo import Trabajo
 from app.models.usuario import Usuario
 from app.operaciones import ABIERTAS, anular_pago, registrar_cambio
 
-TIPOS = {"carga_cobranzas": "Cobranzas", "carga_gestiones": "Gestiones", "carga_acuerdos": "Acuerdos y pagos"}
+TIPOS = {"carga_cobranzas": "Cobranzas", "carga_gestiones": "Gestiones", "carga_acuerdos": "Acuerdos y pagos",
+         "carga_pagos": "Pagos"}
 MOTIVO_CIERRE = "carga_deshecha"
 
 # Lo que se muestra de cada carga (sin la lista de errores ni las filas para corregir).
 CLAVES_RESUMEN = ("cobranzas_creadas", "cobranzas_actualizadas", "ya_existian", "gestiones_creadas",
-                  "acuerdos_creados", "total_errores", "filas_procesadas", "error", "cancelada")
+                  "acuerdos_creados", "pagos_creados", "capital_cargado", "total_errores", "filas_procesadas", "error", "cancelada")
 
 
 def _deshecha(t: Trabajo) -> bool:
@@ -52,10 +55,10 @@ def _simulacion(t: Trabajo) -> bool:
 
 
 def _por_tabla(db: Session, *filtros_cliente):
-    """(carga_id, cliente_id) de lo que dejaron las cargas: cobranzas, gestiones y acuerdos.
-    Tres consultas ORM simples (el filtro por organización se aplica a cada una)."""
+    """(carga_id, cliente_id) de lo que dejaron las cargas: cobranzas, gestiones, acuerdos y pagos.
+    Consultas ORM simples, una por tabla (el filtro por organización se aplica a cada una)."""
     filas = set()
-    for modelo in (Cobranza, Gestion, AcuerdoPago):
+    for modelo in (Cobranza, Gestion, AcuerdoPago, Pago):
         q = db.query(modelo.carga_id, Cobranza.cliente_id).filter(modelo.carga_id.isnot(None))
         if modelo is not Cobranza:
             q = q.join(Cobranza, Cobranza.id == modelo.cobranza_id)
@@ -214,6 +217,23 @@ def _deshacer_acuerdos(db: Session, t: Trabajo, usuario: Usuario, motivo: str) -
             "pagos_anulados": pagos_anulados}
 
 
+def _deshacer_pagos(db: Session, t: Trabajo, usuario: Usuario, motivo: str) -> dict:
+    pagos = db.query(Pago).filter(Pago.carga_id == t.id, Pago.anulado_at.is_(None)).all()
+    nota = f"Carga deshecha: se deshizo {_texto_carga(t)}. Motivo: {motivo}"[:1000]
+    anulados, conservados = 0, 0
+    # Del más nuevo al más antiguo: cada anulación deja la cobranza como estaba antes de ese pago.
+    for p in sorted(pagos, key=lambda p: (p.fecha_pago, p.created_at or datetime.min.replace(tzinfo=timezone.utc)),
+                    reverse=True):
+        if (p.ediciones or 0) > 0:
+            conservados += 1
+            continue
+        anular_pago(db, p, usuario, nota)
+        db.flush()
+        anulados += 1
+    return {"deshechas": anulados, "pagos_anulados": anulados, "conservadas": conservados,
+            "detalle_conservadas": "alguien los corrigió después de la carga" if conservados else None}
+
+
 def deshacer(db: Session, t: Trabajo, usuario: Usuario, motivo: str) -> dict:
     """Deshace una carga completa (ver el docstring del módulo). Una sola transacción."""
     motivo = (motivo or "").strip()
@@ -232,6 +252,8 @@ def deshacer(db: Session, t: Trabajo, usuario: Usuario, motivo: str) -> dict:
         res = _deshacer_gestiones(db, t)
     elif t.tipo == "carga_cobranzas":
         res = _deshacer_cobranzas(db, t, usuario, motivo)
+    elif t.tipo == "carga_pagos":
+        res = _deshacer_pagos(db, t, usuario, motivo)
     else:
         res = _deshacer_acuerdos(db, t, usuario, motivo)
     t.resultado = {**(t.resultado or {}), "deshecha": res["deshechas"], "conservadas_editadas": res["conservadas"],

@@ -85,6 +85,8 @@ class PagoResponse(PagoBase):
     ediciones: int = 0
     editado_at: Optional[datetime] = None
     editado_por_nombre: Optional[str] = None
+    # False: pago de una cobranza que ya estaba cerrada como pagada (no movió el saldo).
+    descuenta_saldo: bool = True
 
     model_config = ConfigDict(from_attributes=True)
 

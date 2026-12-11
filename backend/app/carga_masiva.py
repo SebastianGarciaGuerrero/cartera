@@ -1401,7 +1401,8 @@ def _buscar_cobranza(db: Session, v, cliente_id, filiales) -> Cobranza:
         nombre_filial = nombre_filial or partes.group(1)
         id_externo, columna = partes.group(2), "llave"
     if id_externo:
-        q = q.filter(Cobranza.id_externo == id_externo)
+        # "123456-k" y "123456-K" son la misma cuenta (comparación exacta, así usa el índice).
+        q = q.filter(Cobranza.id_externo.in_({id_externo, id_externo.upper(), id_externo.lower()}))
         if nombre_filial:
             calzan = _filiales_de(filiales, cliente_id, nombre_filial)
             if not calzan:

@@ -11,6 +11,8 @@ Carga masiva desde Excel (el motor está en app/carga_masiva.py).
   POST /api/importar/gestiones            → carga de gestiones en segundo plano
   GET  /api/importar/plantilla-acuerdos   → plantilla de acuerdos de pago
   POST /api/importar/acuerdos             → carga de acuerdos (con sus pagos) en segundo plano
+  GET  /api/importar/plantilla-pagos      → plantilla de pagos
+  POST /api/importar/pagos                → carga de pagos sueltos (app/carga_pagos.py) en segundo plano
   GET  /api/importar/trabajos             → mis cargas de las últimas 24 h (retomar y avisar al terminar)
   GET  /api/importar/trabajos/{id}        → avance y resultado de una carga
   GET  /api/importar/trabajos/{id}/errores → Excel con las filas que no entraron (para corregir)
@@ -37,7 +39,7 @@ from openpyxl.styles import Font, PatternFill
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app import carga_acuerdos, carga_masiva, historial_cargas, trabajos
+from app import carga_acuerdos, carga_masiva, carga_pagos, historial_cargas, trabajos
 from app.config import settings
 from app.database import get_db
 from app.formato_excel import pesos
@@ -111,6 +113,24 @@ PLANTILLA_ACUERDOS = [
     ("Comisión", False, "", 11),
     ("Estado", False, "Vigente", 12),
     ("Etapas", False, "Aceptado, tarjeta", 20),
+    ("Observaciones", False, "", 40),
+]
+PLANTILLA_PAGOS = [
+    ("N° cobranza", False, "", 12),
+    ("Filial", False, "", 12),
+    ("ID cliente", False, "155001", 12),
+    ("RUT deudor", False, "", 14),
+    ("Fecha pago", True, "19-06-2026", 12),
+    ("Monto total", True, 217664, 13),
+    ("Capital", False, 199279, 12),
+    ("Interés", False, 450, 10),
+    ("Honorarios", False, 17935, 12),
+    ("Comisión", False, 0, 10),
+    ("Forma de pago", False, "Transferencia", 15),
+    ("Estado pago", False, "Pagado", 12),
+    ("Quedan GGCC", False, "", 11),
+    ("N° cuota", False, "", 9),
+    ("Comprobante", False, "", 14),
     ("Observaciones", False, "", 40),
 ]
 
@@ -256,6 +276,35 @@ def descargar_plantilla_acuerdos():
     return _plantilla(PLANTILLA_ACUERDOS, [], "Acuerdos", "plantilla_carga_acuerdos.xlsx")
 
 
+@router.get("/plantilla-pagos")
+def descargar_plantilla_pagos():
+    return _plantilla(PLANTILLA_PAGOS, [], "Pagos", "plantilla_carga_pagos.xlsx")
+
+
+@router.post("/pagos", response_model=TrabajoCreado, status_code=202,
+             dependencies=[Depends(requiere_permiso("carga_masiva"))])
+async def importar_pagos(
+    request: Request,
+    tareas: BackgroundTasks,
+    archivo: UploadFile = File(...),
+    cliente_id: Optional[UUID] = Form(None, description="Cliente de los ID de la planilla (si no trae columna Cliente)"),
+    simular: bool = Form(False, description="Solo revisar la planilla, sin guardar nada"),
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(usuario_autorizado),
+):
+    """Un pago por fila: misma lógica que "Registrar pago" en la ficha (ver app/carga_pagos.py)."""
+    if cliente_id is not None and db.get(Cliente, cliente_id) is None:
+        raise HTTPException(status_code=404, detail="El cliente indicado no existe.")
+    contenido = await _contenido(archivo)
+    nombre = archivo.filename or ""
+    trabajo = trabajos.lanzar(
+        tareas, db, usuario, request, "carga_pagos", nombre,
+        lambda sesion, u, avance: carga_pagos.cargar_pagos(sesion, u, contenido, cliente_id, nombre, avance,
+                                                           simular=simular),
+    )
+    return TrabajoCreado(trabajo_id=trabajo.id)
+
+
 @router.post("/acuerdos", response_model=TrabajoCreado, status_code=202,
              dependencies=[Depends(requiere_permiso("carga_masiva"))])
 async def importar_acuerdos(
@@ -347,7 +396,7 @@ class TrabajoReciente(BaseModel):
 
 # Lo que se muestra en el aviso de "terminó" (sin la lista de errores ni las filas para corregir).
 CLAVES_RESUMEN = ("cobranzas_creadas", "cobranzas_actualizadas", "ya_existian", "gestiones_creadas", "acuerdos_creados",
-                  "total_errores", "error", "simulacion", "deshecha", "filas_procesadas", "cancelada")
+                  "pagos_creados", "capital_cargado", "total_errores", "error", "simulacion", "deshecha", "filas_procesadas", "cancelada")
 
 
 @router.get("/trabajos", response_model=List[TrabajoReciente])

@@ -49,6 +49,9 @@ export function DetallePago({ pago, conCobranza, alNavegar, accionInicial = null
           <><dt>Corregido</dt><dd>{fechaHoraLegible(pago.editado_at)}{pago.editado_por_nombre && ` · ${pago.editado_por_nombre}`}</dd></>
         )}
         {pago.observaciones && <><dt>Comentario</dt><dd>{pago.observaciones}</dd></>}
+        {pago.descuenta_saldo === false && (
+          <><dt>Saldo</dt><dd>No lo movió: la cobranza ya estaba cerrada como pagada (pago cargado después, solo suma al recupero).</dd></>
+        )}
         {conCobranza && (
           <><dt>Cobranza</dt><dd><Link to={`/cobranzas/${pago.cobranza_id}`} onClick={alNavegar}>Ver cobranza N° {pago.numero_cobranza}</Link></dd></>
         )}
