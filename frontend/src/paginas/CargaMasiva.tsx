@@ -20,9 +20,12 @@ import HistorialCargas from '../componentes/HistorialCargas'
 //    se ubica por N° de cobranza, ID cliente o RUT del deudor.
 //  - Acuerdos: uno por fila, con el pie y las cuotas ya pagadas (misma
 //    lógica que la ficha: descuentan el saldo y entran al recupero).
+//  - Pagos: uno por fila, como "Registrar pago" en la ficha (ej. pasar el
+//    recupero de meses anteriores). En una cobranza ya cerrada como pagada
+//    sin pagos, el pago solo suma al recupero.
 // Las cargas corren en segundo plano: se ve el avance y el resultado.
 
-type Pestana = 'cobranzas' | 'gestiones' | 'acuerdos' | 'historial'
+type Pestana = 'cobranzas' | 'gestiones' | 'acuerdos' | 'pagos' | 'historial'
 
 export default function CargaMasiva() {
   const { puede, esAdmin } = useAuth()
@@ -60,6 +63,11 @@ export default function CargaMasiva() {
             Acuerdos y pagos
           </button>
         )}
+        {puede('carga_masiva') && (
+          <button className={pestana === 'pagos' ? 'pestana activa' : 'pestana'} onClick={() => setPestana('pagos')}>
+            Pagos
+          </button>
+        )}
         {esAdmin && (
           <button className={pestana === 'historial' ? 'pestana activa' : 'pestana'} onClick={() => setPestana('historial')}>
             Historial de cargas
@@ -73,7 +81,9 @@ export default function CargaMasiva() {
         ? <CargaCobranzas retomar={enEsta('carga_cobranzas')} />
         : pestana === 'acuerdos'
           ? <CargaPorFila key="acuerdos" tipo="acuerdos" retomar={enEsta('carga_acuerdos')} />
-          : <CargaPorFila key="gestiones" tipo="gestiones" retomar={enEsta('carga_gestiones')} />}
+          : pestana === 'pagos'
+            ? <CargaPorFila key="pagos" tipo="pagos" retomar={enEsta('carga_pagos')} />
+            : <CargaPorFila key="gestiones" tipo="gestiones" retomar={enEsta('carga_gestiones')} />}
     </>
   )
 }
@@ -216,6 +226,8 @@ function Progreso({ trabajoId, alTerminar, revision }: {
             {r.deudores_nuevos > 0 && <li><span>Deudores nuevos</span><strong>{r.deudores_nuevos.toLocaleString('es-CL')}</strong></li>}
             {r.contactos_agregados > 0 && <li><span>Teléfonos y correos agregados a deudores existentes</span><strong>{r.contactos_agregados.toLocaleString('es-CL')}</strong></li>}
             {(r.acuerdos_creados ?? 0) > 0 && <li><span>{r.simulacion ? 'Acuerdos que se registrarían' : 'Acuerdos registrados'}</span><strong>{(r.acuerdos_creados ?? 0).toLocaleString('es-CL')}</strong></li>}
+            {(r.pagos_creados ?? 0) > 0 && <li><span>{r.simulacion ? 'Pagos que se registrarían' : 'Pagos registrados'}</span><strong>{(r.pagos_creados ?? 0).toLocaleString('es-CL')}</strong></li>}
+            {(r.capital_cargado ?? 0) > 0 && <li><span>Capital que entra al recupero</span><strong><Plata valor={r.capital_cargado ?? 0} /></strong></li>}
             {r.gestiones_creadas > 0 && <li><span>{r.simulacion ? 'Gestiones que se registrarían' : 'Gestiones registradas'}</span><strong>{r.gestiones_creadas.toLocaleString('es-CL')}</strong></li>}
             {r.filiales_creadas.length > 0 && <li><span>Filiales creadas</span><strong>{r.filiales_creadas.join(', ')}</strong></li>}
             {r.campos_creados.length > 0 && <li><span>Datos adicionales creados</span><strong>{r.campos_creados.join(', ')}</strong></li>}
@@ -299,7 +311,7 @@ function ResumenRevision({ r, trabajoId, tipo, informado, alSubir, subiendo, alD
 }) {
   const errores = r.total_errores
   const validas = tipo === 'cobranzas' ? r.cobranzas_creadas + r.cobranzas_actualizadas
-    : tipo === 'acuerdos' ? (r.acuerdos_creados ?? 0) : r.gestiones_creadas
+    : tipo === 'acuerdos' ? (r.acuerdos_creados ?? 0) : tipo === 'pagos' ? (r.pagos_creados ?? 0) : r.gestiones_creadas
   const filiales = Object.entries(r.nuevas_por_filial ?? {})
   const capital = filiales.reduce((s, [, f]) => s + f.capital, 0)
   const cuentasInf = informado?.cuentas ? Number(informado.cuentas) : null
@@ -307,7 +319,8 @@ function ResumenRevision({ r, trabajoId, tipo, informado, alSubir, subiendo, alD
   const cuadraCuentas = cuentasInf == null ? null : cuentasInf === r.cobranzas_creadas
   const cuadraMonto = montoInf == null ? null : montoInf === capital
   const que = tipo === 'cobranzas' ? (validas === 1 ? 'cuenta nueva' : 'cuentas nuevas')
-    : tipo === 'acuerdos' ? (validas === 1 ? 'acuerdo' : 'acuerdos') : (validas === 1 ? 'gestión' : 'gestiones')
+    : tipo === 'acuerdos' ? (validas === 1 ? 'acuerdo' : 'acuerdos')
+    : tipo === 'pagos' ? (validas === 1 ? 'pago' : 'pagos') : (validas === 1 ? 'gestión' : 'gestiones')
 
   return (
     <div className="revision">
@@ -365,6 +378,10 @@ function ResumenRevision({ r, trabajoId, tipo, informado, alSubir, subiendo, alD
             </button>
           )}
         </div>
+      )}
+
+      {tipo === 'pagos' && validas > 0 && (
+        <p className="nota">Capital que entra al recupero: <strong><Plata valor={r.capital_cargado ?? 0} /></strong>, cada pago en el mes de su fecha.</p>
       )}
 
       {r.avisos.length > 0 && <p className="nota">Avisos: {r.avisos.join(' · ')}</p>}
@@ -710,9 +727,9 @@ function CargaCobranzas({ retomar }: { retomar: TrabajoReciente | null }) {
   )
 }
 
-// ------------------------------------------------------------ gestiones y acuerdos
+// ------------------------------------------------------------ gestiones, acuerdos y pagos
 
-/** Lo que cambia entre la carga de gestiones y la de acuerdos (las dos: una fila = un registro). */
+/** Lo que cambia entre la carga de gestiones, la de acuerdos y la de pagos (todas: una fila = un registro). */
 const POR_FILA = {
   gestiones: {
     ruta: '/importar/gestiones', plantilla: '/importar/plantilla-gestiones', trabajo: 'carga_gestiones',
@@ -747,9 +764,28 @@ const POR_FILA = {
       y si vuelves a subir la misma planilla, los acuerdos que ya están se saltan.</p>,
     cuenta: (r?: ResultadoCarga | null) => r?.acuerdos_creados ?? 0,
   },
+  pagos: {
+    ruta: '/importar/pagos', plantilla: '/importar/plantilla-pagos', trabajo: 'carga_pagos',
+    descripcion: 'Un Excel con un pago por fila (por ejemplo, el recupero de meses anteriores): se registra igual que "Registrar pago" en la ficha y entra al recupero del mes de su fecha.',
+    columnas: (
+      <>
+        <li><strong>Para ubicar la cuenta</strong> (una basta): N° cobranza, llave, ID cliente (con Filial) o RUT del deudor. Si trae N° e ID, tienen que ser de la misma cuenta.</li>
+        <li><strong>Fecha pago</strong> y <strong>Monto total</strong>. Desglose (opcional): <strong>Capital</strong>, <strong>Interés</strong>, <strong>Honorarios</strong>, <strong>Comisión</strong>; si viene, tiene que sumar el total. Sin desglose, todo va a capital hasta la deuda.</li>
+        <li><strong>Forma de pago</strong>, <strong>Estado pago</strong> (Pagado, Abono, Cuota), <strong>Comprobante</strong> y <strong>Observaciones</strong> (opcionales).</li>
+        <li><strong>Quedan GGCC</strong> (Sí): el capital quedó pagado pero faltan los gastos de cobranza; la cobranza queda "Pendiente GGCC".</li>
+        <li>Si la cobranza tiene acuerdo, el pago va a la primera cuota sin pagar (o a la de <strong>N° cuota</strong>; 0 = pie).</li>
+        <li>Si la cobranza ya estaba cerrada como pagada sin pagos (entró como "Deuda saldada"), el pago solo suma al recupero: no cambia el saldo.</li>
+      </>
+    ),
+    titulo: '¿Subir estos pagos?',
+    detalle: (n: number) => <p>Se van a registrar <strong>{n.toLocaleString('es-CL')} pagos</strong>. Cada uno queda en la ficha
+      de su cobranza (con su gestión, en la fecha del pago) y entra al recupero de su mes. Las filas con errores no se suben,
+      y si vuelves a subir la misma planilla, los pagos que ya están (misma cobranza, fecha y monto) se saltan.</p>,
+    cuenta: (r?: ResultadoCarga | null) => r?.pagos_creados ?? 0,
+  },
 } as const
 
-function CargaPorFila({ tipo, retomar }: { tipo: 'gestiones' | 'acuerdos'; retomar: TrabajoReciente | null }) {
+function CargaPorFila({ tipo, retomar }: { tipo: 'gestiones' | 'acuerdos' | 'pagos'; retomar: TrabajoReciente | null }) {
   const cfg = POR_FILA[tipo]
   const yo = useAuth().usuario?.id
   const qc = useQueryClient()

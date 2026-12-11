@@ -375,7 +375,8 @@ def fue_error_de_tipeo(db: Session, acuerdo: AcuerdoPago, usuario: Usuario) -> G
 
 # ------------------------------------------------------------ pagos
 
-def registrar_pago(db: Session, cobranza: Cobranza, datos: PagoCreate, usuario: Usuario) -> tuple[Pago, Gestion]:
+def registrar_pago(db: Session, cobranza: Cobranza, datos: PagoCreate, usuario: Usuario, *,
+                   momento: Optional[datetime] = None, nota: str = "") -> tuple[Pago, Gestion]:
     """
     Registra un pago y aplica la cascada (todo en la transacción de quien llama):
       1. SOLO el capital descuenta el saldo de la cobranza (sin bajar de 0).
@@ -385,6 +386,8 @@ def registrar_pago(db: Session, cobranza: Cobranza, datos: PagoCreate, usuario: 
          queden los gastos de cobranza (`quedan_ggcc`): sigue abierta como
          "Pendiente GGCC" hasta el pago de los GGCC, que la cierra.
     Deja una gestión con el desglose y el comentario (observaciones).
+    `momento`: la gestión va ese día (pago antiguo cargado después); `nota` se
+    agrega al texto de la gestión (ej. de qué carga vino).
     """
     cuota = None
     if datos.cuota_id is not None:
@@ -451,29 +454,17 @@ def registrar_pago(db: Session, cobranza: Cobranza, datos: PagoCreate, usuario: 
         cobranza.motivo_cierre = "pagada"
         cobranza.fecha_cierre = datos.fecha_pago or hoy_chile()
 
-    # Desglose: solo los conceptos con monto.
-    desglose = []
-    if capital > 0:
-        desglose.append(f"Saldo Capital: {clp(capital)}")
-    if datos.honorarios > 0:
-        desglose.append(f"Honorarios: {clp(datos.honorarios)}")
-    if datos.intereses > 0:
-        desglose.append(f"Interés: {clp(datos.intereses)}")
-    if datos.gastos_judiciales > 0:
-        desglose.append(f"Gastos judiciales: {clp(datos.gastos_judiciales)}")
-    if datos.comision > 0:
-        desglose.append(f"Comisión pago en línea: {clp(datos.comision)}")
     encabezado = (
         f"Pago de {'pie' if cuota.numero_cuota == 0 else f'cuota {cuota.numero_cuota}'} por un total de {clp(monto)}"
         if cuota is not None
         else f"Se realizó un abono por un total de {clp(monto)}"
     )
-    detalle = f" Desglose: {' · '.join(desglose)}." if desglose else ""
     db.flush()  # el pago primero: su gestión nace vinculada (después no se puede tocar)
     gestion = gestion_automatica(
         db, cobranza.id, usuario.id, "abono",
-        con_nota(f"{encabezado}.{detalle} Saldo capital restante: {clp(cobranza.monto_actual)}.",
+        con_nota(f"{encabezado}.{texto_desglose(datos)} Saldo capital restante: {clp(cobranza.monto_actual)}.{nota}",
                  datos.observaciones),
+        fecha_gestion=momento,
     )
     gestion.pago_id = pago.id
     if cobranza.estado == "pagada":
@@ -482,11 +473,78 @@ def registrar_pago(db: Session, cobranza: Cobranza, datos: PagoCreate, usuario: 
             texto = "GGCC PAGADOS. " + texto
         if acuerdo_liquidado is not None:
             texto += " El acuerdo de pago queda cumplido (pagó el total por adelantado)."
-        gestion_automatica(db, cobranza.id, usuario.id, "pagado", texto)
+        gestion_automatica(db, cobranza.id, usuario.id, "pagado", texto, fecha_gestion=momento)
     elif ggcc_pendientes:
         gestion_automatica(db, cobranza.id, usuario.id, "situacion_solo_gastos",
                            "PENDIENTE GGCC. El capital está pagado; la cobranza sigue abierta "
-                           "hasta que se paguen los gastos de cobranza.")
+                           "hasta que se paguen los gastos de cobranza.", fecha_gestion=momento)
+    return pago, gestion
+
+
+def texto_desglose(datos) -> str:
+    """" Desglose: Saldo Capital: $X · Honorarios: $Y." (solo los conceptos con monto)."""
+    partes = []
+    if Decimal(datos.capital or 0) > 0:
+        partes.append(f"Saldo Capital: {clp(datos.capital)}")
+    if Decimal(datos.honorarios or 0) > 0:
+        partes.append(f"Honorarios: {clp(datos.honorarios)}")
+    if Decimal(datos.intereses or 0) > 0:
+        partes.append(f"Interés: {clp(datos.intereses)}")
+    if Decimal(datos.gastos_judiciales or 0) > 0:
+        partes.append(f"Gastos judiciales: {clp(datos.gastos_judiciales)}")
+    if Decimal(datos.comision or 0) > 0:
+        partes.append(f"Comisión pago en línea: {clp(datos.comision)}")
+    return f" Desglose: {' · '.join(partes)}." if partes else ""
+
+
+def capital_sin_pagos(db: Session, cobranza: Cobranza, sin: Optional[Pago] = None) -> Decimal:
+    """Monto asignado menos el capital de sus pagos vigentes (sin contar `sin`)."""
+    q = db.query(Pago).filter(Pago.cobranza_id == cobranza.id, Pago.anulado_at.is_(None))
+    if sin is not None and sin.id is not None:
+        q = q.filter(Pago.id != sin.id)
+    pagado = sum((Decimal(p.capital or 0) for p in q.all()), Decimal(0))
+    return Decimal(cobranza.monto_original or 0) - pagado
+
+
+def es_cerrada_sin_pagos(db: Session, cobranza: Cobranza) -> bool:
+    """Pagada con saldo 0 pero con capital sin pagos que lo expliquen: la cerró una
+    carga ("Deuda saldada") o se cerró a mano. Sus pagos se pasan sin mover el saldo."""
+    return (cobranza.estado == "pagada" and Decimal(cobranza.monto_actual or 0) == 0
+            and capital_sin_pagos(db, cobranza) > 0)
+
+
+def registrar_pago_cuenta_cerrada(db: Session, cobranza: Cobranza, datos: PagoCreate, usuario: Usuario, *,
+                                  momento: Optional[datetime] = None, nota: str = "") -> tuple[Pago, Gestion]:
+    """
+    Pago de una cobranza que ya estaba cerrada como pagada sin pagos (entró como
+    "Deuda saldada"): queda con `descuenta_saldo = False`. Entra al recupero en su
+    fecha, pero el saldo, el estado, el acuerdo y las cuotas no cambian. El
+    capital no puede pasar del monto asignado menos lo que ya tiene pagado.
+    """
+    if not es_cerrada_sin_pagos(db, cobranza):
+        raise HTTPException(status_code=400, detail="La cobranza no está cerrada como pagada sin pagos.")
+    if datos.cuota_id is not None:
+        raise HTTPException(status_code=400, detail="Una cobranza cerrada no recibe pagos de cuota.")
+    disponible = capital_sin_pagos(db, cobranza)
+    if Decimal(datos.capital) > disponible:
+        raise HTTPException(
+            status_code=400,
+            detail=(f"El capital del pago ({clp(datos.capital)}) supera lo que falta por explicar de la cobranza "
+                    f"cerrada: {clp(disponible)} (monto asignado {clp(cobranza.monto_original)} menos sus pagos)."),
+        )
+    pago = Pago(**datos.model_dump(exclude={"quedan_ggcc"}), usuario_id=usuario.id, descuenta_saldo=False)
+    if pago.fecha_pago is None:
+        pago.fecha_pago = hoy_chile()
+    db.add(pago)
+    db.flush()
+    gestion = gestion_automatica(
+        db, cobranza.id, usuario.id, "abono",
+        con_nota(f"Se registró un pago por un total de {clp(datos.monto)}.{texto_desglose(datos)} La cobranza ya "
+                 f"estaba cerrada como pagada: el pago suma al recupero y no cambia el saldo.{nota}",
+                 datos.observaciones),
+        fecha_gestion=momento,
+    )
+    gestion.pago_id = pago.id
     return pago, gestion
 
 
@@ -511,7 +569,12 @@ def anular_pago(db: Session, pago: Pago, usuario: Usuario, motivo: str) -> Gesti
     cobranza = pago.cobranza
     estado_antes = cobranza.estado
     monto = Decimal(pago.monto)
-    cobranza.monto_actual = Decimal(cobranza.monto_actual) + Decimal(pago.capital or 0)
+    if pago.descuenta_saldo is not False:
+        # Un pago de una cobranza ya cerrada (descuenta_saldo = False) no movió el saldo: no lo devuelve.
+        cobranza.monto_actual = Decimal(cobranza.monto_actual) + Decimal(pago.capital or 0)
+        if cobranza.situacion == "solo_gastos" and Decimal(cobranza.monto_actual) > 0:
+            # "Pendiente GGCC" era porque el capital estaba pagado: sin este pago, ya no.
+            cobranza.situacion = cobranza.situacion_nota = cobranza.situacion_desde = None
 
     acuerdo_reabierto = False
     cuota = pago.cuota
@@ -610,16 +673,24 @@ def corregir_pago(db: Session, pago: Pago, usuario: Usuario, cambios: dict, moti
         raise HTTPException(status_code=422,
                             detail=f"El desglose suma {clp(suma)} y el monto del pago es {clp(nuevo['monto'])}.")
     cobranza = pago.cobranza
-    saldo = Decimal(cobranza.monto_actual) + capital_antes - nuevo["capital"]
-    if saldo < 0:
-        raise HTTPException(status_code=400, detail=f"El capital supera la deuda por {clp(-saldo)}.")
+    descuenta = pago.descuenta_saldo is not False
+    if descuenta:
+        saldo = Decimal(cobranza.monto_actual) + capital_antes - nuevo["capital"]
+        if saldo < 0:
+            raise HTTPException(status_code=400, detail=f"El capital supera la deuda por {clp(-saldo)}.")
+    else:
+        # Pago de una cobranza ya cerrada: el saldo no se toca, pero el capital tiene tope.
+        disponible = capital_sin_pagos(db, cobranza, sin=pago)
+        if nuevo["capital"] > disponible:
+            raise HTTPException(status_code=400,
+                                detail=f"El capital supera lo que falta por explicar de la cobranza ({clp(disponible)}).")
 
     for campo, valor in cambios.items():
         setattr(pago, campo, valor)
     pago.editado_por = usuario.id
     pago.ediciones = (pago.ediciones or 0) + 1
 
-    if nuevo["capital"] != capital_antes or nuevo["monto"] != monto_antes:
+    if descuenta and (nuevo["capital"] != capital_antes or nuevo["monto"] != monto_antes):
         _recalcular_tras_correccion(cobranza, pago, saldo, nuevo["monto"] - monto_antes)
 
     texto = (f"PAGO CORREGIDO: {describir_cambios(antes, cambios, NOMBRES_PAGO)}. Motivo: {motivo}. "

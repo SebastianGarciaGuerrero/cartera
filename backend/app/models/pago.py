@@ -12,7 +12,7 @@ cobranza) vive en el router, dentro de una única transacción.
 """
 
 from sqlalchemy import (
-    Column, Integer, String, Text, Numeric, Date, TIMESTAMP, ForeignKey, text
+    Boolean, Column, Integer, String, Text, Numeric, Date, TIMESTAMP, ForeignKey, text
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
@@ -45,6 +45,10 @@ class Pago(TenantMixin, Base):
     intereses = Column(Numeric(15, 2), server_default=text("0"))
     gastos_judiciales = Column(Numeric(15, 2), server_default=text("0"))
     comision = Column(Numeric(15, 2), server_default=text("0"))  # pago en línea (Flow), 0016
+    # FALSE = pago de una cobranza que ya estaba cerrada como pagada (carga masiva
+    # de pagos): suma al recupero pero no movió el saldo, así que anularlo o
+    # corregirlo tampoco lo toca (0029).
+    descuenta_saldo = Column(Boolean, nullable=False, server_default=text("true"))
 
     forma_pago = Column(String(30))
     numero_comprobante = Column(String(100))

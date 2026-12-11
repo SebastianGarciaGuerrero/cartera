@@ -42,6 +42,8 @@ function resumen(c: CargaHistorial): string {
     if (Number(r.cobranzas_actualizadas)) partes.push(`${n(r.cobranzas_actualizadas)} actualizadas`)
   } else if (c.tipo === 'carga_gestiones') {
     partes.push(`${n(r.gestiones_creadas)} gestiones`)
+  } else if (c.tipo === 'carga_pagos') {
+    partes.push(`${n(r.pagos_creados)} pagos`)
   } else {
     partes.push(`${n(r.acuerdos_creados)} acuerdos`)
   }
@@ -88,6 +90,7 @@ export default function HistorialCargas() {
           <option value="carga_cobranzas">Cobranzas</option>
           <option value="carga_gestiones">Gestiones</option>
           <option value="carga_acuerdos">Acuerdos y pagos</option>
+          <option value="carga_pagos">Pagos</option>
         </select>
         <select value={filtros.estado} onChange={(e) => cambiar('estado', e.target.value)} aria-label="Estado">
           <option value="">Todos los estados</option>
@@ -198,6 +201,7 @@ const QUE_PASA: Record<string, string> = {
   carga_cobranzas: 'Las cobranzas que entraron con esta carga quedan eliminadas (siguen en la base, con su historial) y sus ID quedan libres para volver a subir la planilla. Se conservan las que ya tienen pagos o un acuerdo vigente, las que pasaron a judicial y las que ya estaban cerradas. Lo que la carga actualizó en cuentas que ya existían no se revierte.',
   carga_gestiones: 'Se borran las gestiones que dejó esta carga. Las que alguien ya editó se conservan.',
   carga_acuerdos: 'Los acuerdos de esta carga quedan anulados y sus pagos se anulan (el saldo vuelve atrás y salen del recupero). Se conservan los que ya tienen pagos registrados a mano o que se renegociaron.',
+  carga_pagos: 'Los pagos de esta carga se anulan: salen del recupero y el saldo, las cuotas y el estado de cada cobranza vuelven atrás. Los de cobranzas que ya estaban cerradas como pagadas no tocan el saldo. Se conservan los que alguien corrigió después.',
 }
 
 function DeshacerCarga({ carga, alCerrar }: { carga: CargaHistorial; alCerrar: () => void }) {
@@ -222,8 +226,9 @@ function DeshacerCarga({ carga, alCerrar }: { carga: CargaHistorial; alCerrar: (
         {r ? (
           <>
             <div className="alerta-exito">
-              Listo: {n(r.deshechas)} {carga.tipo === 'carga_cobranzas' ? 'cobranza(s) eliminada(s)' : carga.tipo === 'carga_gestiones' ? 'gestión(es) borrada(s)' : 'acuerdo(s) anulado(s)'}
-              {r.pagos_anulados ? ` y ${n(r.pagos_anulados)} pago(s) anulado(s)` : ''}.
+              Listo: {n(r.deshechas)} {carga.tipo === 'carga_cobranzas' ? 'cobranza(s) eliminada(s)' : carga.tipo === 'carga_gestiones' ? 'gestión(es) borrada(s)'
+                : carga.tipo === 'carga_pagos' ? 'pago(s) anulado(s)' : 'acuerdo(s) anulado(s)'}
+              {r.pagos_anulados && carga.tipo !== 'carga_pagos' ? ` y ${n(r.pagos_anulados)} pago(s) anulado(s)` : ''}.
               {r.conservadas > 0 && ` Se conservaron ${n(r.conservadas)}${r.detalle_conservadas ? ` (${r.detalle_conservadas})` : ''}.`}
               {r.actualizadas_sin_revertir ? ` Las ${n(r.actualizadas_sin_revertir)} cuentas que la carga actualizó no se revierten.` : ''}
             </div>

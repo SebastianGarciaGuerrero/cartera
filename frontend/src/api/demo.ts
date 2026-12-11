@@ -471,6 +471,7 @@ const RUTAS_CON_PERMISO: [string, RegExp, string][] = [
   ['POST', /^\/importar\/cobranzas$/, 'carga_masiva'],
   ['POST', /^\/importar\/gestiones$/, 'gestiones_masivas'],
   ['POST', /^\/importar\/acuerdos$/, 'carga_masiva'],
+  ['POST', /^\/importar\/pagos$/, 'carga_masiva'],
   ['POST', /^\/(clientes|filiales)\/$/, 'clientes_editar'],
   ['PUT', /^\/(clientes|filiales)\/[^/]+$/, 'clientes_editar'],
   ['DELETE', /^\/(clientes|filiales)\/[^/]+$/, 'clientes_editar'],

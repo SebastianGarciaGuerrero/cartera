@@ -348,6 +348,8 @@ export interface Pago {
   ediciones?: number
   editado_at?: string | null
   editado_por_nombre?: string | null
+  /** false: pago de una cobranza que ya estaba cerrada como pagada (carga de pagos): no movió el saldo. */
+  descuenta_saldo?: boolean
 }
 
 export interface ReporteUsuario {
@@ -696,6 +698,9 @@ export interface ResultadoCarga {
   gestiones_creadas: number
   /** Carga de acuerdos: cuántos acuerdos entraron (con sus pagos). */
   acuerdos_creados?: number
+  /** Carga de pagos: cuántos pagos entraron y el capital que suman al recupero. */
+  pagos_creados?: number
+  capital_cargado?: number
   campos_creados: string[]
   filiales_creadas: string[]
   errores: { hoja: string; fila: number; error: string }[]
@@ -755,7 +760,7 @@ export interface Resolucion {
 /** Una carga masiva en el historial: GET /importar/historial. */
 export interface CargaHistorial {
   id: string
-  tipo: 'carga_cobranzas' | 'carga_gestiones' | 'carga_acuerdos'
+  tipo: 'carga_cobranzas' | 'carga_gestiones' | 'carga_acuerdos' | 'carga_pagos'
   tipo_nombre: string
   estado: Trabajo['estado']
   archivo: string | null
