@@ -251,9 +251,9 @@ Acuerdos
       baja) y el nuevo queda activo; coherente en la base y en la gestión.
 - [x] Formulario: más contraste, alineado; redondeo con flechas arriba / abajo.
 - [x] Vista previa con el pie y "copiar imagen" para el deudor (fecha, cantidad y monto
-      de cuotas, sin desglose), marcada como borrador no oficial. Centrada: resumen (pie,
-      cuotas, total) y calendario de pagos; lleva el ID de la cuenta, no el nombre, y la
-      fecha en que se generó.
+      de cuotas, sin desglose), marcada como borrador no oficial. Centrada: resumen (pie si
+      hay, y cuotas) y calendario de pagos con el total al final; lleva el ID de la
+      cuenta, no el nombre, y la fecha en que se generó.
 
 - [x] Corregir un acuerdo mal digitado (distinto de renegociar); la gestión anterior ya no corre.
 - [x] Sección Acuerdos sin scroll lateral, con etapas, corregir y dar de baja con su razón.
