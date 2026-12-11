@@ -89,30 +89,32 @@ function dibujar(d: DatosBorrador): HTMLCanvasElement {
   letra(500, 16, SUAVE)
   escribir(d.cuenta, centro, 134, 'center', util)
 
-  // Resumen: pie, cuotas y total, cada uno en su tarjeta.
+  // Resumen: el pie (si hay) y las cuotas, cada uno en su tarjeta. El total va al
+  // final del calendario.
   const n = d.cuotas.length
   const iguales = new Set(d.cuotas.map((q) => Math.round(q.monto))).size === 1
   const total = d.pie + d.cuotas.reduce((s, q) => s + q.monto, 0)
   const primera = fechaLegible(d.cuotas[0]?.fecha ?? null)
   const ultima = fechaLegible(d.cuotas.at(-1)?.fecha ?? null)
-  const tarjetas: { nombre: string; valor: string; detalle: string; fuerte?: boolean }[] = [
+  const tarjetas: { nombre: string; valor: string; detalle: string }[] = [
     ...(d.pie > 0 ? [{ nombre: 'Pie', valor: clp(d.pie), detalle: d.fechaPie ? `Pagar el ${fechaLegible(d.fechaPie)}` : '' }] : []),
     {
       nombre: n === 1 ? 'Cuota' : 'Cuotas',
       valor: iguales && n > 0 ? `${n} de ${clp(d.cuotas[0].monto)}` : String(n),
       detalle: n === 1 ? `El ${primera}` : n > 1 ? `Del ${primera} al ${ultima}` : '',
     },
-    { nombre: 'Total a pagar', valor: clp(total), detalle: d.pie > 0 ? 'Pie más cuotas' : '', fuerte: true },
   ]
   const separacion = 12
-  const anchoTarjeta = (util - separacion * (tarjetas.length - 1)) / tarjetas.length
+  // Ancho tope para que una o dos tarjetas no se estiren de lado a lado: van centradas.
+  const anchoTarjeta = Math.min(260, (util - separacion * (tarjetas.length - 1)) / tarjetas.length)
+  const inicio = centro - (tarjetas.length * anchoTarjeta + separacion * (tarjetas.length - 1)) / 2
   tarjetas.forEach((t, i) => {
-    const x = M + i * (anchoTarjeta + separacion)
+    const x = inicio + i * (anchoTarjeta + separacion)
     const medio = x + anchoTarjeta / 2
-    rectangulo(x, yTarjetas, anchoTarjeta, altoTarjeta, t.fuerte ? TINTA : FONDO, 10)
-    letra(600, 13, t.fuerte ? '#d4d4d8' : TENUE); escribir(t.nombre, medio, yTarjetas + 30, 'center')
-    letra(700, 22, t.fuerte ? '#ffffff' : TINTA); escribir(t.valor, medio, yTarjetas + 62, 'center', anchoTarjeta - 24)
-    letra(400, 13, t.fuerte ? '#d4d4d8' : SUAVE); escribir(t.detalle, medio, yTarjetas + 84, 'center', anchoTarjeta - 24)
+    rectangulo(x, yTarjetas, anchoTarjeta, altoTarjeta, FONDO, 10)
+    letra(600, 13, TENUE); escribir(t.nombre, medio, yTarjetas + 30, 'center')
+    letra(700, 22); escribir(t.valor, medio, yTarjetas + 62, 'center', anchoTarjeta - 24)
+    letra(400, 13, SUAVE); escribir(t.detalle, medio, yTarjetas + 84, 'center', anchoTarjeta - 24)
   })
 
   // Calendario: todos los pagos, el pie primero, a lo ancho de la imagen.
