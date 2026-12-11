@@ -6,8 +6,10 @@ import './estilos-trabajo.css'
 import App from './App.tsx'
 import { adaptadorListo } from './api/client'
 import { prepararInstalacion } from './instalar'
+import { activarPegadoDeMontos } from './pegarMontos'
 
 prepararInstalacion()
+activarPegadoDeMontos()
 
 // TanStack Query maneja el cache de datos del servidor: evita pedir lo mismo
 // dos veces y refresca solo cuando corresponde.

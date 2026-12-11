@@ -8,8 +8,20 @@ const formatoCLP = new Intl.NumberFormat('es-CL', {
   currency: 'CLP',
 })
 
-export function Plata({ valor }: { valor: string | number }) {
-  return <span className="mono">{formatoCLP.format(Number(valor))}</span>
+/** Monto listo para pegar en otro lado: entero con punto de miles ("263.236"), sin "$". */
+export function montoParaCopiar(valor: string | number): string {
+  return String(Math.round(Number(valor))).replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+}
+
+/** Un monto en pesos. Con `copiable`, un clic lo copia al portapapeles como "263.236". */
+export function Plata({ valor, copiable = false }: { valor: string | number; copiable?: boolean }) {
+  const texto = formatoCLP.format(Number(valor))
+  if (!copiable) return <span className="mono">{texto}</span>
+  const numero = montoParaCopiar(valor)
+  return (
+    <button type="button" className="mono plata-copiable" title={`Clic para copiar ${numero}`}
+      onClick={() => void copiar(numero)}>{texto}</button>
+  )
 }
 
 export const NOMBRE_ESTADO: Record<EstadoCobranza, string> = {
@@ -24,10 +36,10 @@ export const NOMBRE_ESTADO: Record<EstadoCobranza, string> = {
 
 // Situaciones que se marcan como resultado de la gestión (mismo catálogo que el backend).
 export const SITUACIONES: Record<SituacionCobranza, { nombre: string; ayuda: string }> = {
-  reclamo: { nombre: 'Reclamo', ayuda: 'El deudor reclama la deuda o su monto; se espera respuesta del cliente.' },
+  reclamo: { nombre: 'Reclamo', ayuda: 'El deudor reclama la deuda o su monto; se espera respuesta del cliente. En 20 días te llega a la agenda revisar la respuesta.' },
   solo_gastos: { nombre: 'Pendiente GGCC', ayuda: 'El capital está pagado; quedan pendientes los gastos de cobranza (GGCC).' },
   pago_por_confirmar: { nombre: 'Pago por confirmar', ayuda: 'El deudor informa que pagó; se está verificando con el cliente.' },
-  suspendida_cliente: { nombre: 'Suspendida por el cliente', ayuda: 'El cliente pidió detener la cobranza por ahora. En 15 días te llega a la agenda revisar el estado de cuenta.' },
+  suspendida_cliente: { nombre: 'Suspendida por el cliente', ayuda: 'El cliente pidió detener la cobranza por ahora. En 20 días te llega a la agenda revisar el estado de cuenta.' },
   fallecido: { nombre: 'Deudor fallecido', ayuda: 'El deudor falleció; se espera instrucción o se gestiona con herederos.' },
   quiebra: { nombre: 'Deudor en quiebra', ayuda: 'El deudor está en liquidación o reorganización (Ley 20.720); se verifica el crédito en el procedimiento.' },
   inubicable: { nombre: 'Inubicable', ayuda: 'No se ubica al deudor: desconocido en el domicilio y sin teléfono que funcione.' },

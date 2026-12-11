@@ -471,15 +471,25 @@ textarea.texto-gestion:focus { outline: none; box-shadow: 0 0 0 4px rgba(63, 63,
 
 /* ---------- Ficha compacta: cabecera en 2 líneas y menús desplegables ---------- */
 .ficha-tarjeta { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 12px; padding: 10px 16px; margin-top: 4px; }
-.ficha-l1 { display: flex; flex-direction: column; gap: 6px; }
+.ficha-l1 { display: flex; flex-direction: column; gap: 6px; container-type: inline-size; }
 .ficha-l1-fila { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; min-width: 0; }
 .ficha-l1 h1 { margin: 0; font-size: 20px; line-height: 1.25; }
-.ficha-l1 .ficha-caso-meta { display: inline-flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; }
+.ficha-l1 .ficha-caso-meta { display: inline-flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; white-space: nowrap; }
 /* La etapa con su detalle no empuja la cabecera: lo que no cabe queda al pasar el mouse */
-.ficha-l1 .resolucion { max-width: min(420px, 100%); }
+.ficha-l1 .resolucion { max-width: min(320px, 100%); }
 .ficha-l1 .resolucion-detalle { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ficha-id { background: #fef3c7; border: 1px solid #fcd34d; border-radius: 6px; padding: 0 6px; font-weight: 700; color: var(--texto); }
 .ficha-der { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+/* Con espacio suficiente la cabecera no salta de línea; si falta un poco se acortan con "…"
+   el detalle de la etapa y el cliente (el texto completo queda en el title). Más angosta, baja. */
+@container (min-width: 1150px) {
+  .ficha-l1-fila { flex-wrap: nowrap; }
+  .ficha-l1-fila > * { flex-shrink: 0; }
+  .ficha-l1-fila > .resolucion { flex-shrink: 1; min-width: 110px; }
+  .ficha-l1 .ficha-caso-meta { flex-wrap: nowrap; flex-shrink: 1; min-width: 0; }
+  .ficha-caso-meta > * { flex-shrink: 0; }
+  .ficha-caso-meta > .ficha-cliente { flex-shrink: 1; min-width: 60px; overflow: hidden; text-overflow: ellipsis; }
+}
 .ficha-l2 { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--borde); }
 .ficha-l2-fila { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; font-size: 13.5px; }
 .ficha-l2 .ciclo-texto { flex: 0 1 auto; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0 4px; }
@@ -1173,3 +1183,11 @@ label.elegir-cuota { display: flex; flex-direction: row; align-items: center; ga
   margin: 8px 0 0; padding: 8px 12px; border: 1px solid #fde68a; border-radius: 8px;
   background: #fffbeb; color: #78350f; font-size: 13.5px;
 }
+
+/* Montos de la calculadora: un clic los copia como "263.236". */
+.plata-copiable {
+  background: none; border: 0; padding: 0 3px; margin: 0 -3px; border-radius: 4px;
+  color: inherit; font-weight: inherit; line-height: inherit; cursor: copy;
+}
+.plata-copiable:hover { background: rgba(24, 24, 27, 0.07); }
+.plata-copiable:focus-visible { outline: 2px solid var(--acento); outline-offset: 1px; }

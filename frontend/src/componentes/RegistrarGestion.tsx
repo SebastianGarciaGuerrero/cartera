@@ -19,15 +19,6 @@ import { MenuPredefinidas } from './GestionesPredefinidas'
 
 // Gestiones predefinidas: las de cada cuenta, en GestionesPredefinidas.tsx (menú y cuadro para editarlas).
 
-/** Dentro de n días; si cae sábado o domingo, el lunes. */
-function enDiasHabiles(n: number): string {
-  const d = new Date()
-  d.setDate(d.getDate() + n)
-  if (d.getDay() === 6) d.setDate(d.getDate() + 2)
-  if (d.getDay() === 0) d.setDate(d.getDate() + 1)
-  return fechaLocal(d)
-}
-
 /** Segundos en que se puede corregir la gestión recién guardada (como "deshacer" en Gmail). */
 const SEGUNDOS_EDICION = 10
 
@@ -259,11 +250,11 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
     window.setTimeout(() => texto.current?.focus(), 0)
   }
 
-  // Gestión predefinida (menú bajo el texto): escribe el texto y deja listos el tipo y el próximo contacto.
-  // Sin tipo, queda el que esté elegido; con 0 días, sin próximo contacto.
+  // Gestión predefinida (menú bajo el texto): escribe el texto y deja listo el tipo (sin tipo, queda el
+  // que esté elegido). No toca el próximo contacto: elegir una predefinida no deja recordatorio.
   function usarRapida(p: GestionPredefinida) {
     if (p.tipo_id != null && tipos?.some((t) => t.id === p.tipo_id && t.activo)) setTipoId(p.tipo_id)
-    setDescripcion(p.descripcion); setProximo(p.dias > 0 ? enDiasHabiles(p.dias) : '')
+    setDescripcion(p.descripcion)
     window.setTimeout(() => texto.current?.focus(), 0)
   }
   const sacar = useMutation({
@@ -326,7 +317,8 @@ export default function RegistrarGestion({ cobranza, resultado, setResultado, cu
               : resultado === 'situacion' ? (situacion === 'ninguna'
                 ? 'Situación resuelta: la resolución del informe vuelve a calcularse sola.'
                 : `Situación registrada: en el informe general sale como «${SITUACIONES[situacion as SituacionCobranza].nombre}».`
-                  + (situacion === 'suspendida_cliente' ? ' En 15 días te aparece en la agenda revisar el estado de cuenta.' : ''))
+                  + (situacion === 'suspendida_cliente' ? ' En 20 días te aparece en la agenda revisar el estado de cuenta.'
+                    : situacion === 'reclamo' ? ' En 20 días te aparece en la agenda revisar la respuesta del reclamo.' : ''))
               : proximo ? `Gestión registrada. Próximo contacto el ${fechaLegible(proximo)}.` : 'Gestión registrada.',
       )
       if (eraAntiguo) alAcuerdoAntiguo?.()

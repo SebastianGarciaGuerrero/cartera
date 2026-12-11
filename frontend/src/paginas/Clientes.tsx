@@ -6,6 +6,8 @@ import { useAuth } from '../auth'
 import type { Cliente, Filial } from '../api/tipos'
 import { BotonCerrar, cierreDeFondo } from '../componentes/utiles'
 import { Paginacion, useFilasQueCaben, usePaginado } from '../componentes/Paginacion'
+import { AccionMasiva } from '../componentes/AccionMasiva'
+import type { Ejecutivo } from '../componentes/AccionMasiva'
 
 // Mandantes (clientes) del estudio: quienes entregan cartera para cobrar.
 // Cada uno con sus filiales/sucursales y, si el deudor le paga directo a
@@ -26,6 +28,8 @@ export default function Clientes() {
   const [verInactivos, setVerInactivos] = useState(false)
   const [editando, setEditando] = useState<ClienteCompleto | 'nuevo' | null>(null)
   const [abierto, setAbierto] = useState<string | null>(null)
+  const [asignando, setAsignando] = useState<ClienteCompleto | null>(null)
+  const gestionaCartera = puede('cartera_gestionar')
 
   const { data: clientes, isLoading } = useQuery({
     queryKey: ['clientes', 'admin', verInactivos],
@@ -80,6 +84,9 @@ export default function Clientes() {
                     {puedeEditar && (
                       <button className="btn btn-chico btn-secundario" onClick={() => setEditando(c)}>Editar</button>
                     )}
+                    {gestionaCartera && c.activo !== false && (
+                      <button className="btn btn-chico btn-secundario" onClick={() => setAsignando(c)}>Asignar cartera</button>
+                    )}
                   </td>
                 </tr>
                 {abierto === c.id && (
@@ -97,10 +104,49 @@ export default function Clientes() {
         </>
       )}
 
+      {asignando && <AsignarCartera cliente={asignando} alCerrar={() => setAsignando(null)} />}
       {editando && (
         <FormCliente cliente={editando === 'nuevo' ? null : editando} alCerrar={() => setEditando(null)} />
       )}
     </>
+  )
+}
+
+const ABIERTAS = ['activa', 'acuerdo_pago', 'judicial']
+
+/** La cartera abierta completa de un cliente (o de una de sus filiales) a un ejecutivo, o repartida entre varios. */
+function AsignarCartera({ cliente, alCerrar }: { cliente: ClienteCompleto; alCerrar: () => void }) {
+  const { etiqueta } = useAuth()
+  const [filialId, setFilialId] = useState('')
+  const filtro = { cliente_id: cliente.id, ...(filialId ? { filial_id: Number(filialId) } : {}) }
+  const { data: filiales } = useQuery({
+    queryKey: ['filiales', cliente.id, 'activas'],
+    queryFn: async () => (await api.get<Filial[]>('/filiales/', { params: { cliente_id: cliente.id } })).data,
+  })
+  const { data: abiertas } = useQuery({
+    queryKey: ['cobranzas', 'abiertas-de', cliente.id, filialId],
+    queryFn: async () => {
+      const r = await Promise.all(ABIERTAS.map((estado) => api.get('/cobranzas/', { params: { ...filtro, estado, limit: 1 } })))
+      return r.reduce((s, x) => s + Number(x.headers['x-total-count'] ?? 0), 0)
+    },
+  })
+  const { data: ejecutivos } = useQuery({
+    queryKey: ['cartera-ejecutivos'],
+    queryFn: async () => (await api.get<Ejecutivo[]>('/cartera/ejecutivos')).data,
+  })
+  return (
+    <AccionMasiva accion="asignar" cantidad={abiertas ?? 0} seleccion={{ filtro }} ejecutivos={ejecutivos ?? []}
+      titulo={`Asignar la cartera de ${cliente.nombre_fantasia ?? cliente.razon_social}`}
+      alCerrar={alCerrar} alTerminar={alCerrar}
+      extra={(filiales?.length ?? 0) > 0 && (
+        <label>
+          {etiqueta('filial', 'Filial')}
+          <select value={filialId} onChange={(e) => setFilialId(e.target.value)}>
+            <option value="">Toda la cartera</option>
+            {filiales!.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}
+          </select>
+        </label>
+      )} />
   )
 }
 

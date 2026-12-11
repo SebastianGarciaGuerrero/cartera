@@ -158,12 +158,12 @@ export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, parteDe, alCa
       {plan && (
         <div className="plan-calculado">
           <div className="plan-cifras">
-            <div><span className="suave">Cuota</span><strong><Plata valor={plan.valor_cuota} /></strong>
+            <div><span className="suave">Cuota</span><strong><Plata copiable valor={plan.valor_cuota} /></strong>
               <span className="suave">× {plan.numero_cuotas}</span></div>
-            {Number(plan.abono_inicial) > 0 && <div><span className="suave">Pie</span><strong><Plata valor={plan.abono_inicial} /></strong></div>}
-            <div><span className="suave">Honorarios</span><strong><Plata valor={plan.total_honorarios} /></strong></div>
-            <div><span className="suave">Intereses</span><strong><Plata valor={plan.total_intereses} /></strong></div>
-            <div><span className="suave">Total a pagar</span><strong><Plata valor={plan.gran_total} /></strong></div>
+            {Number(plan.abono_inicial) > 0 && <div><span className="suave">Pie</span><strong><Plata copiable valor={plan.abono_inicial} /></strong></div>}
+            <div><span className="suave">Honorarios</span><strong><Plata copiable valor={plan.total_honorarios} /></strong></div>
+            <div><span className="suave">Intereses</span><strong><Plata copiable valor={plan.total_intereses} /></strong></div>
+            <div><span className="suave">Total a pagar</span><strong><Plata copiable valor={plan.gran_total} /></strong></div>
           </div>
           <div className="plan-cuotas"><table className="tabla tabla-cuotas">
             <thead><tr><th>N°</th><th>Vence</th><th className="der">Capital</th><th className="der">Honorarios</th><th className="der">Interés</th><th className="der">Cuota</th></tr></thead>
@@ -172,20 +172,20 @@ export default function AcuerdoCalculado({ cobranza, fechaAcuerdo, parteDe, alCa
                 <tr className="fila-pie">
                   <td className="negrita">Pie</td>
                   <td>{fechaLegible(fechaPie)}</td>
-                  <td className="der"><Plata valor={plan.capital_pie} /></td>
-                  <td className="der"><Plata valor={plan.honorarios_pie} /></td>
-                  <td className="der"><Plata valor={0} /></td>
-                  <td className="der negrita"><Plata valor={plan.abono_inicial} /></td>
+                  <td className="der"><Plata copiable valor={plan.capital_pie} /></td>
+                  <td className="der"><Plata copiable valor={plan.honorarios_pie} /></td>
+                  <td className="der"><Plata copiable valor={0} /></td>
+                  <td className="der negrita"><Plata copiable valor={plan.abono_inicial} /></td>
                 </tr>
               )}
               {plan.cuotas.map((f) => (
                 <tr key={f.numero}>
                   <td className="mono">{f.numero}</td>
                   <td>{f.fecha ? fechaLegible(f.fecha) : '—'}</td>
-                  <td className="der"><Plata valor={f.capital} /></td>
-                  <td className="der"><Plata valor={f.honorarios} /></td>
-                  <td className="der"><Plata valor={f.intereses} /></td>
-                  <td className="der negrita"><Plata valor={f.total} /></td>
+                  <td className="der"><Plata copiable valor={f.capital} /></td>
+                  <td className="der"><Plata copiable valor={f.honorarios} /></td>
+                  <td className="der"><Plata copiable valor={f.intereses} /></td>
+                  <td className="der negrita"><Plata copiable valor={f.total} /></td>
                 </tr>
               ))}
             </tbody>

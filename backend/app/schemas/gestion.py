@@ -34,7 +34,7 @@ class PredefinidaEntrada(BaseModel):
     texto: str = Field(..., min_length=2, max_length=80)          # cómo se ve en el menú
     descripcion: str = Field(..., min_length=2, max_length=1000)  # lo que escribe en "¿Qué pasó?"
     tipo_id: Optional[int] = None
-    dias: int = Field(1, ge=0, le=60)                             # próximo contacto (0 = ninguno)
+    dias: int = Field(0, ge=0, le=60)                             # ya no se usa: las predefinidas no dejan próximo contacto
 
     model_config = ConfigDict(str_strip_whitespace=True)
 

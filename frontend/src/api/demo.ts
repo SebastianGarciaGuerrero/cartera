@@ -1367,6 +1367,7 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
         && ['activa', 'acuerdo_pago', 'judicial'].includes(c.estado))
     } else if (params.estado) lista = lista.filter((c) => c.estado === params.estado)
     if (params.cliente_id) lista = lista.filter((c) => c.cliente_id === params.cliente_id)
+    if (params.filial_id) lista = lista.filter((c) => String(c.filial_id) === String(params.filial_id))
     if (params.deudor_id) lista = lista.filter((c) => c.deudor_id === params.deudor_id)
     if (String(params.sin_ejecutivo) === 'true') lista = lista.filter((c) => !ejecutivoDe(c))
     else if (params.ejecutivo_id) lista = lista.filter((c) => ejecutivoDe(c) === params.ejecutivo_id)
@@ -1578,15 +1579,19 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
         marca.situacion_nota = nota ? nota.slice(0, 300) : null
         codigo = `situacion_${elegida}`
         if (reabre) texto += ' La cobranza sigue abierta hasta que se paguen los gastos de cobranza.'
-        if (elegida === 'suspendida_cliente' && marca.situacion_desde === hoy() && !db.recordatorios.some((r) =>
-          r.cobranza_id === cob.id && r.estado === 'pendiente' && r.titulo.startsWith('Revisar estado de cuenta'))) {
-          // Como app/resolucion.py: en 15 días, revisar el estado de cuenta.
-          const revisar = new Date(); revisar.setDate(revisar.getDate() + 15)
+        // Como app/resolucion.py (REVISAR_SITUACION): suspendida o reclamo, en 20 días a la agenda.
+        const revision = ({
+          suspendida_cliente: ['Revisar estado de cuenta: suspendida por el cliente', 'revisar el estado de cuenta'],
+          reclamo: ['Revisar respuesta del reclamo', 'revisar la respuesta del reclamo'],
+        } as Record<string, [string, string]>)[elegida]
+        if (revision && marca.situacion_desde === hoy() && !db.recordatorios.some((r) =>
+          r.cobranza_id === cob.id && r.estado === 'pendiente' && r.titulo === revision[0])) {
+          const revisar = new Date(); revisar.setDate(revisar.getDate() + 20)
           const fecha = `${revisar.getFullYear()}-${String(revisar.getMonth() + 1).padStart(2, '0')}-${String(revisar.getDate()).padStart(2, '0')}`
           db.recordatorios.push({ id: uid(), usuario_id: u.id, cobranza_id: cob.id, fecha, hora: null,
-            titulo: 'Revisar estado de cuenta: suspendida por el cliente', nota: nota ?? null, estado: 'pendiente',
+            titulo: revision[0], nota: nota ?? null, estado: 'pendiente',
             tipo: 'tarea', creado_por: u.id, created_at: ahora() } as never)
-          texto += ` Recordatorio para revisar el estado de cuenta el ${ddmmaaaa(fecha)}.`
+          texto += ` Recordatorio para ${revision[1]} el ${ddmmaaaa(fecha)}.`
         }
       }
       gestion = gestionAutomatica(db, cob.id, u.id, codigo, conNota(texto, nota, canal), datos.fecha_proximo_contacto ?? null)
@@ -1998,7 +2003,7 @@ export const adaptadorDemo: AxiosAdapter = async (config) => {
     const u = usuarioDelToken(config, db)
     const f = datos.filtro ?? {}
     const elegidas = db.cobranzas.filter((c) => datos.cobranza_ids ? datos.cobranza_ids.includes(c.id)
-      : (!f.cliente_id || c.cliente_id === f.cliente_id) && (!f.estado || c.estado === f.estado)
+      : (!f.cliente_id || c.cliente_id === f.cliente_id) && (!f.filial_id || String(c.filial_id) === String(f.filial_id)) && (!f.estado || c.estado === f.estado)
         && (!f.sin_ejecutivo || !(c as { ejecutivo_id?: string }).ejecutivo_id)
         && (!f.ejecutivo_id || (c as { ejecutivo_id?: string }).ejecutivo_id === f.ejecutivo_id))
     const abiertas = elegidas.filter((c) => ['activa', 'acuerdo_pago', 'judicial'].includes(c.estado))

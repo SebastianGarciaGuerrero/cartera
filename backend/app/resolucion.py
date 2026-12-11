@@ -238,7 +238,13 @@ SIN_CONTACTO = ("automatica", "ingreso", "cambio_datos", "etapa", "eliminada_car
 ABIERTAS = ("activa", "acuerdo_pago", "judicial")
 
 # Suspendida por el cliente: a los cuántos días se revisa el estado de cuenta (agenda).
-DIAS_REVISAR_SUSPENSION = 15
+DIAS_REVISAR_SITUACION = 20
+# Situaciones que, al marcarse, dejan en la agenda de quien las marcó un recordatorio a
+# DIAS_REVISAR_SITUACION días: (título del recordatorio, frase para la gestión).
+REVISAR_SITUACION = {
+    "suspendida_cliente": ("Revisar estado de cuenta: suspendida por el cliente", "revisar el estado de cuenta"),
+    "reclamo": ("Revisar respuesta del reclamo", "revisar la respuesta del reclamo"),
+}
 
 
 # ------------------------------------------------------------ marcar la situación
@@ -285,16 +291,15 @@ def marcar_situacion(db: Session, cobranza: Cobranza, usuario_id, situacion: Opt
         cobranza.situacion = situacion
         cobranza.situacion_nota = nota[:300] if nota else None
         codigo = f"situacion_{situacion}"
-        if situacion == "suspendida_cliente" and nueva:
-            # Recién suspendida: en DIAS_REVISAR_SUSPENSION días, a la agenda de
-            # quien la marcó, revisar el estado de cuenta con el cliente.
+        if situacion in REVISAR_SITUACION and nueva:
+            # Recién suspendida o en reclamo: en DIAS_REVISAR_SITUACION días, a la agenda
+            # de quien la marcó, revisar con el cliente cómo sigue.
             from app.models.agenda import Recordatorio
-            revisar = hoy + timedelta(days=DIAS_REVISAR_SUSPENSION)
+            titulo, frase = REVISAR_SITUACION[situacion]
+            revisar = hoy + timedelta(days=DIAS_REVISAR_SITUACION)
             db.add(Recordatorio(usuario_id=usuario_id, creado_por=usuario_id, cobranza_id=cobranza.id,
-                                fecha=revisar, tipo="tarea",
-                                titulo="Revisar estado de cuenta: suspendida por el cliente",
-                                nota=nota))
-            texto += f" Recordatorio para revisar el estado de cuenta el {_fecha(revisar)}."
+                                fecha=revisar, tipo="tarea", titulo=titulo, nota=nota))
+            texto += f" Recordatorio para {frase} el {_fecha(revisar)}."
         if reabre:
             # Pagó el capital pero no los gastos de cobranza: la cobranza vuelve a
             # estar abierta (no es un cierre) hasta que se paguen los GGCC.

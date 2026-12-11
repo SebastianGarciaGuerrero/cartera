@@ -77,7 +77,7 @@ export default function Calculadora() {
           <h1>{judicial && pestana === 'acuerdo' ? 'Avenimiento' : 'Calculadora'}</h1>
           {cobranza && (
             <p className="suave calc-sub">
-              {cobranza.deudor?.nombre} · saldo capital <Plata valor={cobranza.monto_actual} />
+              {cobranza.deudor?.nombre} · saldo capital <Plata copiable valor={cobranza.monto_actual} />
             </p>
           )}
         </div>
@@ -193,9 +193,9 @@ function TablaTramos({ r }: { r: ResultadoHonorarios }) {
           <tr key={i}>
             <td>{r.modalidad === 'judicial' ? 'Capital total'
               : t.hasta_uf ? `${Number(t.desde_uf)} a ${Number(t.hasta_uf)} UF` : `Sobre ${Number(t.desde_uf)} UF`}</td>
-            <td className="der"><Plata valor={t.monto_base} /></td>
+            <td className="der"><Plata copiable valor={t.monto_base} /></td>
             <td className="der">{Number(t.porcentaje)} %</td>
-            <td className="der"><Plata valor={t.honorarios} /></td>
+            <td className="der"><Plata copiable valor={t.honorarios} /></td>
           </tr>
         ))}
       </tbody>
@@ -218,8 +218,8 @@ function Honorarios({ base }: { base: Base }) {
       {r ? (
         <>
           <div className="calc-cifras">
-            <Cifra etiqueta="Honorarios" fuerte><Plata valor={r.total_honorarios} /></Cifra>
-            <Cifra etiqueta="Total a cobrar"><Plata valor={r.total_deuda} /></Cifra>
+            <Cifra etiqueta="Honorarios" fuerte><Plata copiable valor={r.total_honorarios} /></Cifra>
+            <Cifra etiqueta="Total a cobrar"><Plata copiable valor={r.total_deuda} /></Cifra>
             <Cifra etiqueta="Equivale a">{pctTexto(Number(r.total_honorarios) / Number(r.capital) * 100)}</Cifra>
             {r.capital_uf && <Cifra etiqueta="Capital en UF">{Number(r.capital_uf).toLocaleString('es-CL')}</Cifra>}
           </div>
@@ -245,8 +245,8 @@ function Abono({ base }: { base: Base }) {
       {r ? (
         <>
           <div className="calc-cifras">
-            <Cifra etiqueta="Capital (descuenta la deuda)" fuerte><Plata valor={r.capital} /></Cifra>
-            <Cifra etiqueta="Honorarios"><Plata valor={r.total_honorarios} /></Cifra>
+            <Cifra etiqueta="Capital (descuenta la deuda)" fuerte><Plata copiable valor={r.capital} /></Cifra>
+            <Cifra etiqueta="Honorarios"><Plata copiable valor={r.total_honorarios} /></Cifra>
             <Cifra etiqueta="Equivale a">{pctTexto(Number(r.total_honorarios) / Number(r.capital) * 100)} del capital</Cifra>
           </div>
           <TablaTramos r={r} />
@@ -398,21 +398,21 @@ function Acuerdo({ base, cobranza }: { base: Base; cobranza: CobranzaDetalle | n
         {plan ? (
           <>
             <span className="calc-etiqueta">{plan.numero_cuotas} cuota{plan.numero_cuotas === 1 ? '' : 's'} de</span>
-            <div className="calc-grande"><Plata valor={plan.valor_cuota} /></div>
+            <div className="calc-grande"><Plata copiable valor={plan.valor_cuota} /></div>
             {Number(plan.ajuste) !== 0 && (
               <span className="nota">Ajuste {Number(plan.ajuste) > 0 ? '+' : ''}{Number(plan.ajuste).toLocaleString('es-CL')} en el interés para cuadrar</span>
             )}
             <dl className="calc-desglose">
               {Number(plan.abono_inicial) > 0 && (<>
-                <dt>Pie{fechaPie ? ` (${fechaLegible(fechaPie)})` : ''}</dt><dd><Plata valor={plan.abono_inicial} /></dd>
+                <dt>Pie{fechaPie ? ` (${fechaLegible(fechaPie)})` : ''}</dt><dd><Plata copiable valor={plan.abono_inicial} /></dd>
               </>)}
-              <dt>Capital en cuotas</dt><dd><Plata valor={plan.capital_en_cuotas} /></dd>
-              <dt>Intereses</dt><dd><Plata valor={plan.total_intereses} /></dd>
+              <dt>Capital en cuotas</dt><dd><Plata copiable valor={plan.capital_en_cuotas} /></dd>
+              <dt>Intereses</dt><dd><Plata copiable valor={plan.total_intereses} /></dd>
               <dt>Honorarios{judicial && plan.pct_judicial ? ` (${Number(plan.pct_judicial)} %)` : ''}</dt>
-              <dd><Plata valor={plan.total_honorarios} /></dd>
-              {conGastos && (<><dt>Gastos judiciales</dt><dd><Plata valor={plan.gastos_judiciales} /></dd></>)}
-              {conComision && (<><dt>Comisión ({Number(plan.comision_pct)} %)</dt><dd><Plata valor={plan.comision_total} /></dd></>)}
-              <dt className="calc-total">Total a pagar</dt><dd className="calc-total"><Plata valor={plan.gran_total} /></dd>
+              <dd><Plata copiable valor={plan.total_honorarios} /></dd>
+              {conGastos && (<><dt>Gastos judiciales</dt><dd><Plata copiable valor={plan.gastos_judiciales} /></dd></>)}
+              {conComision && (<><dt>Comisión ({Number(plan.comision_pct)} %)</dt><dd><Plata copiable valor={plan.comision_total} /></dd></>)}
+              <dt className="calc-total">Total a pagar</dt><dd className="calc-total"><Plata copiable valor={plan.gran_total} /></dd>
             </dl>
             <div className="calc-acciones">
               {cobranza && (
@@ -463,24 +463,24 @@ function Acuerdo({ base, cobranza }: { base: Base; cobranza: CobranzaDetalle | n
                   <tr className="fila-pie">
                     <td className="negrita">Pie</td>
                     <td>{fechaPie ? fechaLegible(fechaPie) : '—'}</td>
-                    <td className="der"><Plata valor={plan.capital_pie} /></td>
-                    <td className="der"><Plata valor={0} /></td>
-                    <td className="der"><Plata valor={plan.honorarios_pie} /></td>
-                    {conGastos && <td className="der"><Plata valor={0} /></td>}
-                    {conComision && <td className="der"><Plata valor={0} /></td>}
-                    <td className="der negrita"><Plata valor={plan.abono_inicial} /></td>
+                    <td className="der"><Plata copiable valor={plan.capital_pie} /></td>
+                    <td className="der"><Plata copiable valor={0} /></td>
+                    <td className="der"><Plata copiable valor={plan.honorarios_pie} /></td>
+                    {conGastos && <td className="der"><Plata copiable valor={0} /></td>}
+                    {conComision && <td className="der"><Plata copiable valor={0} /></td>}
+                    <td className="der negrita"><Plata copiable valor={plan.abono_inicial} /></td>
                   </tr>
                 )}
                 {plan.cuotas.map((f) => (
                   <tr key={f.numero}>
                     <td className="mono">{f.numero}</td>
                     <td>{f.fecha ? fechaLegible(f.fecha) : '—'}</td>
-                    <td className="der"><Plata valor={f.capital} /></td>
-                    <td className="der"><Plata valor={f.intereses} /></td>
-                    <td className="der"><Plata valor={f.honorarios} /></td>
-                    {conGastos && <td className="der"><Plata valor={f.gastos_judiciales} /></td>}
-                    {conComision && <td className="der"><Plata valor={f.comision} /></td>}
-                    <td className="der negrita"><Plata valor={f.total} /></td>
+                    <td className="der"><Plata copiable valor={f.capital} /></td>
+                    <td className="der"><Plata copiable valor={f.intereses} /></td>
+                    <td className="der"><Plata copiable valor={f.honorarios} /></td>
+                    {conGastos && <td className="der"><Plata copiable valor={f.gastos_judiciales} /></td>}
+                    {conComision && <td className="der"><Plata copiable valor={f.comision} /></td>}
+                    <td className="der negrita"><Plata copiable valor={f.total} /></td>
                   </tr>
                 ))}
               </tbody>
