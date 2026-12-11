@@ -84,7 +84,7 @@ export default function Clientes() {
                     {puedeEditar && (
                       <button className="btn btn-chico btn-secundario" onClick={() => setEditando(c)}>Editar</button>
                     )}
-                    {gestionaCartera && c.activo && (
+                    {gestionaCartera && c.activo !== false && (
                       <button className="btn btn-chico btn-secundario" onClick={() => setAsignando(c)}>Asignar cartera</button>
                     )}
                   </td>
