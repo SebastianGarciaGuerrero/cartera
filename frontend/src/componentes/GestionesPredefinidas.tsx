@@ -63,7 +63,7 @@ export function MenuPredefinidas({ tipos, textoActual, tipoActual, alElegir }: {
   )
 }
 
-interface Borrador { id: string | null; grupo: string; texto: string; descripcion: string; tipo_id: number | null; dias: string }
+interface Borrador { id: string | null; grupo: string; texto: string; descripcion: string; tipo_id: number | null }
 
 function AdministrarPredefinidas({ lista, tipos, textoActual, tipoActual, alCerrar }: {
   lista: GestionPredefinida[]
@@ -81,7 +81,7 @@ function AdministrarPredefinidas({ lista, tipos, textoActual, tipoActual, alCerr
   const guardar = useMutation({
     mutationFn: async (b: Borrador) => {
       const datos = { grupo: b.grupo.trim() || 'Mis gestiones', texto: b.texto.trim(), descripcion: b.descripcion.trim(),
-        tipo_id: b.tipo_id, dias: Number(b.dias) || 0 }
+        tipo_id: b.tipo_id }
       return b.id ? api.put(`/gestiones/predefinidas/${b.id}`, datos) : api.post('/gestiones/predefinidas', datos)
     },
     onSuccess: () => { setEditando(null); setError(''); qc.invalidateQueries({ queryKey: CLAVE }) },
@@ -98,7 +98,7 @@ function AdministrarPredefinidas({ lista, tipos, textoActual, tipoActual, alCerr
     const escrito = textoActual.trim()
     setEditando({ id: null, grupo: 'Mis gestiones',
       texto: escrito.length <= 80 ? escrito.replace(/[.;:]+$/, '') : '', descripcion: escrito,
-      tipo_id: tipoActual, dias: '1' })
+      tipo_id: tipoActual })
   }
 
   return (
@@ -106,7 +106,7 @@ function AdministrarPredefinidas({ lista, tipos, textoActual, tipoActual, alCerr
       <div className="modal modal-ancho predefinidas-modal" role="dialog" aria-modal="true" aria-labelledby="predefinidas-titulo"
         onClick={(e) => e.stopPropagation()}><BotonCerrar alCerrar={alCerrar} />
         <h3 id="predefinidas-titulo">Mis gestiones predefinidas</h3>
-        <p className="suave">Son solo tuyas: al elegir una se escribe su texto y quedan listos el tipo y el próximo contacto.</p>
+        <p className="suave">Son solo tuyas: al elegir una se escribe su texto y queda listo el tipo de gestión.</p>
 
         {editando ? (
           // stopPropagation: en React el envío sube por el portal hasta el formulario de la gestión y la registraría.
@@ -128,18 +128,6 @@ function AdministrarPredefinidas({ lista, tipos, textoActual, tipoActual, alCerr
                 onChange={(e) => setEditando({ ...editando, tipo_id: e.target.value ? Number(e.target.value) : null })}>
                 <option value="">El que esté elegido</option>
                 {tipos.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
-              </select>
-            </label>
-            <label>
-              Próximo contacto
-              <select value={editando.dias} onChange={(e) => setEditando({ ...editando, dias: e.target.value })}>
-                <option value="0">Sin próximo contacto</option>
-                {[1, 2, 3, 5, 7, 10, 15, 20, 30].map((n) => (
-                  <option key={n} value={n}>En {n} día{n > 1 ? 's' : ''} hábil{n > 1 ? 'es' : ''}</option>
-                ))}
-                {!['0', '1', '2', '3', '5', '7', '10', '15', '20', '30'].includes(editando.dias) && (
-                  <option value={editando.dias}>En {editando.dias} días hábiles</option>
-                )}
               </select>
             </label>
             <label>
@@ -172,16 +160,13 @@ function AdministrarPredefinidas({ lista, tipos, textoActual, tipoActual, alCerr
                       <div className="predefinida-texto">
                         <strong>{p.texto}</strong>
                         <span className="suave">{p.descripcion}</span>
-                        <span className="predefinida-meta">
-                          {[nombreTipo(p.tipo_id), p.dias > 0 ? `próximo en ${p.dias} día${p.dias > 1 ? 's' : ''} hábil${p.dias > 1 ? 'es' : ''}` : 'sin próximo contacto']
-                            .filter(Boolean).join(' · ')}
-                        </span>
+                        {nombreTipo(p.tipo_id) && <span className="predefinida-meta">{nombreTipo(p.tipo_id)}</span>}
                       </div>
                       <div className="predefinida-acciones">
                         <button type="button" className="btn btn-chico btn-secundario" onClick={() => {
                           setError('')
                           setEditando({ id: p.id, grupo: p.grupo, texto: p.texto, descripcion: p.descripcion,
-                            tipo_id: p.tipo_id, dias: String(p.dias) })
+                            tipo_id: p.tipo_id })
                         }}>Editar</button>
                         <button type="button" className="btn btn-chico btn-secundario texto-rojo" disabled={quitar.isPending}
                           onClick={() => { if (confirm(`¿Quitar «${p.texto}» de tus gestiones predefinidas?`)) quitar.mutate(p.id) }}>

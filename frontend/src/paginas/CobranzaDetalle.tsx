@@ -128,7 +128,8 @@ export default function CobranzaDetalle() {
     <div className="pagina-ancha">
       <header className="ficha-caso">
         <Volver a="/cobranzas" nombre="Cartera" />
-        {/* Cabecera en 2 líneas: quién y cómo contactarlo; etapa, deuda y acciones (agrupadas en menús) */}
+        {/* Cabecera en una línea: quién, en qué etapa está, sus datos y las acciones (agrupadas en menús).
+            La etapa tiene ancho tope, así lo que viene después no se corre según lo larga que sea. */}
         <div className="ficha-tarjeta">
           <div className="ficha-l1">
             <div className="ficha-l1-fila">
@@ -145,16 +146,15 @@ export default function CobranzaDetalle() {
               ) : <EtiquetaEstado estado={cob.estado} situacion={cob.situacion} />}
               {cob.deudor?.en_boletin_comercial && <span className="etiqueta etiqueta-dicom">DICOM</span>}
               {deudor?.reincidente && <EtiquetaReincidente cerradas={deudor.cobranzas_cerradas ?? 0} />}
-            </div>
-            {/* RUT, cliente, ID y ejecutivo siempre en su propia línea: no se mueven según lo larga que sea la etapa */}
-            <div className="ficha-l1-fila">
               <span className="ficha-caso-meta">
                 {cob.deudor && (
                   <Link to={`/deudores?id=${cob.deudor.id}`} title="Ver todas sus cobranzas y contactos" className="mono">
                     {rutConPuntos(cob.deudor.rut)}
                   </Link>
                 )}
-                <span>{cob.cliente?.nombre_fantasia ?? cob.cliente?.razon_social ?? '—'}{cob.filial && ` · ${cob.filial.nombre}`}</span>
+                <span className="ficha-cliente" title={`${cob.cliente?.nombre_fantasia ?? cob.cliente?.razon_social ?? '—'}${cob.filial ? ` · ${cob.filial.nombre}` : ''}`}>
+                  {cob.cliente?.nombre_fantasia ?? cob.cliente?.razon_social ?? '—'}{cob.filial && ` · ${cob.filial.nombre}`}
+                </span>
                 {cob.id_externo && (
                   <button type="button" className="ficha-id mono copiable" title={`Copiar ${etiqueta('id_externo', 'ID cliente')}`}
                     onClick={() => copiar(cob.id_externo!, 'ID copiado')}>ID {cob.id_externo}</button>

@@ -98,7 +98,7 @@ def test_pagada_se_marca_pendiente_ggcc(cliente_http, org_a):
     assert EXTRAJUDICIAL["solo_gastos"][0] == "Pendiente GGCC"
 
 
-def test_suspendida_deja_recordatorio_a_15_dias(cliente_http, org_a):
+def test_suspendida_y_reclamo_dejan_recordatorio_a_20_dias(cliente_http, org_a):
     from datetime import timedelta
     from app.indicadores import hoy_chile
 
@@ -108,7 +108,7 @@ def test_suspendida_deja_recordatorio_a_15_dias(cliente_http, org_a):
         "cobranza_id": cid, "resultado": "situacion", "situacion": "suspendida_cliente",
         "descripcion": "La clínica pide esperar la revisión de la cuenta"})
     assert r.status_code == 201, r.text
-    revisar = hoy_chile() + timedelta(days=15)
+    revisar = hoy_chile() + timedelta(days=20)
     assert f"el {revisar.strftime('%d-%m-%Y')}" in r.json()["descripcion"]
     agenda = cliente_http.get("/api/agenda", headers=h, params={
         "desde": revisar.isoformat(), "hasta": revisar.isoformat()}).json()
@@ -121,3 +121,14 @@ def test_suspendida_deja_recordatorio_a_15_dias(cliente_http, org_a):
     agenda = cliente_http.get("/api/agenda", headers=h, params={
         "desde": revisar.isoformat(), "hasta": revisar.isoformat()}).json()
     assert str(agenda).count("Revisar estado de cuenta") == 1
+
+    # El reclamo también deja su recordatorio a 20 días.
+    otra = crear_cartera(cliente_http, h, monto=60_000, n=705)["cobranza_id"]
+    r = cliente_http.post("/api/gestiones/completa", headers=h, json={
+        "cobranza_id": otra, "resultado": "situacion", "situacion": "reclamo",
+        "descripcion": "Reclama que la cuenta la cubre su seguro"})
+    assert r.status_code == 201, r.text
+    assert f"revisar la respuesta del reclamo el {revisar.strftime('%d-%m-%Y')}" in r.json()["descripcion"]
+    agenda = cliente_http.get("/api/agenda", headers=h, params={
+        "desde": revisar.isoformat(), "hasta": revisar.isoformat()}).json()
+    assert "Revisar respuesta del reclamo" in str(agenda)

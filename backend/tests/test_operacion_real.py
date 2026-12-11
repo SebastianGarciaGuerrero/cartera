@@ -353,6 +353,7 @@ def test_gestiones_predefinidas_por_cuenta(cliente_http, org_a, org_b):
     inicio = cliente_http.get(ruta, headers=h).json()
     assert [p["texto"] for p in inicio] == [d[1] for d in DEFECTO]
     assert all(p["tipo_id"] is not None for p in inicio)   # cada código calza con un tipo de sistema
+    assert all(p["dias"] == 0 for p in inicio)              # ninguna deja próximo contacto
     assert cliente_http.get(ruta, headers=h).json() == inicio   # no se copian dos veces
 
     tipos = {t["codigo"]: t["id"] for t in cliente_http.get("/api/gestiones/tipos", headers=h).json()}
